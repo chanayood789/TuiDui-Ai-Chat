@@ -1,4 +1,10 @@
 import { formatBkkFullThai } from "@/src/time/bangkok";
+import {
+  categoriesForQuery,
+  matchThaiSource,
+  publisherNameMatches,
+  type ThaiSourceCategory,
+} from "@/src/ai/thai-sources";
 
 export type LiveSearchSource = "gnews" | "bingnews" | "none";
 
@@ -7,6 +13,8 @@ export interface NewsItem {
   link: string;
   pubDate: string;
   source: string;
+  /** Homepage or article URL from `<source url="...">`, when the feed provides one. */
+  sourceUrl: string;
   description: string;
   when: string;
 }
@@ -20,6 +28,19 @@ const RSS_USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const RSS_TIMEOUT_MS = 4500;
 const MAX_ITEMS = 8;
+/** Parse a wider pool, then keep the best 8 after source ranking. */
+const RANK_POOL = 40;
+const HOUR_MS = 3_600_000;
+/**
+ * Recency is priced in hours so a popular site cannot bury today's news.
+ * A trusted outlet is worth 4 hours. An on-topic category match is worth 6 more.
+ * Stories older than 60 days share a recency floor of zero.
+ */
+const POINT_PER_HOUR = 10;
+const MAX_RECENCY_HOURS = 24 * 60;
+const MAX_FUTURE_HOURS = 3;
+const TRUSTED_POINTS = 4 * POINT_PER_HOUR;
+const CATEGORY_POINTS = 6 * POINT_PER_HOUR;
 
 function fromCode(code: number): string {
   if (!Number.isFinite(code) || code < 0 || code > 0x10ffff) return "";
@@ -70,8 +91,17 @@ function parsePubDate(value: string): Date | null {
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
+function sourceUrlOf(block: string): string {
+  const tag = /<(?:[\w.-]+:)?source\b([^>]*)>/i.exec(block);
+  if (!tag?.[1]) return "";
+  const attr = /\burl\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i.exec(tag[1]);
+  const raw = cleanXmlText(attr?.[1] ?? attr?.[2] ?? attr?.[3] ?? "");
+  return /^https?:\/\//i.test(raw) ? raw : "";
+}
+
 /** Parse Google News or Bing News RSS `<item>` entries. Freshest items come first. */
-export function parseNewsRss(xml: string): NewsItem[] {
+export function parseNewsRss(xml: string, limit = MAX_ITEMS): NewsItem[] {
+  if (!xml) return [];
   const items: Array<NewsItem & { publishedAt: number }> = [];
   const pattern = /<item\b[^>]*>([\s\S]*?)<\/item>/gi;
   let match: RegExpExecArray | null;
@@ -87,30 +117,129 @@ export function parseNewsRss(xml: string): NewsItem[] {
       link: linkOf(block),
       pubDate,
       source: tagText(block, "source"),
+      sourceUrl: sourceUrlOf(block),
       description: description === title ? "" : description,
       when: published ? formatBkkFullThai(published) : "",
       publishedAt: published?.getTime() ?? Number.NEGATIVE_INFINITY,
     });
   }
   items.sort((a, b) => b.publishedAt - a.publishedAt);
-  return items.slice(0, MAX_ITEMS).map((item) => ({
+  return items.slice(0, limit).map((item) => ({
     title: item.title,
     link: item.link,
     pubDate: item.pubDate,
     source: item.source,
+    sourceUrl: item.sourceUrl,
     description: item.description,
     when: item.when,
   }));
 }
 
+function ageHours(publishedAt: number, nowMs: number): number {
+  return Math.max(0, (nowMs - publishedAt) / HOUR_MS);
+}
+
+/** A usable timestamp, or null when it is missing or more than a few hours ahead. */
+function publishedMillis(pubDate: string, nowMs: number): number | null {
+  const published = parsePubDate(pubDate);
+  if (!published) return null;
+  if (published.getTime() - nowMs > MAX_FUTURE_HOURS * HOUR_MS) return null;
+  return Math.min(published.getTime(), nowMs);
+}
+
+function recencyPoints(pubDate: string, nowMs: number): number {
+  const publishedAt = publishedMillis(pubDate, nowMs);
+  if (publishedAt === null) return 0;
+  const age = Math.min(ageHours(publishedAt, nowMs), MAX_RECENCY_HOURS);
+  return Math.round((MAX_RECENCY_HOURS - age) * POINT_PER_HOUR);
+}
+
+function scoreNewsItem(item: NewsItem, categories: ReadonlySet<ThaiSourceCategory>, nowMs: number): number {
+  const recency = recencyPoints(item.pubDate, nowMs);
+  const match = matchThaiSource(item);
+  if (!match) return recency;
+  const category = categories.has(match.category) ? CATEGORY_POINTS : 0;
+  return recency + TRUSTED_POINTS + category;
+}
+
+/**
+ * Order items by freshness, with a small boost for trusted Thai outlets.
+ * An on-topic category match (gold, sports, weather, tech, finance) adds six further hours.
+ * Equal scores keep the newer item, then the original order.
+ */
+export function rankNewsItems(items: readonly NewsItem[], query: string, now: Date = new Date()): NewsItem[] {
+  const categories = categoriesForQuery(query);
+  const nowMs = now.getTime();
+  return items
+    .map((item, index) => ({
+      item,
+      index,
+      score: scoreNewsItem(item, categories, nowMs),
+      publishedAt: publishedMillis(item.pubDate, nowMs) ?? Number.NEGATIVE_INFINITY,
+    }))
+    .sort((a, b) => b.score - a.score || b.publishedAt - a.publishedAt || a.index - b.index)
+    .map((row) => row.item);
+}
+
+/** Publisher name for `แหล่งอ้างอิง`. Keeps the feed's own wording when it matches. */
+export function citationLabel(item: NewsItem): string {
+  const raw = item.source.trim();
+  const match = matchThaiSource(item);
+  if (match) {
+    if (raw && publisherNameMatches(match, raw)) return raw;
+    return match.name;
+  }
+  return raw || item.title;
+}
+
+function isUsableHttpUrl(value: string): boolean {
+  const trimmed = value.trim();
+  if (!/^https?:\/\//i.test(trimmed) || /\s/.test(trimmed)) return false;
+  try {
+    return new URL(trimmed).hostname.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Article URL, or the `<source url>` when the article link is missing or malformed.
+ * Google News article redirects stay as the article URL.
+ */
+export function citationUrl(item: Pick<NewsItem, "link" | "sourceUrl">): string {
+  const link = item.link.trim();
+  if (isUsableHttpUrl(link)) return link;
+  const sourceUrl = item.sourceUrl.trim();
+  if (isUsableHttpUrl(sourceUrl)) return sourceUrl;
+  return "";
+}
+
+function shownSource(item: NewsItem): string {
+  const label = citationLabel(item);
+  if (!label || label === item.title.trim()) return "";
+  return label;
+}
+
+function referenceLines(items: readonly NewsItem[]): string[] {
+  const lines: string[] = [];
+  for (const item of items) {
+    const url = citationUrl(item);
+    if (!url) continue;
+    lines.push(`${lines.length + 1}. ${citationLabel(item)}\n${url}`);
+    if (lines.length >= 3) break;
+  }
+  return lines;
+}
+
 export function formatLiveSearchContext(items: NewsItem[], now: Date): string {
   const lines = items.map((item, index) => {
-    const source = item.source ? ` — ${item.source}` : "";
+    const source = shownSource(item);
+    const sourceBit = source ? ` — ${source}` : "";
     const when = item.when ? ` (${item.when})` : "";
     const blurb = item.description ? `\n    ${item.description}` : "";
-    return `[${index + 1}] ${item.title}${source}${when}${blurb}`;
+    return `[${index + 1}] ${item.title}${sourceBit}${when}${blurb}`;
   });
-  const refs = items.filter((item) => item.link).slice(0, 3);
+  const refs = referenceLines(items);
   return [
     `ผลการค้นหาข่าว/ข้อมูลล่าสุด ณ ${formatBkkFullThai(now)}:`,
     ...lines,
@@ -118,9 +247,7 @@ export function formatLiveSearchContext(items: NewsItem[], now: Date): string {
     "ตอบจากผลการค้นหาด้านบนนี้เท่านั้น ห้ามแต่งคะแนน ราคา วันที่ หรือข้อเท็จจริงที่ไม่มีในรายการ",
     "ถ้าผลค้นหาไม่พอ ให้บอกตรงๆ ว่ายังไม่พบข้อมูลสด",
     "ต่อท้ายคำตอบด้วยแหล่งอ้างอิงไม่เกิน 3 ลิงก์จากรายการนี้เท่านั้น",
-    ...(refs.length
-      ? ["แหล่งอ้างอิง:", ...refs.map((item, index) => `${index + 1}. ${item.title}\n${item.link}`)]
-      : []),
+    ...(refs.length ? ["แหล่งอ้างอิง:", ...refs] : []),
   ].join("\n");
 }
 
@@ -148,21 +275,27 @@ async function fetchRss(url: string, fetchImpl: typeof fetch): Promise<string | 
   }
 }
 
+function rankedItems(xml: string, query: string, now: Date): NewsItem[] {
+  return rankNewsItems(parseNewsRss(xml, RANK_POOL), query, now).slice(0, MAX_ITEMS);
+}
+
 /**
  * Live headlines with no API key: Google News RSS, then Bing News RSS.
  * Returns `none` when both feeds fail or contain no items.
+ * Trusted Thai outlets are ranked ahead of unknown sites of similar age.
  */
 export async function fetchLiveWebResults(query: string, fetchImpl: typeof fetch = fetch): Promise<LiveWebResult> {
   const q = query.trim().slice(0, 180);
   if (!q) return { source: "none", items: [] };
+  const now = new Date();
   const googleXml = await fetchRss(searchUrl("gnews", q), fetchImpl);
   if (googleXml) {
-    const items = parseNewsRss(googleXml);
+    const items = rankedItems(googleXml, q, now);
     if (items.length > 0) return { source: "gnews", items };
   }
   const bingXml = await fetchRss(searchUrl("bingnews", q), fetchImpl);
   if (bingXml) {
-    const items = parseNewsRss(bingXml);
+    const items = rankedItems(bingXml, q, now);
     if (items.length > 0) return { source: "bingnews", items };
   }
   return { source: "none", items: [] };

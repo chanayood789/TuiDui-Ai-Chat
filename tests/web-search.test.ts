@@ -37,6 +37,7 @@ describe("RSS web search", () => {
     expect(google.map((item) => item.title)).toEqual(["ทองคำวันนี้ทะลุ 40,000 - ไทยรัฐ", "ข่าวเก่า & ตลาด"]);
     expect(google[0]?.link).toBe("https://news.google.com/rss/articles/CBMiGold");
     expect(google[0]?.source).toBe("ไทยรัฐ");
+    expect(google[0]?.sourceUrl).toBe("https://www.thairath.co.th");
     expect(google[0]?.description).toBe("ทองคำวันนี้ ไทยรัฐ");
     expect(google[0]?.when).toBe(formatBkkFullThai(new Date("2026-12-12T19:41:00.000Z")));
     expect(google[0]?.when).toContain("2569");
@@ -48,6 +49,7 @@ describe("RSS web search", () => {
     expect(bing[0]?.title).toBe("ราคาทอง Bing");
     expect(bing[0]?.link).toBe("https://www.bing.com/news/apiclick.aspx?url=https%3A%2F%2Fexample.com&id=1");
     expect(bing[0]?.source).toBe("กรุงเทพธุรกิจ");
+    expect(bing[0]?.sourceUrl).toBe("");
     expect(bing[0]?.description).toBe("ทองคำปรับตัว");
     expect(bing[0]?.when).toContain("2569");
   });
