@@ -1,0 +1,239 @@
+import type { Repository } from "@/src/db/repository";
+import type {
+  AssetRecord,
+  MemoryRecord,
+  MessageRecord,
+  NewAsset,
+  NewReminder,
+  PendingAction,
+  ReminderPatch,
+  ReminderRecord,
+  UserRecord,
+} from "@/src/db/types";
+
+function id(): string {
+  return crypto.randomUUID();
+}
+
+function sortReminders(items: ReminderRecord[]): ReminderRecord[] {
+  return [...items].sort((a, b) => {
+    if (a.nextFireAt && b.nextFireAt) return a.nextFireAt.getTime() - b.nextFireAt.getTime();
+    if (a.nextFireAt) return -1;
+    if (b.nextFireAt) return 1;
+    return b.updatedAt.getTime() - a.updatedAt.getTime();
+  });
+}
+
+/** Fast repository used by unit tests and local runs without DATABASE_URL. */
+export class MemoryRepository implements Repository {
+  users = new Map<string, UserRecord>();
+  messages: MessageRecord[] = [];
+  memories: MemoryRecord[] = [];
+  reminders: ReminderRecord[] = [];
+  assets: AssetRecord[] = [];
+  deliveries = new Set<string>();
+  events = new Set<string>();
+
+  async ensureSchema(): Promise<void> {}
+
+  async ensureUser(lineUserId: string, defaults: { morningSummaryTime: string }): Promise<UserRecord> {
+    const existing = this.users.get(lineUserId);
+    if (existing) return existing;
+    const now = new Date();
+    const user: UserRecord = {
+      lineUserId,
+      displayName: null,
+      morningSummaryTime: defaults.morningSummaryTime,
+      morningSummaryEnabled: true,
+      lastMorningSummaryDate: null,
+      pendingAction: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.users.set(lineUserId, user);
+    return user;
+  }
+
+  async setPending(lineUserId: string, pending: PendingAction | null): Promise<void> {
+    const user = this.users.get(lineUserId);
+    if (!user) return;
+    user.pendingAction = pending;
+    user.updatedAt = new Date();
+  }
+
+  async setMorning(lineUserId: string, patch: { time?: string; enabled?: boolean }): Promise<UserRecord> {
+    const user = this.users.get(lineUserId);
+    if (!user) throw new Error("user not found");
+    if (patch.time !== undefined) user.morningSummaryTime = patch.time;
+    if (patch.enabled !== undefined) user.morningSummaryEnabled = patch.enabled;
+    user.updatedAt = new Date();
+    return user;
+  }
+
+  async listMorningUsers(): Promise<UserRecord[]> {
+    return [...this.users.values()].filter((user) => user.morningSummaryEnabled);
+  }
+
+  async claimMorningSummary(lineUserId: string, date: string): Promise<boolean> {
+    const user = this.users.get(lineUserId);
+    if (!user || !user.morningSummaryEnabled) return false;
+    if (user.lastMorningSummaryDate === date) return false;
+    user.lastMorningSummaryDate = date;
+    user.updatedAt = new Date();
+    return true;
+  }
+
+  async releaseMorningSummary(lineUserId: string, date: string): Promise<void> {
+    const user = this.users.get(lineUserId);
+    if (!user) return;
+    if (user.lastMorningSummaryDate === date) user.lastMorningSummaryDate = null;
+  }
+
+  async addMessage(lineUserId: string, role: "user" | "assistant", content: string): Promise<void> {
+    this.messages.push({
+      id: id(),
+      lineUserId,
+      role,
+      content: content.slice(0, 4000),
+      createdAt: new Date(),
+    });
+    const mine = this.messages.filter((message) => message.lineUserId === lineUserId);
+    if (mine.length > 30) {
+      const keep = new Set(mine.slice(-30).map((message) => message.id));
+      this.messages = this.messages.filter((message) => message.lineUserId !== lineUserId || keep.has(message.id));
+    }
+  }
+
+  async recentMessages(lineUserId: string, limit: number): Promise<MessageRecord[]> {
+    return this.messages.filter((message) => message.lineUserId === lineUserId).slice(-limit);
+  }
+
+  async addMemory(lineUserId: string, content: string): Promise<MemoryRecord> {
+    const memory: MemoryRecord = { id: id(), lineUserId, content, createdAt: new Date() };
+    this.memories.push(memory);
+    return memory;
+  }
+
+  async listMemories(lineUserId: string): Promise<MemoryRecord[]> {
+    return this.memories
+      .filter((memory) => memory.lineUserId === lineUserId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+      .slice(0, 200);
+  }
+
+  async deleteMemory(lineUserId: string, memoryId: string): Promise<boolean> {
+    const before = this.memories.length;
+    this.memories = this.memories.filter((memory) => !(memory.id === memoryId && memory.lineUserId === lineUserId));
+    return this.memories.length < before;
+  }
+
+  async addReminder(input: NewReminder): Promise<ReminderRecord> {
+    const now = new Date();
+    const reminder: ReminderRecord = {
+      id: id(),
+      lineUserId: input.lineUserId,
+      text: input.text,
+      nextFireAt: input.nextFireAt,
+      recurrence: input.recurrence,
+      hour: input.hour,
+      minute: input.minute,
+      weekday: input.weekday,
+      dayOfMonth: input.dayOfMonth,
+      urgent: input.urgent,
+      snoozed: false,
+      urgentRepings: 0,
+      status: "active",
+      lastFiredAt: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.reminders.push(reminder);
+    return reminder;
+  }
+
+  async listReminders(lineUserId: string): Promise<ReminderRecord[]> {
+    return sortReminders(this.reminders.filter((reminder) => reminder.lineUserId === lineUserId && reminder.status === "active"));
+  }
+
+  async getReminder(reminderId: string): Promise<ReminderRecord | null> {
+    return this.reminders.find((reminder) => reminder.id === reminderId) ?? null;
+  }
+
+  async updateReminder(reminderId: string, patch: ReminderPatch): Promise<ReminderRecord | null> {
+    const reminder = this.reminders.find((item) => item.id === reminderId);
+    if (!reminder) return null;
+    Object.assign(reminder, patch, { updatedAt: new Date() });
+    return reminder;
+  }
+
+  async listDueReminders(now: Date): Promise<ReminderRecord[]> {
+    return this.reminders.filter(
+      (reminder) => reminder.status === "active" && reminder.nextFireAt !== null && reminder.nextFireAt.getTime() <= now.getTime(),
+    );
+  }
+
+  async addAsset(input: NewAsset): Promise<AssetRecord> {
+    const asset: AssetRecord = {
+      id: id(),
+      lineUserId: input.lineUserId,
+      kind: input.kind,
+      title: input.title ?? null,
+      filename: input.filename ?? null,
+      mimeType: input.mimeType ?? null,
+      summary: input.summary ?? null,
+      extractedText: input.extractedText ?? null,
+      blobUrl: input.blobUrl ?? null,
+      blobPathname: input.blobPathname ?? null,
+      lineMessageId: input.lineMessageId ?? null,
+      createdAt: new Date(),
+    };
+    this.assets.push(asset);
+    return asset;
+  }
+
+  async listAssets(lineUserId: string): Promise<AssetRecord[]> {
+    return this.assets
+      .filter((asset) => asset.lineUserId === lineUserId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+      .slice(0, 200);
+  }
+
+  async deleteAsset(lineUserId: string, assetId: string): Promise<boolean> {
+    const before = this.assets.length;
+    this.assets = this.assets.filter((asset) => !(asset.id === assetId && asset.lineUserId === lineUserId));
+    return this.assets.length < before;
+  }
+
+  async claimDelivery(key: string, _reminderId: string): Promise<boolean> {
+    if (this.deliveries.has(key)) return false;
+    this.deliveries.add(key);
+    return true;
+  }
+
+  async releaseDelivery(key: string): Promise<void> {
+    this.deliveries.delete(key);
+  }
+
+  async claimEvent(key: string): Promise<boolean> {
+    if (this.events.has(key)) return false;
+    this.events.add(key);
+    return true;
+  }
+
+  async releaseEvent(key: string): Promise<void> {
+    this.events.delete(key);
+  }
+
+  async wipeUser(lineUserId: string): Promise<void> {
+    const reminderIds = new Set(this.reminders.filter((reminder) => reminder.lineUserId === lineUserId).map((reminder) => reminder.id));
+    for (const key of [...this.deliveries]) {
+      const reminderId = key.split("@")[0];
+      if (reminderId && reminderIds.has(reminderId)) this.deliveries.delete(key);
+    }
+    this.users.delete(lineUserId);
+    this.messages = this.messages.filter((message) => message.lineUserId !== lineUserId);
+    this.memories = this.memories.filter((memory) => memory.lineUserId !== lineUserId);
+    this.reminders = this.reminders.filter((reminder) => reminder.lineUserId !== lineUserId);
+    this.assets = this.assets.filter((asset) => asset.lineUserId !== lineUserId);
+  }
+}

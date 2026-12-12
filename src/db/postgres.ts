@@ -1,0 +1,469 @@
+import { Pool, type PoolClient, type QueryResultRow } from "pg";
+import type { Repository } from "@/src/db/repository";
+import { SCHEMA_STATEMENTS } from "@/src/db/schema";
+import type {
+  AssetKind,
+  AssetRecord,
+  MemoryRecord,
+  MessageRecord,
+  PendingAction,
+  ReminderRecord,
+  ReminderStatus,
+  UserRecord,
+} from "@/src/db/types";
+
+const ADVISORY_LOCK = 84216421;
+
+function asDate(value: Date | string | null | undefined): Date | null {
+  if (value == null) return null;
+  return value instanceof Date ? value : new Date(value);
+}
+
+function requiredDate(value: Date | string): Date {
+  return value instanceof Date ? value : new Date(value);
+}
+
+function parsePending(value: unknown): PendingAction | null {
+  if (!value) return null;
+  const obj = typeof value === "string" ? (JSON.parse(value) as unknown) : value;
+  if (!obj || typeof obj !== "object" || !("type" in obj)) return null;
+  const pending = obj as PendingAction;
+  if (pending.type !== "wipe" && pending.type !== "pick") return null;
+  return pending;
+}
+
+function mapUser(row: QueryResultRow): UserRecord {
+  return {
+    lineUserId: String(row.line_user_id),
+    displayName: (row.display_name as string | null) ?? null,
+    morningSummaryTime: String(row.morning_summary_time),
+    morningSummaryEnabled: Boolean(row.morning_summary_enabled),
+    lastMorningSummaryDate: (row.last_morning_summary_date as string | null) ?? null,
+    pendingAction: parsePending(row.pending_action),
+    createdAt: requiredDate(row.created_at as Date | string),
+    updatedAt: requiredDate(row.updated_at as Date | string),
+  };
+}
+
+function mapMessage(row: QueryResultRow): MessageRecord {
+  return {
+    id: String(row.id),
+    lineUserId: String(row.line_user_id),
+    role: row.role === "assistant" ? "assistant" : "user",
+    content: String(row.content),
+    createdAt: requiredDate(row.created_at as Date | string),
+  };
+}
+
+function mapMemory(row: QueryResultRow): MemoryRecord {
+  return {
+    id: String(row.id),
+    lineUserId: String(row.line_user_id),
+    content: String(row.content),
+    createdAt: requiredDate(row.created_at as Date | string),
+  };
+}
+
+function mapReminder(row: QueryResultRow): ReminderRecord {
+  const recurrence = row.recurrence;
+  return {
+    id: String(row.id),
+    lineUserId: String(row.line_user_id),
+    text: String(row.text),
+    nextFireAt: asDate(row.next_fire_at as Date | string | null),
+    recurrence: recurrence === "daily" || recurrence === "weekly" || recurrence === "monthly" ? recurrence : null,
+    hour: Number(row.hour),
+    minute: Number(row.minute),
+    weekday: row.weekday == null ? null : Number(row.weekday),
+    dayOfMonth: row.day_of_month == null ? null : Number(row.day_of_month),
+    urgent: Boolean(row.urgent),
+    snoozed: Boolean(row.snoozed),
+    urgentRepings: Number(row.urgent_repings ?? 0),
+    status: (row.status as ReminderStatus) ?? "active",
+    lastFiredAt: asDate(row.last_fired_at as Date | string | null),
+    createdAt: requiredDate(row.created_at as Date | string),
+    updatedAt: requiredDate(row.updated_at as Date | string),
+  };
+}
+
+function mapAsset(row: QueryResultRow): AssetRecord {
+  return {
+    id: String(row.id),
+    lineUserId: String(row.line_user_id),
+    kind: row.kind as AssetKind,
+    title: (row.title as string | null) ?? null,
+    filename: (row.filename as string | null) ?? null,
+    mimeType: (row.mime_type as string | null) ?? null,
+    summary: (row.summary as string | null) ?? null,
+    extractedText: (row.extracted_text as string | null) ?? null,
+    blobUrl: (row.blob_url as string | null) ?? null,
+    blobPathname: (row.blob_pathname as string | null) ?? null,
+    lineMessageId: (row.line_message_id as string | null) ?? null,
+    createdAt: requiredDate(row.created_at as Date | string),
+  };
+}
+
+let sharedPool: Pool | null = null;
+
+function isLocalDatabase(databaseUrl: string): boolean {
+  return /localhost|127\.0\.0\.1/.test(databaseUrl);
+}
+
+/** Drop sslmode so node-pg does not verify Supabase's pooler certificate. */
+export function stripSslMode(databaseUrl: string): string {
+  try {
+    const url = new URL(databaseUrl);
+    if (!url.searchParams.has("sslmode")) return databaseUrl;
+    url.searchParams.delete("sslmode");
+    return url.toString();
+  } catch {
+    return databaseUrl
+      .replace(/([?&])sslmode=[^&]*&/g, "$1")
+      .replace(/([?&])sslmode=[^&]*$/g, "")
+      .replace(/\?$/, "");
+  }
+}
+
+export function postgresPoolConfig(databaseUrl: string): {
+  connectionString: string;
+  max: number;
+  connectionTimeoutMillis: number;
+  ssl?: { rejectUnauthorized: false };
+} {
+  const local = isLocalDatabase(databaseUrl);
+  return {
+    connectionString: local ? databaseUrl : stripSslMode(databaseUrl),
+    max: 3,
+    connectionTimeoutMillis: 10_000,
+    ...(local ? {} : { ssl: { rejectUnauthorized: false as const } }),
+  };
+}
+
+export function getPool(databaseUrl: string): Pool {
+  if (!sharedPool) {
+    sharedPool = new Pool(postgresPoolConfig(databaseUrl));
+  }
+  return sharedPool;
+}
+
+async function initSchema(client: PoolClient): Promise<void> {
+  await client.query("SELECT pg_advisory_lock($1)", [ADVISORY_LOCK]);
+  try {
+    for (const statement of SCHEMA_STATEMENTS) {
+      await client.query(statement);
+    }
+  } finally {
+    await client.query("SELECT pg_advisory_unlock($1)", [ADVISORY_LOCK]);
+  }
+}
+
+export function createPostgresRepository(databaseUrl: string): Repository {
+  const pool = getPool(databaseUrl);
+  let ready: Promise<void> | null = null;
+
+  const ensure = async (): Promise<void> => {
+    ready ??= (async () => {
+      const client = await pool.connect();
+      try {
+        await initSchema(client);
+      } finally {
+        client.release();
+      }
+    })();
+    return ready;
+  };
+
+  return {
+    async ensureSchema() {
+      await ensure();
+    },
+
+    async ensureUser(lineUserId, defaults) {
+      await ensure();
+      await pool.query(
+        `INSERT INTO users (line_user_id, morning_summary_time)
+         VALUES ($1, $2)
+         ON CONFLICT (line_user_id) DO NOTHING`,
+        [lineUserId, defaults.morningSummaryTime],
+      );
+      const result = await pool.query("SELECT * FROM users WHERE line_user_id = $1", [lineUserId]);
+      return mapUser(result.rows[0]);
+    },
+
+    async setPending(lineUserId, pending) {
+      await ensure();
+      await pool.query("UPDATE users SET pending_action = $2::jsonb, updated_at = NOW() WHERE line_user_id = $1", [
+        lineUserId,
+        pending ? JSON.stringify(pending) : null,
+      ]);
+    },
+
+    async setMorning(lineUserId, patch) {
+      await ensure();
+      const result = await pool.query(
+        `UPDATE users
+         SET morning_summary_time = COALESCE($2, morning_summary_time),
+             morning_summary_enabled = COALESCE($3, morning_summary_enabled),
+             updated_at = NOW()
+         WHERE line_user_id = $1
+         RETURNING *`,
+        [lineUserId, patch.time ?? null, patch.enabled ?? null],
+      );
+      if (!result.rows[0]) throw new Error("user not found");
+      return mapUser(result.rows[0]);
+    },
+
+    async listMorningUsers() {
+      await ensure();
+      const result = await pool.query("SELECT * FROM users WHERE morning_summary_enabled = TRUE");
+      return result.rows.map(mapUser);
+    },
+
+    async claimMorningSummary(lineUserId, date) {
+      await ensure();
+      const result = await pool.query(
+        `UPDATE users
+         SET last_morning_summary_date = $2, updated_at = NOW()
+         WHERE line_user_id = $1
+           AND morning_summary_enabled = TRUE
+           AND last_morning_summary_date IS DISTINCT FROM $2
+         RETURNING line_user_id`,
+        [lineUserId, date],
+      );
+      return result.rowCount === 1;
+    },
+
+    async releaseMorningSummary(lineUserId, date) {
+      await ensure();
+      await pool.query(
+        `UPDATE users
+         SET last_morning_summary_date = NULL, updated_at = NOW()
+         WHERE line_user_id = $1 AND last_morning_summary_date = $2`,
+        [lineUserId, date],
+      );
+    },
+
+    async addMessage(lineUserId, role, content) {
+      await ensure();
+      await pool.query("INSERT INTO messages (id, line_user_id, role, content) VALUES ($1, $2, $3, $4)", [
+        crypto.randomUUID(),
+        lineUserId,
+        role,
+        content.slice(0, 4000),
+      ]);
+      await pool.query(
+        `DELETE FROM messages
+         WHERE line_user_id = $1
+           AND id NOT IN (
+             SELECT id FROM messages WHERE line_user_id = $1 ORDER BY created_at DESC LIMIT 30
+           )`,
+        [lineUserId],
+      );
+    },
+
+    async recentMessages(lineUserId, limit) {
+      await ensure();
+      const result = await pool.query(
+        "SELECT * FROM messages WHERE line_user_id = $1 ORDER BY created_at DESC LIMIT $2",
+        [lineUserId, limit],
+      );
+      return result.rows.map(mapMessage).reverse();
+    },
+
+    async addMemory(lineUserId, content) {
+      await ensure();
+      const result = await pool.query(
+        "INSERT INTO memories (id, line_user_id, content) VALUES ($1, $2, $3) RETURNING *",
+        [crypto.randomUUID(), lineUserId, content],
+      );
+      return mapMemory(result.rows[0]);
+    },
+
+    async listMemories(lineUserId) {
+      await ensure();
+      const result = await pool.query(
+        "SELECT * FROM memories WHERE line_user_id = $1 ORDER BY created_at DESC LIMIT 200",
+        [lineUserId],
+      );
+      return result.rows.map(mapMemory);
+    },
+
+    async deleteMemory(lineUserId, memoryId) {
+      await ensure();
+      const result = await pool.query("DELETE FROM memories WHERE id = $1 AND line_user_id = $2", [memoryId, lineUserId]);
+      return (result.rowCount ?? 0) > 0;
+    },
+
+    async addReminder(input) {
+      await ensure();
+      const result = await pool.query(
+        `INSERT INTO reminders (
+           id, line_user_id, text, next_fire_at, recurrence, hour, minute, weekday, day_of_month, urgent
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+         RETURNING *`,
+        [
+          crypto.randomUUID(),
+          input.lineUserId,
+          input.text,
+          input.nextFireAt,
+          input.recurrence,
+          input.hour,
+          input.minute,
+          input.weekday,
+          input.dayOfMonth,
+          input.urgent,
+        ],
+      );
+      return mapReminder(result.rows[0]);
+    },
+
+    async listReminders(lineUserId) {
+      await ensure();
+      const result = await pool.query(
+        `SELECT * FROM reminders
+         WHERE line_user_id = $1 AND status = 'active'
+         ORDER BY next_fire_at ASC NULLS LAST, updated_at DESC`,
+        [lineUserId],
+      );
+      return result.rows.map(mapReminder);
+    },
+
+    async getReminder(reminderId) {
+      await ensure();
+      const result = await pool.query("SELECT * FROM reminders WHERE id = $1", [reminderId]);
+      return result.rows[0] ? mapReminder(result.rows[0]) : null;
+    },
+
+    async updateReminder(reminderId, patch) {
+      await ensure();
+      const sets: string[] = [];
+      const values: unknown[] = [];
+      const add = (column: string, value: unknown) => {
+        values.push(value);
+        sets.push(`${column} = $${values.length}`);
+      };
+      if (patch.text !== undefined) add("text", patch.text);
+      if (patch.nextFireAt !== undefined) add("next_fire_at", patch.nextFireAt);
+      if (patch.recurrence !== undefined) add("recurrence", patch.recurrence);
+      if (patch.hour !== undefined) add("hour", patch.hour);
+      if (patch.minute !== undefined) add("minute", patch.minute);
+      if (patch.weekday !== undefined) add("weekday", patch.weekday);
+      if (patch.dayOfMonth !== undefined) add("day_of_month", patch.dayOfMonth);
+      if (patch.urgent !== undefined) add("urgent", patch.urgent);
+      if (patch.snoozed !== undefined) add("snoozed", patch.snoozed);
+      if (patch.urgentRepings !== undefined) add("urgent_repings", patch.urgentRepings);
+      if (patch.status !== undefined) add("status", patch.status);
+      if (patch.lastFiredAt !== undefined) add("last_fired_at", patch.lastFiredAt);
+      add("updated_at", new Date());
+      values.push(reminderId);
+      const result = await pool.query(
+        `UPDATE reminders SET ${sets.join(", ")} WHERE id = $${values.length} RETURNING *`,
+        values,
+      );
+      return result.rows[0] ? mapReminder(result.rows[0]) : null;
+    },
+
+    async listDueReminders(now) {
+      await ensure();
+      const result = await pool.query(
+        `SELECT * FROM reminders
+         WHERE status = 'active' AND next_fire_at IS NOT NULL AND next_fire_at <= $1
+         ORDER BY next_fire_at ASC`,
+        [now],
+      );
+      return result.rows.map(mapReminder);
+    },
+
+    async addAsset(input) {
+      await ensure();
+      const result = await pool.query(
+        `INSERT INTO assets (
+           id, line_user_id, kind, title, filename, mime_type, summary, extracted_text, blob_url, blob_pathname, line_message_id
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+         RETURNING *`,
+        [
+          crypto.randomUUID(),
+          input.lineUserId,
+          input.kind,
+          input.title ?? null,
+          input.filename ?? null,
+          input.mimeType ?? null,
+          input.summary ?? null,
+          input.extractedText ?? null,
+          input.blobUrl ?? null,
+          input.blobPathname ?? null,
+          input.lineMessageId ?? null,
+        ],
+      );
+      return mapAsset(result.rows[0]);
+    },
+
+    async listAssets(lineUserId) {
+      await ensure();
+      const result = await pool.query(
+        "SELECT * FROM assets WHERE line_user_id = $1 ORDER BY created_at DESC LIMIT 200",
+        [lineUserId],
+      );
+      return result.rows.map(mapAsset);
+    },
+
+    async deleteAsset(lineUserId, assetId) {
+      await ensure();
+      const result = await pool.query("DELETE FROM assets WHERE id = $1 AND line_user_id = $2", [assetId, lineUserId]);
+      return (result.rowCount ?? 0) > 0;
+    },
+
+    async claimDelivery(key, reminderId) {
+      await ensure();
+      const result = await pool.query(
+        `INSERT INTO reminder_deliveries (delivery_key, reminder_id)
+         VALUES ($1, $2)
+         ON CONFLICT (delivery_key) DO NOTHING
+         RETURNING delivery_key`,
+        [key, reminderId],
+      );
+      return (result.rowCount ?? 0) === 1;
+    },
+
+    async releaseDelivery(key) {
+      await ensure();
+      await pool.query("DELETE FROM reminder_deliveries WHERE delivery_key = $1", [key]);
+    },
+
+    async claimEvent(key) {
+      await ensure();
+      const result = await pool.query(
+        `INSERT INTO processed_events (event_key) VALUES ($1)
+         ON CONFLICT (event_key) DO NOTHING
+         RETURNING event_key`,
+        [key],
+      );
+      return (result.rowCount ?? 0) === 1;
+    },
+
+    async releaseEvent(key) {
+      await ensure();
+      await pool.query("DELETE FROM processed_events WHERE event_key = $1", [key]);
+    },
+
+    async wipeUser(lineUserId) {
+      await ensure();
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        await client.query(
+          `DELETE FROM reminder_deliveries
+           WHERE reminder_id IN (SELECT id FROM reminders WHERE line_user_id = $1)`,
+          [lineUserId],
+        );
+        await client.query("DELETE FROM users WHERE line_user_id = $1", [lineUserId]);
+        await client.query("COMMIT");
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      } finally {
+        client.release();
+      }
+    },
+  };
+}
