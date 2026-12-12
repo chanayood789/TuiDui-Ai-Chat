@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
-import { LIVE_SEARCH_UNAVAILABLE, createAiClient } from "@/src/ai/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LIVE_SEARCH_UNAVAILABLE, createAiClient, resetGeminiKeyCooldowns, setGeminiKeyClock } from "@/src/ai/client";
+import { GEMINI_KEY_COOLDOWN_MS } from "@/src/ai/routing";
 import { loadConfig } from "@/src/config";
 
 function geminiConfig(extra: Record<string, string> = {}) {
@@ -17,6 +18,10 @@ function geminiConfig(extra: Record<string, string> = {}) {
 function modelOf(url: string): string {
   const match = /models\/([^:]+):generateContent/.exec(url);
   return decodeURIComponent(match?.[1] ?? "");
+}
+
+function apiKeyOf(init?: RequestInit): string {
+  return new Headers(init?.headers).get("x-goog-api-key") ?? "";
 }
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -41,6 +46,10 @@ function ok(text: string, chunks?: Array<{ uri: string; title: string }>): Respo
 }
 
 describe("gemini fallback and search", () => {
+  beforeEach(() => {
+    resetGeminiKeyCooldowns();
+  });
+
   it("walks the quota chain and stops on the first success", async () => {
     const seen: string[] = [];
     const fetchImpl = vi.fn(async (url: string) => {
@@ -387,6 +396,361 @@ describe("gemini fallback and search", () => {
     expect(parsed?.body).not.toContain(tail);
     expect(logged).not.toContain(secret);
     expect(logged).not.toContain("x-goog-api-key");
+    expect(parsed).toMatchObject({ keyIndex: 1 });
     errors.mockRestore();
+  });
+});
+
+const KEY_1 = "gk-slot1-9f3a";
+const KEY_2 = "gk-slot2-9f3a";
+
+function twoKeyConfig(extra: Record<string, string> = {}) {
+  return geminiConfig({ GEMINI_API_KEY: KEY_1, GEMINI_API_KEY_2: KEY_2, ...extra });
+}
+
+function geminiCalls(fetchImpl: { mock: { calls: unknown[][] } }) {
+  return fetchImpl.mock.calls
+    .filter((call) => String(call[0]).includes("generativelanguage.googleapis.com"))
+    .map((call) => {
+      const init = call[1] as RequestInit | undefined;
+      const body = JSON.parse(String(init?.body)) as { tools?: unknown };
+      return { model: modelOf(String(call[0])), key: apiKeyOf(init), search: Boolean(body.tools) };
+    });
+}
+
+function silenceLogs() {
+  const info = vi.spyOn(console, "info").mockImplementation(() => {});
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  return {
+    info,
+    errors,
+    text() {
+      return [...info.mock.calls, ...errors.mock.calls].map((call) => String(call[0])).join("\n");
+    },
+    restore() {
+      info.mockRestore();
+      errors.mockRestore();
+    },
+  };
+}
+
+describe("gemini multi-key failover", () => {
+  beforeEach(() => {
+    resetGeminiKeyCooldowns();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("fails over to key 2 on the same model when key 1 returns 429", async () => {
+    const seen: Array<{ model: string; key: string }> = [];
+    const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+      const model = modelOf(String(url));
+      const key = apiKeyOf(init);
+      seen.push({ model, key });
+      if (key === KEY_1) return jsonResponse({ error: { status: "RESOURCE_EXHAUSTED", message: KEY_1 } }, 429);
+      return ok("ตอบจากคีย์สอง");
+    });
+    const logs = silenceLogs();
+    const ai = createAiClient(twoKeyConfig(), fetchImpl as typeof fetch);
+    await expect(ai.chat({ system: "sys", history: [], user: "กินข้าวยัง", aiMode: "fast" })).resolves.toBe("ตอบจากคีย์สอง");
+    expect(seen).toEqual([
+      { model: "gemini-3.1-flash-lite", key: KEY_1 },
+      { model: "gemini-3.1-flash-lite", key: KEY_2 },
+    ]);
+    logs.restore();
+  });
+
+  it("fails over to key 2 on 401 and 403 without cooling the rejected key", async () => {
+    for (const status of [401, 403]) {
+      resetGeminiKeyCooldowns();
+      const rounds: string[][] = [];
+      let round: string[] = [];
+      const fetchImpl = vi.fn(async (_url: string, init?: RequestInit) => {
+        const key = apiKeyOf(init);
+        round.push(key);
+        if (key === KEY_1) return jsonResponse({ error: { status: "PERMISSION_DENIED", message: "denied" } }, status);
+        return ok(`รอดจาก ${status}`);
+      });
+      const logs = silenceLogs();
+      const ai = createAiClient(twoKeyConfig(), fetchImpl as typeof fetch);
+      const ask = () => ai.chat({ system: "sys", history: [], user: "กินข้าวยัง", aiMode: "fast" });
+      round = [];
+      await expect(ask()).resolves.toBe(`รอดจาก ${status}`);
+      rounds.push([...round]);
+      round = [];
+      await expect(ask()).resolves.toBe(`รอดจาก ${status}`);
+      rounds.push([...round]);
+      expect(rounds[0]).toEqual([KEY_1, KEY_2]);
+      expect(rounds[1]?.[0]).toBe(KEY_1);
+      logs.restore();
+    }
+  });
+
+  it("skips a recently exhausted key, then tries it again after the cooldown", async () => {
+    let now = 1_000_000;
+    setGeminiKeyClock(() => now);
+    const rounds: string[][] = [[], [], []];
+    let round = 0;
+    const fetchImpl = vi.fn(async (_url: string, init?: RequestInit) => {
+      const key = apiKeyOf(init);
+      rounds[round]!.push(key);
+      if (round < 2 && key === KEY_1) return jsonResponse({ error: { status: "RESOURCE_EXHAUSTED" } }, 429);
+      return ok("พร้อมแล้ว");
+    });
+    const logs = silenceLogs();
+    const ai = createAiClient(twoKeyConfig(), fetchImpl as typeof fetch);
+    const ask = () => ai.chat({ system: "sys", history: [], user: "กินข้าวยัง", aiMode: "fast" });
+    await ask();
+    round = 1;
+    now += GEMINI_KEY_COOLDOWN_MS - 1;
+    await ask();
+    round = 2;
+    now += 1;
+    await ask();
+    expect(rounds[0]).toEqual([KEY_1, KEY_2]);
+    expect(rounds[1]).toEqual([KEY_2]);
+    expect(rounds[2]).toEqual([KEY_1]);
+    logs.restore();
+  });
+
+  it("still tries every key in order when all of them are in cooldown", async () => {
+    const probe: string[] = [];
+    let phase: "burn" | "probe" = "burn";
+    const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+      const key = apiKeyOf(init);
+      if (phase === "burn") return jsonResponse({ error: { status: "RESOURCE_EXHAUSTED" } }, 429);
+      probe.push(`${modelOf(String(url))}:${key}`);
+      if (key === KEY_1) return jsonResponse({ error: { status: "RESOURCE_EXHAUSTED" } }, 429);
+      return ok("ยังลองทุกคีย์");
+    });
+    const logs = silenceLogs();
+    const ai = createAiClient(twoKeyConfig(), fetchImpl as typeof fetch);
+    const ask = () => ai.chat({ system: "sys", history: [], user: "กินข้าวยัง", aiMode: "fast" });
+    await expect(ask()).rejects.toThrow(/upstream 429/);
+    phase = "probe";
+    await expect(ask()).resolves.toBe("ยังลองทุกคีย์");
+    expect(probe.slice(0, 2)).toEqual([
+      `gemini-3.1-flash-lite:${KEY_1}`,
+      `gemini-3.1-flash-lite:${KEY_2}`,
+    ]);
+    logs.restore();
+  });
+
+  it("does not retry a just-exhausted key on the next model while another key is healthy", async () => {
+    const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+      const model = modelOf(String(url));
+      const key = apiKeyOf(init);
+      if (model === "gemini-3.1-flash-lite" && key === KEY_1) {
+        return jsonResponse({ error: { status: "RESOURCE_EXHAUSTED" } }, 429);
+      }
+      if (model === "gemini-3.1-flash-lite") return jsonResponse({ error: { status: "NOT_FOUND" } }, 404);
+      if (key === KEY_1) return ok("ไม่ควรกลับมาคีย์หนึ่ง");
+      return ok("จากคีย์สอง");
+    });
+    const logs = silenceLogs();
+    const ai = createAiClient(twoKeyConfig(), fetchImpl as typeof fetch);
+    await expect(ai.chat({ system: "sys", history: [], user: "กินข้าวยัง", aiMode: "fast" })).resolves.toBe("จากคีย์สอง");
+    expect(geminiCalls(fetchImpl)).toEqual([
+      { model: "gemini-3.1-flash-lite", key: KEY_1, search: false },
+      { model: "gemini-3.1-flash-lite", key: KEY_2, search: false },
+      { model: "gemini-3.5-flash-lite", key: KEY_2, search: false },
+    ]);
+    logs.restore();
+  });
+
+  it("moves to the next model on 404 or 503 without spending another key", async () => {
+    for (const status of [404, 503]) {
+      resetGeminiKeyCooldowns();
+      const fetchImpl = vi.fn(async (url: string) => {
+        if (modelOf(String(url)) === "gemini-3.1-flash-lite") {
+          return jsonResponse({ error: { message: "unavailable" } }, status);
+        }
+        return ok(`รอด ${status}`);
+      });
+      const logs = silenceLogs();
+      const ai = createAiClient(twoKeyConfig(), fetchImpl as typeof fetch);
+      await expect(ai.chat({ system: "sys", history: [], user: "กินข้าวยัง", aiMode: "fast" })).resolves.toBe(`รอด ${status}`);
+      expect(geminiCalls(fetchImpl).map((call) => call.key)).toEqual([KEY_1, KEY_1]);
+      logs.restore();
+    }
+  });
+
+  it("stops on a non-auth 400 instead of rotating keys", async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse({ error: { message: "malformed contents" } }, 400));
+    const logs = silenceLogs();
+    const ai = createAiClient(twoKeyConfig(), fetchImpl as typeof fetch);
+    await expect(ai.chat({ system: "sys", history: [], user: "กินข้าวยัง", aiMode: "fast" })).rejects.toThrow(/upstream 400/);
+    // The non-hydrogen payload retries once without thinkingConfig, still on key 1.
+    expect(geminiCalls(fetchImpl).map((call) => call.key)).toEqual([KEY_1, KEY_1]);
+    logs.restore();
+  });
+
+  it("keeps google_search on the same key when the tool is rejected", async () => {
+    const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+      const model = modelOf(String(url));
+      const body = JSON.parse(String(init?.body)) as { tools?: unknown };
+      if (body.tools && model === "gemini-3.1-flash-lite") {
+        return jsonResponse({ error: { message: "Unknown field google_search" } }, 400);
+      }
+      if (body.tools) return ok("ผลบอลวันนี้", [{ uri: "https://scores.example/x", title: "บอล" }]);
+      return ok("ไม่ควรตัดการค้น");
+    });
+    const logs = silenceLogs();
+    const ai = createAiClient(twoKeyConfig(), fetchImpl as typeof fetch);
+    const answer = await ai.chat({
+      system: "sys",
+      history: [],
+      user: "ผลบอลวันนี้",
+      aiMode: "fast",
+      webSearchEnabled: true,
+    });
+    expect(answer).toContain("ผลบอลวันนี้");
+    expect(geminiCalls(fetchImpl)).toEqual([
+      { model: "gemini-3.1-flash-lite", key: KEY_1, search: true },
+      { model: "gemini-3.5-flash-lite", key: KEY_1, search: true },
+    ]);
+    logs.restore();
+  });
+
+  it("does not request a duplicated key twice", async () => {
+    const fetchImpl = vi.fn(async (_url: string, init?: RequestInit) => {
+      if (apiKeyOf(init) === "dup-key") return jsonResponse({ error: { status: "RESOURCE_EXHAUSTED" } }, 429);
+      return ok("คีย์ที่ไม่ซ้ำ");
+    });
+    const logs = silenceLogs();
+    const ai = createAiClient(
+      geminiConfig({
+        GEMINI_API_KEYS: " dup-key, dup-key ",
+        GEMINI_API_KEY: "dup-key",
+        GEMINI_API_KEY_2: "other-key",
+      }),
+      fetchImpl as typeof fetch,
+    );
+    await expect(ai.chat({ system: "sys", history: [], user: "กินข้าวยัง", aiMode: "fast" })).resolves.toBe("คีย์ที่ไม่ซ้ำ");
+    expect(geminiCalls(fetchImpl).map((call) => call.key)).toEqual(["dup-key", "other-key"]);
+    logs.restore();
+  });
+
+  it("logs only the 1-based key slot and never the key or its prefix", async () => {
+    const fetchImpl = vi.fn(async (_url: string, init?: RequestInit) => {
+      const key = apiKeyOf(init);
+      if (key === KEY_1) {
+        return jsonResponse({ error: { status: "RESOURCE_EXHAUSTED", message: `quota for ${key}` } }, 429);
+      }
+      return ok("ตอบแล้ว");
+    });
+    const logs = silenceLogs();
+    const ai = createAiClient(twoKeyConfig(), fetchImpl as typeof fetch);
+    await expect(ai.chat({ system: "sys", history: [], user: "กินข้าวยัง", aiMode: "fast" })).resolves.toBe("ตอบแล้ว");
+    const text = logs.text();
+    expect(text).toContain('"keyIndex":1');
+    expect(text).toContain('"keyIndex":2');
+    expect(text).not.toContain(KEY_1);
+    expect(text).not.toContain(KEY_2);
+    expect(text).not.toContain("gk-slot");
+    expect(text).not.toContain("9f3a");
+    expect(text).not.toContain("x-goog-api-key");
+    const upstream = logs.errors.mock.calls.map((call) => JSON.parse(String(call[0])) as { keyIndex?: number; body?: string });
+    expect(upstream[0]?.keyIndex).toBe(1);
+    expect(upstream[0]?.body).not.toContain(KEY_1);
+    const success = logs.info.mock.calls.map((call) => JSON.parse(String(call[0])) as { keyIndex?: number });
+    expect(success[0]?.keyIndex).toBe(2);
+    logs.restore();
+  });
+
+  it("tries the next key for google_search before falling back to RSS", async () => {
+    const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+      const href = String(url);
+      if (href.includes("news.google.com") || href.includes("bing.com")) return new Response("unused", { status: 500 });
+      const key = apiKeyOf(init);
+      const body = JSON.parse(String(init?.body)) as { tools?: unknown };
+      if (key === KEY_1) return jsonResponse({ error: { status: "RESOURCE_EXHAUSTED" } }, 429);
+      expect(body.tools).toEqual([{ google_search: {} }]);
+      return ok("ข่าวจากคีย์สอง", [{ uri: "https://news.example/live", title: "ข่าว" }]);
+    });
+    const logs = silenceLogs();
+    const ai = createAiClient(twoKeyConfig(), fetchImpl as typeof fetch);
+    const answer = await ai.chat({ system: "sys", history: [], user: "ข่าววันนี้", aiMode: "fast", webSearchEnabled: true });
+    expect(answer).toContain("ข่าวจากคีย์สอง");
+    expect(answer).toContain("https://news.example/live");
+    expect(fetchImpl.mock.calls.some((call) => String(call[0]).includes("news.google.com"))).toBe(false);
+    expect(geminiCalls(fetchImpl).map((call) => call.key)).toEqual([KEY_1, KEY_2]);
+    logs.restore();
+  });
+
+  it("keeps the RSS live search fallback when grounding returns 429 on every key and model", async () => {
+    const systems: string[] = [];
+    const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+      const href = String(url);
+      if (href.includes("news.google.com")) {
+        return new Response(
+          `<?xml version="1.0"?><rss><channel><item>
+            <title>ทองคำวันนี้ 42,000 บาท</title>
+            <link>https://news.example/gold</link>
+            <pubDate>Sat, 12 Dec 2026 19:41:00 GMT</pubDate>
+            <source url="https://www.thairath.co.th">ไทยรัฐ</source>
+            <description>ราคาทองปรับขึ้น</description>
+          </item></channel></rss>`,
+          { status: 200 },
+        );
+      }
+      if (href.includes("bing.com")) return new Response("unused", { status: 500 });
+      const body = JSON.parse(String(init?.body)) as {
+        tools?: unknown;
+        systemInstruction?: { parts?: Array<{ text?: string }> };
+      };
+      if (body.tools) return jsonResponse({ error: { status: "RESOURCE_EXHAUSTED", message: "quota" } }, 429);
+      systems.push(body.systemInstruction?.parts?.[0]?.text ?? "");
+      return ok("ราคาทองวันนี้อยู่ที่ 42,000 บาทค่ะ");
+    });
+    const logs = silenceLogs();
+    const ai = createAiClient(twoKeyConfig(), fetchImpl as typeof fetch);
+    const answer = await ai.chat({
+      system: "sys",
+      history: [],
+      user: "ราคาทองวันนี้",
+      aiMode: "fast",
+      webSearchEnabled: true,
+    });
+    const grounding = geminiCalls(fetchImpl).filter((call) => call.search);
+    expect(grounding).toHaveLength(8);
+    expect(grounding.filter((call) => call.model === "gemini-3.1-flash-lite").map((call) => call.key)).toEqual([KEY_1, KEY_2]);
+    expect(systems).toHaveLength(1);
+    expect(systems[0]).toContain("ทองคำวันนี้ 42,000 บาท");
+    expect(answer).toContain("42,000");
+    expect(answer).toContain("https://news.example/gold");
+    expect(logs.text()).toContain('"searchSource":"gnews"');
+    expect(logs.text()).not.toContain(KEY_1);
+    expect(logs.text()).not.toContain(KEY_2);
+    logs.restore();
+  });
+
+  it("uses a numbered key alone, and the legacy string when the list is omitted", async () => {
+    const numbered = vi.fn(async (_url: string, init?: RequestInit) => {
+      expect(apiKeyOf(init)).toBe("only-two");
+      return ok("จากช่องสอง");
+    });
+    const numberedAi = createAiClient(
+      geminiConfig({ GEMINI_API_KEY: " ", GEMINI_API_KEY_2: "only-two" }),
+      numbered as typeof fetch,
+    );
+    expect(numberedAi.enabled).toBe(true);
+    await expect(numberedAi.chat({ system: "sys", history: [], user: "สวัสดี", aiMode: "fast" })).resolves.toBe("จากช่องสอง");
+
+    const legacyConfig = geminiConfig({ GEMINI_API_KEY: "legacy-only" });
+    const legacy = createAiClient(
+      { ...legacyConfig, geminiApiKeys: undefined as unknown as string[] },
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        expect(apiKeyOf(init)).toBe("legacy-only");
+        return ok("จากคีย์เดิม");
+      }) as typeof fetch,
+    );
+    await expect(legacy.chat({ system: "sys", history: [], user: "สวัสดี", aiMode: "fast" })).resolves.toBe("จากคีย์เดิม");
+
+    const disabled = createAiClient(geminiConfig({ GEMINI_API_KEY: "  ", GEMINI_API_KEYS: " , \n " }));
+    expect(disabled.enabled).toBe(false);
+    await expect(disabled.chat({ system: "sys", history: [], user: "สวัสดี" })).rejects.toThrow(/not configured/);
   });
 });

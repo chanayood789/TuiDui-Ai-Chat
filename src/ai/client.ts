@@ -1,10 +1,14 @@
 import type { AiMode } from "@/src/db/types";
-import type { AppConfig, AiProviderName } from "@/src/config";
+import { resolveGeminiApiKeys, type AppConfig, type AiProviderName } from "@/src/config";
 import {
+  GEMINI_KEY_COOLDOWN_MS,
   chainForConfig,
   externalBackup,
   extractGroundingSources,
+  geminiKeyAttemptOrder,
   isHydrogenModel,
+  isKeyFailoverFailure,
+  isQuotaExhausted,
   isRetryableFailure,
   isSearchToolRejection,
   isTimeoutError,
@@ -96,7 +100,7 @@ function disabled(): AiClient {
 function providerKey(config: AppConfig): string {
   if (config.aiProvider === "openai") return config.openaiApiKey;
   if (config.aiProvider === "openrouter") return config.openrouterApiKey;
-  return config.geminiApiKey;
+  return resolveGeminiApiKeys(config)[0] ?? "";
 }
 
 async function readError(response: Response): Promise<string> {
@@ -121,6 +125,7 @@ function logAi(event: {
   fallback: boolean;
   search: boolean;
   searchSource: SearchSource;
+  keyIndex?: number;
 }): void {
   console.info(
     JSON.stringify({
@@ -130,6 +135,7 @@ function logAi(event: {
       fallback: event.fallback,
       search: event.search,
       searchSource: event.searchSource,
+      ...(event.keyIndex ? { keyIndex: event.keyIndex } : {}),
     }),
   );
 }
@@ -139,7 +145,13 @@ function redactSecret(body: string, apiKey: string): string {
   return body.split(apiKey).join("[redacted]");
 }
 
-function logGeminiUpstream(event: { model: string; status: number; webSearch: boolean; body: string }): void {
+function logGeminiUpstream(event: {
+  model: string;
+  status: number;
+  webSearch: boolean;
+  body: string;
+  keyIndex: number;
+}): void {
   console.error(
     JSON.stringify({
       scope: "tuidui.ai",
@@ -147,6 +159,7 @@ function logGeminiUpstream(event: { model: string; status: number; webSearch: bo
       model: event.model,
       status: event.status,
       webSearch: event.webSearch,
+      keyIndex: event.keyIndex,
       body: event.body.slice(0, 300),
     }),
   );
@@ -180,6 +193,7 @@ function geminiBody(input: {
 
 async function geminiOnce(input: {
   apiKey: string;
+  keyIndex: number;
   model: string;
   smartModel: string;
   system: string;
@@ -243,6 +257,7 @@ async function geminiOnce(input: {
       model: input.model,
       status: response.status,
       webSearch: variant.search,
+      keyIndex: input.keyIndex,
       body,
     });
     const error = new ProviderHttpError(response.status, body);
@@ -317,6 +332,45 @@ function isChainRetryable(error: unknown, search: boolean): boolean {
   return search && isSearchToolRejection(error.status, error.body);
 }
 
+type GeminiFailureAction = "next-key" | "next-model" | "stop";
+
+/** Quota and auth errors rotate keys. Other retryable errors rotate models. */
+function geminiFailureAction(error: unknown, search: boolean): GeminiFailureAction {
+  if (error instanceof ProviderHttpError && isKeyFailoverFailure(error.status, error.body)) return "next-key";
+  if (isChainRetryable(error, search)) return "next-model";
+  return "stop";
+}
+
+/** Cooldown by slot index only. The map never stores key material. */
+const keyCooldownUntil = new Map<number, number>();
+let geminiKeyClock = (): number => Date.now();
+
+/** Test hook. Clears in-memory key cooldowns and restores the real clock. */
+export function resetGeminiKeyCooldowns(): void {
+  keyCooldownUntil.clear();
+  geminiKeyClock = () => Date.now();
+}
+
+/** Test hook. Cooldown checks read this clock instead of Date.now. */
+export function setGeminiKeyClock(now: () => number): void {
+  geminiKeyClock = now;
+}
+
+function isKeyCooling(index: number): boolean {
+  const until = keyCooldownUntil.get(index);
+  if (until === undefined) return false;
+  if (until <= geminiKeyClock()) {
+    keyCooldownUntil.delete(index);
+    return false;
+  }
+  return true;
+}
+
+function rememberQuotaHit(index: number, error: unknown): void {
+  if (!(error instanceof ProviderHttpError) || !isQuotaExhausted(error.status, error.body)) return;
+  keyCooldownUntil.set(index, geminiKeyClock() + GEMINI_KEY_COOLDOWN_MS);
+}
+
 async function geminiWithFallback(input: {
   config: AppConfig;
   selected: string;
@@ -325,28 +379,41 @@ async function geminiWithFallback(input: {
   temperature: number;
   search: boolean;
   fetchImpl: typeof fetch;
-}): Promise<{ text: string; raw: unknown; model: string; fallback: boolean; search: boolean }> {
+}): Promise<{ text: string; raw: unknown; model: string; fallback: boolean; search: boolean; keyIndex: number }> {
+  const keys = resolveGeminiApiKeys(input.config);
   const models = chainForConfig(input.config, input.selected);
   let lastError: unknown = new Error("Gemini request failed");
-  for (let index = 0; index < models.length; index += 1) {
-    const model = models[index]!;
-    try {
-      const result = await geminiOnce({
-        apiKey: input.config.geminiApiKey,
-        model,
-        smartModel: input.config.aiSmartModel,
-        system: input.system,
-        parts: input.parts,
-        maxOutputTokens: input.config.aiMaxOutputTokens,
-        temperature: input.temperature,
-        search: input.search,
-        fetchImpl: input.fetchImpl,
-      });
-      return { ...result, model, fallback: index > 0 };
-    } catch (error) {
-      lastError = error;
-      const retryable = isChainRetryable(error, input.search);
-      if (!retryable) throw error;
+  for (let modelIndex = 0; modelIndex < models.length; modelIndex += 1) {
+    const model = models[modelIndex]!;
+    const keyOrder = geminiKeyAttemptOrder(keys.length, isKeyCooling);
+    if (keyOrder.length === 0) break;
+    for (const index of keyOrder) {
+      const apiKey = keys[index];
+      if (!apiKey) continue;
+      try {
+        const result = await geminiOnce({
+          apiKey,
+          keyIndex: index + 1,
+          model,
+          smartModel: input.config.aiSmartModel,
+          system: input.system,
+          parts: input.parts,
+          maxOutputTokens: input.config.aiMaxOutputTokens,
+          temperature: input.temperature,
+          search: input.search,
+          fetchImpl: input.fetchImpl,
+        });
+        return { ...result, model, fallback: modelIndex > 0, keyIndex: index + 1 };
+      } catch (error) {
+        lastError = error;
+        const action = geminiFailureAction(error, input.search);
+        if (action === "stop") throw error;
+        if (action === "next-key") {
+          rememberQuotaHit(index, error);
+          continue;
+        }
+        break;
+      }
     }
   }
   throw lastError;
@@ -422,6 +489,7 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
           fallback: result.fallback,
           search: true,
           searchSource: "grounding",
+          keyIndex: result.keyIndex,
         });
         return decorate({
           text: result.text,
@@ -444,6 +512,7 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
               fallback: result.fallback,
               search: false,
               searchSource: live.source,
+              keyIndex: result.keyIndex,
             });
             return ensureLiveCitations(
               decorate({
@@ -506,6 +575,7 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
           fallback: result.fallback,
           search: false,
           searchSource: "none",
+          keyIndex: result.keyIndex,
         });
         return decorate({
           text: result.text,
@@ -572,7 +642,14 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
           search: false,
           fetchImpl,
         });
-        logAi({ provider: "gemini", model: result.model, fallback: result.fallback, search: false, searchSource: "none" });
+        logAi({
+          provider: "gemini",
+          model: result.model,
+          fallback: result.fallback,
+          search: false,
+          searchSource: "none",
+          keyIndex: result.keyIndex,
+        });
         return result.text;
       }
       const dataUrl = `data:${mimeType};base64,${Buffer.from(bytes).toString("base64")}`;
@@ -610,7 +687,14 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
             search: false,
             fetchImpl,
           });
-          logAi({ provider: "gemini", model: result.model, fallback: result.fallback, search: false, searchSource: "none" });
+          logAi({
+            provider: "gemini",
+            model: result.model,
+            fallback: result.fallback,
+            search: false,
+            searchSource: "none",
+            keyIndex: result.keyIndex,
+          });
           return result.text;
         }
         return openaiGenerate({
@@ -635,7 +719,14 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
         search: false,
         fetchImpl,
       });
-      logAi({ provider: "gemini", model: result.model, fallback: result.fallback, search: false, searchSource: "none" });
+      logAi({
+        provider: "gemini",
+        model: result.model,
+        fallback: result.fallback,
+        search: false,
+        searchSource: "none",
+        keyIndex: result.keyIndex,
+      });
       return result.text;
     },
   };

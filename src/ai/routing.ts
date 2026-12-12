@@ -150,15 +150,45 @@ export function shouldGroundSearch(text: string, enabled: boolean): boolean {
   return enabled && wantsWebSearch(text);
 }
 
+export const GEMINI_KEY_COOLDOWN_MS = 60_000;
+
 export function isRetryableFailure(status: number, body: string): boolean {
-  if (status === 403 || status === 404 || status === 429 || status === 503 || status === 504) return true;
+  if (status === 401 || status === 403 || status === 404 || status === 429 || status === 503 || status === 504) return true;
   const upper = body.toUpperCase();
   return (
     upper.includes("RESOURCE_EXHAUSTED") ||
     upper.includes("UNAVAILABLE") ||
     upper.includes("NOT_FOUND") ||
-    upper.includes("PERMISSION_DENIED")
+    upper.includes("PERMISSION_DENIED") ||
+    upper.includes("UNAUTHENTICATED")
   );
+}
+
+/** Quota or auth rejection. Try another Gemini key before giving up on this model. */
+export function isKeyFailoverFailure(status: number, body: string): boolean {
+  if (status === 401 || status === 403 || status === 429) return true;
+  const upper = body.toUpperCase();
+  return upper.includes("RESOURCE_EXHAUSTED") || upper.includes("UNAUTHENTICATED");
+}
+
+/** Rate limit / quota. These keys should cool down so the next request skips them. */
+export function isQuotaExhausted(status: number, body: string): boolean {
+  if (status === 429) return true;
+  return body.toUpperCase().includes("RESOURCE_EXHAUSTED");
+}
+
+/**
+ * Skip keys that recently hit quota. If every key is cooling down, try them
+ * all in order so a warm instance never refuses the request for that reason.
+ */
+export function geminiKeyAttemptOrder(count: number, isCooling: (index: number) => boolean): number[] {
+  const ready: number[] = [];
+  const cooling: number[] = [];
+  for (let index = 0; index < count; index += 1) {
+    if (isCooling(index)) cooling.push(index);
+    else ready.push(index);
+  }
+  return ready.length > 0 ? ready : cooling;
 }
 
 export function isTimeoutError(error: unknown): boolean {

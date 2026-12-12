@@ -14,7 +14,10 @@ export interface AppConfig {
   blobAccess: BlobAccess;
   cronSecret: string;
   aiProvider: AiProviderName;
+  /** First configured Gemini key. Kept so existing callers stay compatible. */
   geminiApiKey: string;
+  /** Every configured Gemini key, in failover order, with duplicates removed. */
+  geminiApiKeys: string[];
   openaiApiKey: string;
   openrouterApiKey: string;
   aiModel: string;
@@ -32,16 +35,55 @@ function clean(value: string | undefined): string {
   return (value ?? "").trim();
 }
 
-export function dedupeModels(models: string[]): string[] {
+function dedupeTrimmed(values: string[]): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
-  for (const model of models) {
-    const id = model.trim();
+  for (const value of values) {
+    const id = value.trim();
     if (!id || seen.has(id)) continue;
     seen.add(id);
     out.push(id);
   }
   return out;
+}
+
+export function dedupeModels(models: string[]): string[] {
+  return dedupeTrimmed(models);
+}
+
+const NUMBERED_GEMINI_KEY_SLOTS = [2, 3, 4, 5] as const;
+
+/** Split a comma- or newline-separated key list. Empty segments are dropped. */
+export function parseGeminiKeyList(value: string | undefined): string[] {
+  return (value ?? "")
+    .split(/[,\n]/)
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+}
+
+/** Read both GEMINI_API_KEY_2 and GEMINI_API_KEY2 for one slot. Underscore wins ties. */
+function numberedGeminiKeys(env: Record<string, string | undefined>, slot: number): string[] {
+  return [clean(env[`GEMINI_API_KEY_${slot}`]), clean(env[`GEMINI_API_KEY${slot}`])];
+}
+
+/**
+ * Failover order: GEMINI_API_KEYS, then GEMINI_API_KEY, then slots 2..5.
+ * Each slot reads GEMINI_API_KEY_<n> and then GEMINI_API_KEY<n>.
+ * Values are trimmed. Blanks and duplicates are removed, keeping the first copy.
+ */
+export function collectGeminiApiKeys(env: Record<string, string | undefined>): string[] {
+  const listed = parseGeminiKeyList(env.GEMINI_API_KEYS);
+  const primary = clean(env.GEMINI_API_KEY);
+  const numbered = NUMBERED_GEMINI_KEY_SLOTS.flatMap((slot) => numberedGeminiKeys(env, slot));
+  return dedupeTrimmed([...listed, primary, ...numbered]);
+}
+
+/** Use the explicit list when it has a key. Otherwise keep the legacy single key. */
+export function resolveGeminiApiKeys(config: { geminiApiKey?: string; geminiApiKeys?: readonly string[] }): string[] {
+  const listed = config.geminiApiKeys;
+  if (listed && listed.some((key) => key.trim().length > 0)) return dedupeTrimmed([...listed]);
+  const single = (config.geminiApiKey ?? "").trim();
+  return single ? [single] : [];
 }
 
 export function parseModelList(value: string | undefined, fallback: string[]): string[] {
@@ -72,6 +114,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   const blobAccess = clean(env.BLOB_ACCESS).toLowerCase() === "private" ? "private" : "public";
   const morning = clean(env.MORNING_SUMMARY_DEFAULT) || "08:00";
   const liffId = clean(env.NEXT_PUBLIC_LIFF_ID) || clean(env.LIFF_ID);
+  const geminiApiKeys = collectGeminiApiKeys(env);
 
   return {
     lineChannelSecret: clean(env.LINE_CHANNEL_SECRET),
@@ -85,7 +128,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     blobAccess,
     cronSecret: clean(env.CRON_SECRET),
     aiProvider,
-    geminiApiKey: clean(env.GEMINI_API_KEY),
+    geminiApiKeys,
+    geminiApiKey: geminiApiKeys[0] ?? "",
     openaiApiKey: clean(env.OPENAI_API_KEY),
     openrouterApiKey: clean(env.OPENROUTER_API_KEY),
     aiModel,

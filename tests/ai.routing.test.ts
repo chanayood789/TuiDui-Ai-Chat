@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   extractGroundingSources,
+  geminiKeyAttemptOrder,
   isComplexQuery,
+  isKeyFailoverFailure,
+  isQuotaExhausted,
+  isRetryableFailure,
   modelFallbackChain,
   routeChat,
   wantsWebSearch,
@@ -126,5 +130,25 @@ describe("model routing", () => {
     expect(cited).toContain("แหล่งอ้างอิง:");
     expect(cited).toContain("ข่าวเช้า");
     expect(cited).not.toContain("extra.example");
+  });
+
+  it("rotates keys on quota and auth failures, and still tries every key when all are cooling", () => {
+    expect(isKeyFailoverFailure(429, "")).toBe(true);
+    expect(isKeyFailoverFailure(401, "")).toBe(true);
+    expect(isKeyFailoverFailure(403, "PERMISSION_DENIED")).toBe(true);
+    expect(isKeyFailoverFailure(400, "RESOURCE_EXHAUSTED")).toBe(true);
+    expect(isKeyFailoverFailure(500, "UNAUTHENTICATED")).toBe(true);
+    expect(isKeyFailoverFailure(404, "NOT_FOUND")).toBe(false);
+    expect(isKeyFailoverFailure(503, "UNAVAILABLE")).toBe(false);
+    expect(isKeyFailoverFailure(400, "Unknown field google_search")).toBe(false);
+    expect(isQuotaExhausted(429, "")).toBe(true);
+    expect(isQuotaExhausted(500, "resource_exhausted")).toBe(true);
+    expect(isQuotaExhausted(403, "PERMISSION_DENIED")).toBe(false);
+    expect(isRetryableFailure(401, "")).toBe(true);
+    expect(geminiKeyAttemptOrder(3, () => false)).toEqual([0, 1, 2]);
+    expect(geminiKeyAttemptOrder(3, (index) => index === 0)).toEqual([1, 2]);
+    expect(geminiKeyAttemptOrder(1, () => true)).toEqual([0]);
+    expect(geminiKeyAttemptOrder(3, () => true)).toEqual([0, 1, 2]);
+    expect(geminiKeyAttemptOrder(0, () => true)).toEqual([]);
   });
 });

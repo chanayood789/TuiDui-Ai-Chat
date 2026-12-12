@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { loadConfig } from "@/src/config";
+import { loadConfig, resolveGeminiApiKeys } from "@/src/config";
 import { postgresPoolConfig } from "@/src/db/postgres";
 
 describe("database configuration", () => {
@@ -25,5 +25,77 @@ describe("database configuration", () => {
     const local = postgresPoolConfig("postgres://localhost:5432/tuidui?sslmode=disable");
     expect(local.connectionString).toContain("sslmode=disable");
     expect(local.ssl).toBeUndefined();
+  });
+});
+
+describe("gemini api keys", () => {
+  it("keeps a single GEMINI_API_KEY as the only slot", () => {
+    const config = loadConfig({ GEMINI_API_KEY: "  primary-key  " });
+    expect(config.geminiApiKeys).toEqual(["primary-key"]);
+    expect(config.geminiApiKey).toBe("primary-key");
+  });
+
+  it("parses commas, newlines, whitespace, and trailing separators", () => {
+    const config = loadConfig({
+      GEMINI_API_KEYS: "  key-a , key-b, ,\nkey-c\r\n key-d \n",
+    });
+    expect(config.geminiApiKeys).toEqual(["key-a", "key-b", "key-c", "key-d"]);
+    expect(config.geminiApiKey).toBe("key-a");
+  });
+
+  it("dedupes across GEMINI_API_KEYS, GEMINI_API_KEY, and numbered slots, preserving order", () => {
+    const config = loadConfig({
+      GEMINI_API_KEYS: "key-a, key-b, key-a",
+      GEMINI_API_KEY: " key-b ",
+      GEMINI_API_KEY_2: "key-c",
+      GEMINI_API_KEY_3: "   ",
+      GEMINI_API_KEY_4: "key-a",
+      GEMINI_API_KEY_5: "key-d",
+      GEMINI_API_KEY_6: "ignored-key",
+    });
+    expect(config.geminiApiKeys).toEqual(["key-a", "key-b", "key-c", "key-d"]);
+    expect(config.geminiApiKey).toBe("key-a");
+    expect(config.geminiApiKeys).not.toContain("ignored-key");
+  });
+
+  it("picks up GEMINI_API_KEY2 without an underscore, and keeps the first copy of either spelling", () => {
+    expect(loadConfig({ GEMINI_API_KEY: "primary", GEMINI_API_KEY2: " second " }).geminiApiKeys).toEqual([
+      "primary",
+      "second",
+    ]);
+    expect(
+      loadConfig({
+        GEMINI_API_KEY: "primary",
+        GEMINI_API_KEY_2: "underscored",
+        GEMINI_API_KEY2: "plain",
+        GEMINI_API_KEY_3: "same",
+        GEMINI_API_KEY3: " same ",
+        GEMINI_API_KEY5: "fifth",
+        GEMINI_API_KEY6: "ignored",
+      }).geminiApiKeys,
+    ).toEqual(["primary", "underscored", "plain", "same", "fifth"]);
+  });
+
+  it("uses numbered keys when the primary vars are empty", () => {
+    const config = loadConfig({
+      GEMINI_API_KEYS: " , \n ",
+      GEMINI_API_KEY: " ",
+      GEMINI_API_KEY_2: "",
+      GEMINI_API_KEY_4: "  only-four  ",
+    });
+    expect(config.geminiApiKeys).toEqual(["only-four"]);
+    expect(config.geminiApiKey).toBe("only-four");
+    expect(loadConfig({}).geminiApiKeys).toEqual([]);
+    expect(loadConfig({}).geminiApiKey).toBe("");
+  });
+
+  it("falls back to the legacy string when the key list is missing or blank", () => {
+    expect(resolveGeminiApiKeys({ geminiApiKey: " legacy " })).toEqual(["legacy"]);
+    expect(resolveGeminiApiKeys({ geminiApiKey: "legacy", geminiApiKeys: [] })).toEqual(["legacy"]);
+    expect(resolveGeminiApiKeys({ geminiApiKey: "legacy", geminiApiKeys: ["  ", ""] })).toEqual(["legacy"]);
+    expect(resolveGeminiApiKeys({ geminiApiKey: "legacy", geminiApiKeys: ["  second ", "second", "third"] })).toEqual([
+      "second",
+      "third",
+    ]);
   });
 });
