@@ -34,7 +34,31 @@ export type Intent =
   | { type: "app_today" }
   | { type: "app_vault" }
   | { type: "app_settings" }
+  | { type: "datetime" }
   | { type: "chat" };
+
+const DATE_ASK =
+  "(?:(?:วันนี้|ตอนนี้|ขณะนี้)\\s*)?(?:วันที่\\s*(?:เท่าไหร่|เท่าไร|อะไร|ไหน)|วัน\\s*อะไร|วัน\\s*ไหน)";
+const TIME_ASK =
+  "(?:(?:วันนี้|ตอนนี้|ขณะนี้|ปัจจุบัน)\\s*)?(?:กี่โมงแล้ว|กี่โมง|เวลากี่โมงแล้ว|เวลากี่โมง|เวลา\\s*(?:ตอนนี้|อะไร|เท่าไหร่|เท่าไร))";
+const DATE_TIME_ASK = new RegExp(
+  `^(?:${DATE_ASK})(?:\\s*(?:แล้ว|และ|กับ)?\\s*${TIME_ASK})?$|^(?:${TIME_ASK})(?:\\s*(?:แล้ว|และ|กับ)?\\s*${DATE_ASK})?$`,
+);
+
+/** Pure "what date/time is it now" questions. Reminders and topical questions must not match. */
+export function isCurrentDateTimeAsk(raw: string): boolean {
+  const text = raw
+    .replace(/[?？!！.。~～]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^(?:ตุ๋ยดุ้ย\s*)?(?:ช่วย|รบกวน|ขอ)?\s*(?:บอก|ตอบ|ถาม)?\s*(?:หน่อย|ที|ด้วย)?\s*/u, "")
+    .replace(/(?:\s*(?:หรือยัง|หรือเปล่า|ได้ไหม|ได้มั้ย|ไหม))?$/u, "")
+    .replace(/(?:\s*(?:นะคะ|นะครับ|ค่ะ|คะ|ครับ|จ้า|จ้ะ|นะ|หน่อย|ด้วย|ที))+$/u, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!text || text.length > 48) return false;
+  return DATE_TIME_ASK.test(text);
+}
 
 function parseEdit(text: string): { query: string; rest: string } | null {
   const match = /^(?:ช่วย)?(?:เลื่อน|แก้|แก้ไข|เปลี่ยน)(?:การเตือน|เตือนความจำ|เตือน|นัด)\s*(.+)$/.exec(text);
@@ -132,6 +156,8 @@ export function detectIntent(raw: string, now: Date): Intent {
 
   const searchAll = /^(?:ช่วย)?(?:ค้นหา|หาให้หน่อย|ช่วยหา)\s+(.+)$/.exec(text);
   if (searchAll?.[1]) return { type: "search_all", query: searchAll[1].trim() };
+
+  if (isCurrentDateTimeAsk(text)) return { type: "datetime" };
 
   const reminder = parseReminder(text, now);
   if (reminder.kind === "ok") return { type: "reminder_create", draft: reminder.draft };

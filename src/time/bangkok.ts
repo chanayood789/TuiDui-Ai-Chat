@@ -82,6 +82,14 @@ export function formatBkk(date: Date): string {
   return `วัน${WEEKDAY_TH[p.weekday]} ${dd}/${mm}/${p.year} ${hh}:${mi} น.`;
 }
 
+/** Exact Asia/Bangkok clock in Thai, with the Buddhist Era year (พ.ศ. = ค.ศ. + 543). */
+export function formatBkkFullThai(date: Date): string {
+  const p = bkkParts(date);
+  const hh = String(p.hour).padStart(2, "0");
+  const mi = String(p.minute).padStart(2, "0");
+  return `วัน${WEEKDAY_TH[p.weekday]}ที่ ${p.day} ${MONTH_TH[p.month - 1]} ${p.year + 543} (ค.ศ. ${p.year}) เวลา ${hh}:${mi} น.`;
+}
+
 export function formatBkkDateKey(date: Date): string {
   const p = bkkParts(date);
   return `${p.year}-${String(p.month).padStart(2, "0")}-${String(p.day).padStart(2, "0")}`;

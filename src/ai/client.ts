@@ -15,6 +15,12 @@ import {
   withSmartBadge,
   type WebSource,
 } from "@/src/ai/routing";
+import {
+  fetchLiveWebResults,
+  formatLiveSearchContext,
+  type LiveSearchSource,
+  type NewsItem,
+} from "@/src/ai/web-search";
 
 export interface ChatTurn {
   role: "user" | "assistant";
@@ -38,6 +44,11 @@ export interface AiClient {
 }
 
 export const MIN_EXTRACTED_TEXT = 40;
+
+export const LIVE_SEARCH_UNAVAILABLE =
+  "ตอนนี้ค้นหาข้อมูลสดจากเว็บไม่ได้ชั่วคราวค่ะ ลองใหม่อีกครั้งในอีกสักครู่นะคะ";
+
+export type SearchSource = "grounding" | LiveSearchSource;
 
 export type SummaryMode = "text" | "pdf" | "none";
 
@@ -104,7 +115,13 @@ function geminiPartsText(payload: unknown): string {
     .trim();
 }
 
-function logAi(event: { provider: string; model: string; fallback: boolean; search: boolean }): void {
+function logAi(event: {
+  provider: string;
+  model: string;
+  fallback: boolean;
+  search: boolean;
+  searchSource: SearchSource;
+}): void {
   console.info(
     JSON.stringify({
       scope: "tuidui.ai",
@@ -112,6 +129,7 @@ function logAi(event: { provider: string; model: string; fallback: boolean; sear
       model: event.model,
       fallback: event.fallback,
       search: event.search,
+      searchSource: event.searchSource,
     }),
   );
 }
@@ -299,12 +317,6 @@ function isChainRetryable(error: unknown, search: boolean): boolean {
   return search && isSearchToolRejection(error.status, error.body);
 }
 
-/** Grounding rejections worth a second pass with google_search removed. */
-function shouldRetryChainWithoutSearch(error: unknown): boolean {
-  if (!(error instanceof ProviderHttpError)) return false;
-  return error.status === 400 || error.status === 403 || error.status === 404 || error.status === 429;
-}
-
 async function geminiWithFallback(input: {
   config: AppConfig;
   selected: string;
@@ -337,11 +349,28 @@ async function geminiWithFallback(input: {
       if (!retryable) throw error;
     }
   }
-  if (input.search && shouldRetryChainWithoutSearch(lastError)) {
-    const recovered = await geminiWithFallback({ ...input, search: false });
-    return { ...recovered, fallback: true };
-  }
   throw lastError;
+}
+
+function ensureLiveCitations(answer: string, items: NewsItem[]): string {
+  const trimmed = answer.trim();
+  if (trimmed.includes("แหล่งอ้างอิง")) return trimmed;
+  return withCitations(
+    trimmed,
+    items
+      .filter((item) => item.link)
+      .slice(0, 3)
+      .map((item) => ({ title: item.title, url: item.link })),
+  );
+}
+
+function headlineFallback(items: NewsItem[]): string {
+  const lines = items.slice(0, 5).map((item, index) => {
+    const source = item.source ? ` — ${item.source}` : "";
+    const when = item.when ? ` (${item.when})` : "";
+    return `${index + 1}. ${item.title}${source}${when}`;
+  });
+  return `สรุปจากข่าวล่าสุดได้เท่านี้ค่ะ\n${lines.join("\n")}`;
 }
 
 function decorate(input: {
@@ -372,24 +401,117 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
     });
     const userText = decision.cleanedText || input.user.trim();
     const search = provider === "gemini" && shouldGroundSearch(userText, input.webSearchEnabled !== false);
+    const parts = historyParts(input.history, userText);
+    const runGemini = (system: string, useSearch: boolean) =>
+      geminiWithFallback({
+        config,
+        selected: decision.model,
+        system,
+        parts,
+        temperature: 0.7,
+        search: useSearch,
+        fetchImpl,
+      });
 
-    if (provider === "gemini") {
+    if (provider === "gemini" && search) {
       try {
-        const result = await geminiWithFallback({
-          config,
-          selected: decision.model,
-          system: input.system,
-          parts: historyParts(input.history, userText),
-          temperature: 0.7,
-          search,
-          fetchImpl,
+        const result = await runGemini(input.system, true);
+        logAi({
+          provider: "gemini",
+          model: result.model,
+          fallback: result.fallback,
+          search: true,
+          searchSource: "grounding",
         });
-        logAi({ provider: "gemini", model: result.model, fallback: result.fallback, search: result.search });
         return decorate({
           text: result.text,
           raw: result.raw,
           model: result.model,
-          search: result.search,
+          search: true,
+          explicitPro: decision.explicit === "pro",
+          smartModel: config.aiSmartModel,
+        });
+      } catch (error) {
+        console.error("gemini grounding failed", error instanceof Error ? error.message : error);
+        const live = await fetchLiveWebResults(userText, fetchImpl);
+        if (live.items.length > 0 && live.source !== "none") {
+          const system = `${input.system}\n\n${formatLiveSearchContext(live.items, new Date())}`;
+          try {
+            const result = await runGemini(system, false);
+            logAi({
+              provider: "gemini",
+              model: result.model,
+              fallback: result.fallback,
+              search: false,
+              searchSource: live.source,
+            });
+            return ensureLiveCitations(
+              decorate({
+                text: result.text,
+                raw: result.raw,
+                model: result.model,
+                search: false,
+                explicitPro: decision.explicit === "pro",
+                smartModel: config.aiSmartModel,
+              }),
+              live.items,
+            );
+          } catch (synthError) {
+            const exhausted =
+              isTimeoutError(synthError) ||
+              (synthError instanceof ProviderHttpError && isRetryableFailure(synthError.status, synthError.body));
+            const backup = exhausted ? externalBackup(config) : null;
+            if (backup) {
+              try {
+                const text = await openaiGenerate({
+                  provider: backup.provider,
+                  apiKey: backup.apiKey,
+                  model: backup.model,
+                  maxOutputTokens: cap,
+                  temperature: 0.4,
+                  fetchImpl,
+                  messages: [
+                    { role: "system", content: system },
+                    ...input.history.map((turn) => ({ role: turn.role, content: turn.content })),
+                    { role: "user", content: userText },
+                  ],
+                });
+                logAi({
+                  provider: backup.provider,
+                  model: backup.model,
+                  fallback: true,
+                  search: false,
+                  searchSource: live.source,
+                });
+                return ensureLiveCitations(text, live.items);
+              } catch (backupError) {
+                console.error("live search backup failed", backupError instanceof Error ? backupError.message : backupError);
+              }
+            }
+            logAi({ provider: "gemini", model: decision.model, fallback: true, search: false, searchSource: live.source });
+            return ensureLiveCitations(headlineFallback(live.items), live.items);
+          }
+        }
+        logAi({ provider: "gemini", model: decision.model, fallback: true, search: false, searchSource: "none" });
+        return LIVE_SEARCH_UNAVAILABLE;
+      }
+    }
+
+    if (provider === "gemini") {
+      try {
+        const result = await runGemini(input.system, false);
+        logAi({
+          provider: "gemini",
+          model: result.model,
+          fallback: result.fallback,
+          search: false,
+          searchSource: "none",
+        });
+        return decorate({
+          text: result.text,
+          raw: result.raw,
+          model: result.model,
+          search: false,
           explicitPro: decision.explicit === "pro",
           smartModel: config.aiSmartModel,
         });
@@ -412,7 +534,7 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
             { role: "user", content: userText },
           ],
         });
-        logAi({ provider: backup.provider, model: backup.model, fallback: true, search: false });
+        logAi({ provider: backup.provider, model: backup.model, fallback: true, search: false, searchSource: "none" });
         return text;
       }
     }
@@ -430,7 +552,7 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
         { role: "user", content: userText },
       ],
     });
-    logAi({ provider, model: config.aiModel, fallback: false, search: false });
+    logAi({ provider, model: config.aiModel, fallback: false, search: false, searchSource: "none" });
     return text;
   };
 
@@ -450,7 +572,7 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
           search: false,
           fetchImpl,
         });
-        logAi({ provider: "gemini", model: result.model, fallback: result.fallback, search: false });
+        logAi({ provider: "gemini", model: result.model, fallback: result.fallback, search: false, searchSource: "none" });
         return result.text;
       }
       const dataUrl = `data:${mimeType};base64,${Buffer.from(bytes).toString("base64")}`;
@@ -488,7 +610,7 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
             search: false,
             fetchImpl,
           });
-          logAi({ provider: "gemini", model: result.model, fallback: result.fallback, search: false });
+          logAi({ provider: "gemini", model: result.model, fallback: result.fallback, search: false, searchSource: "none" });
           return result.text;
         }
         return openaiGenerate({
@@ -513,7 +635,7 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
         search: false,
         fetchImpl,
       });
-      logAi({ provider: "gemini", model: result.model, fallback: result.fallback, search: false });
+      logAi({ provider: "gemini", model: result.model, fallback: result.fallback, search: false, searchSource: "none" });
       return result.text;
     },
   };

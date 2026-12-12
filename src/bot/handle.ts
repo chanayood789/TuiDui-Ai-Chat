@@ -6,7 +6,7 @@ import { messagePlainText, textMessage, wipeConfirmMessage } from "@/src/line/me
 import type { LineMessage } from "@/src/line/types";
 import { detectIntent, type Intent } from "@/src/bot/intent";
 import { replyHelp, replyProMenu, replyReminderMenu, replySearchMenu, replySettings, replyToday, replyVault } from "@/src/bot/menus";
-import { buildSystemPrompt, greetText, offlineChatText, thanksText } from "@/src/bot/persona";
+import { buildSystemPrompt, dateTimeText, greetText, offlineChatText, thanksText } from "@/src/bot/persona";
 import type { BotDeps } from "@/src/bot/types";
 import { describeReminder, formatReminderList } from "@/src/reminders/format";
 import { latestAckable, markDone, snoozeReminder } from "@/src/reminders/engine";
@@ -225,6 +225,10 @@ async function dispatch(userId: string, text: string, intent: Intent, deps: BotD
       return [textMessage(await searchAssets(deps, userId, intent.query, intent.kind, intent.kind === "image" ? "รูป" : "ไฟล์"))];
     case "search_all":
       return searchEverything(deps, userId, intent.query);
+    case "datetime": {
+      const user = await deps.repo.ensureUser(userId, { morningSummaryTime: deps.config.morningSummaryDefault });
+      return [textMessage(dateTimeText(now, user.nickname, user.tone))];
+    }
     case "chat":
       return chat(deps, userId, text);
     default:
@@ -271,6 +275,7 @@ async function searchEverything(deps: BotDeps, userId: string, query: string): P
 
 async function chat(deps: BotDeps, userId: string, text: string): Promise<LineMessage[]> {
   if (!deps.ai.enabled) return [textMessage(offlineChatText())];
+  const now = deps.now();
   const user = await deps.repo.ensureUser(userId, { morningSummaryTime: deps.config.morningSummaryDefault });
   const memories = rankByQuery(await deps.repo.listMemories(userId), text, (memory) => memory.content, 5).map((row) => row.item.content);
   const reminders = (await deps.repo.listReminders(userId)).slice(0, 8).map((reminder) => `${reminder.text} (${describeReminder(reminder)})`);
@@ -287,6 +292,7 @@ async function chat(deps: BotDeps, userId: string, text: string): Promise<LineMe
         notes,
         nickname: user.nickname,
         tone: user.tone,
+        now,
       }),
       history,
       user: text,

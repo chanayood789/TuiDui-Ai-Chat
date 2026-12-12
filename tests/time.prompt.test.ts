@@ -1,0 +1,58 @@
+import { describe, expect, it } from "vitest";
+import { handleText } from "@/src/bot/handle";
+import { buildSystemPrompt } from "@/src/bot/persona";
+import { bkkDateTime, formatBkkFullThai } from "@/src/time/bangkok";
+import { createTestDeps, plain } from "./helpers";
+
+const SUNDAY_MORNING = bkkDateTime(2026, 12, 13, 2, 41);
+
+describe("Bangkok date and time", () => {
+  it("formats the Buddhist Era year and the exact Asia/Bangkok clock", () => {
+    expect(formatBkkFullThai(SUNDAY_MORNING)).toBe("วันอาทิตย์ที่ 13 ธันวาคม 2569 (ค.ศ. 2026) เวลา 02:41 น.");
+    expect(formatBkkFullThai(new Date("2026-12-12T19:41:00.000Z"))).toBe(
+      "วันอาทิตย์ที่ 13 ธันวาคม 2569 (ค.ศ. 2026) เวลา 02:41 น.",
+    );
+    expect(2026 + 543).toBe(2569);
+  });
+
+  it("puts the current Thailand clock at the top of the system prompt", () => {
+    const prompt = buildSystemPrompt({
+      memories: [],
+      reminders: [],
+      notes: [],
+      now: SUNDAY_MORNING,
+    });
+    expect(prompt.startsWith("เวลาปัจจุบัน (เวลาประเทศไทย): วันอาทิตย์ที่ 13 ธันวาคม 2569 (ค.ศ. 2026) เวลา 02:41 น.")).toBe(
+      true,
+    );
+    expect(prompt).toContain(
+      "ตอบคำถามเรื่องวัน วันที่ เวลา วันนี้ พรุ่งนี้ เมื่อวาน จากเวลาปัจจุบันด้านบนนี้เท่านั้น ห้ามเดาเองเด็ดขาด",
+    );
+
+    const live = buildSystemPrompt({ memories: [], reminders: [], notes: [] });
+    expect(live).toContain("เวลาปัจจุบัน (เวลาประเทศไทย):");
+    expect(live).toMatch(/\(ค\.ศ\. \d{4}\)/);
+  });
+
+  it("passes deps.now() into the chat system prompt", async () => {
+    const ctx = createTestDeps(SUNDAY_MORNING);
+    let system = "";
+    ctx.deps.ai = {
+      enabled: true,
+      provider: "gemini",
+      async chat(input) {
+        system = input.system;
+        return "ได้ค่ะ";
+      },
+      async describeImage() {
+        return "";
+      },
+      async summarizeDocument() {
+        return "";
+      },
+    };
+    const messages = await handleText("U1", "กินข้าวยัง", ctx.deps);
+    expect(system).toContain("เวลาปัจจุบัน (เวลาประเทศไทย): วันอาทิตย์ที่ 13 ธันวาคม 2569 (ค.ศ. 2026) เวลา 02:41 น.");
+    expect(plain(messages)).toContain("ได้ค่ะ");
+  });
+});

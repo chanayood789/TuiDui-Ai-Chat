@@ -3,9 +3,8 @@ export type BlobAccess = "public" | "private";
 
 export const DEFAULT_FAST_MODEL = "gemini-3.1-flash-lite";
 export const DEFAULT_SMART_MODEL = "gemini-4-hydrogen";
-// gemini-2.5-flash-lite returns NOT_FOUND on keys that have never called a 2.5 model.
-// gemini-2.5-flash is the GA id that still answers (and can ground) when a newer id 404s.
-export const DEFAULT_FALLBACK_MODELS = ["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-4-hydrogen"];
+// gemini-2.5-flash returns 404 "no longer available to new users" on this key.
+export const DEFAULT_FALLBACK_MODELS = ["gemini-3.5-flash-lite", "gemini-4-hydrogen"];
 
 export interface AppConfig {
   lineChannelSecret: string;
