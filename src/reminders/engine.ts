@@ -86,10 +86,12 @@ export async function runDueReminders(input: {
       continue;
     }
     const previous = snapshot(reminder);
+    // Format first. afterFire moves nextFireAt, and the memory repo writes that patch onto this object.
+    const notice = reminderNotice(reminder, input.now);
     const next = afterFire(reminder, input.now);
     await input.repo.updateReminder(reminder.id, next);
     try {
-      await input.line.push(reminder.lineUserId, [reminderNotice(reminder)]);
+      await input.line.push(reminder.lineUserId, [notice]);
       sent += 1;
     } catch (error) {
       await input.repo.updateReminder(reminder.id, previous);

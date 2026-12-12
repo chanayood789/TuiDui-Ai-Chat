@@ -33,19 +33,60 @@ export interface LineTemplateMessage {
       };
 }
 
+type FlexSpacing = "none" | "xs" | "sm" | "md" | "lg" | "xl" | "xxl";
+type FlexFontSize = "xxs" | "xs" | "sm" | "md" | "lg" | "xl" | "xxl" | "3xl" | "4xl" | "5xl";
+type FlexBorderWidth = "none" | "light" | "normal" | "medium" | "semi-bold" | "bold";
+
+export interface LineFlexText {
+  type: "text";
+  text: string;
+  weight?: "regular" | "bold";
+  size?: FlexFontSize;
+  color?: string;
+  wrap?: boolean;
+  align?: "start" | "center" | "end";
+  margin?: FlexSpacing;
+}
+
+export interface LineUriAction {
+  type: "uri";
+  label: string;
+  uri: string;
+}
+
+export interface LineFlexButton {
+  type: "button";
+  style?: "primary" | "secondary" | "link";
+  color?: string;
+  height?: "sm" | "md";
+  action: LinePostbackAction | LineUriAction;
+}
+
+export interface LineFlexBox {
+  type: "box";
+  layout: "vertical" | "horizontal" | "baseline";
+  spacing?: FlexSpacing;
+  paddingAll?: FlexSpacing;
+  backgroundColor?: string;
+  borderColor?: string;
+  borderWidth?: FlexBorderWidth;
+  contents: LineFlexComponent[];
+}
+
+export type LineFlexComponent = LineFlexText | LineFlexButton | LineFlexBox;
+
+export interface LineFlexBubble {
+  type: "bubble";
+  size?: "nano" | "micro" | "kilo" | "mega" | "giga";
+  header?: LineFlexBox;
+  body: LineFlexBox;
+  footer?: LineFlexBox;
+}
+
 export interface LineFlexMessage {
   type: "flex";
   altText: string;
-  contents: {
-    type: "bubble";
-    size?: "mega" | "kilo" | "micro";
-    body: {
-      type: "box";
-      layout: "vertical";
-      spacing?: "sm" | "md" | "lg";
-      contents: Array<Record<string, unknown>>;
-    };
-  };
+  contents: LineFlexBubble;
 }
 
 export type LineMessage = LineTextMessage | LineTemplateMessage | LineFlexMessage;
