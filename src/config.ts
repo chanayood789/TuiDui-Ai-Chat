@@ -36,7 +36,11 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   return {
     lineChannelSecret: clean(env.LINE_CHANNEL_SECRET),
     lineChannelAccessToken: clean(env.LINE_CHANNEL_ACCESS_TOKEN),
-    databaseUrl: clean(env.DATABASE_URL),
+    databaseUrl:
+      clean(env.DATABASE_URL) ||
+      clean(env.POSTGRES_URL) ||
+      clean(env.POSTGRES_PRISMA_URL) ||
+      clean(env.POSTGRES_URL_NON_POOLING),
     blobToken: clean(env.BLOB_READ_WRITE_TOKEN),
     blobAccess,
     cronSecret: clean(env.CRON_SECRET),

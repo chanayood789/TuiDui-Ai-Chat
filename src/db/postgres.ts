@@ -105,15 +105,43 @@ function mapAsset(row: QueryResultRow): AssetRecord {
 
 let sharedPool: Pool | null = null;
 
+function isLocalDatabase(databaseUrl: string): boolean {
+  return /localhost|127\.0\.0\.1/.test(databaseUrl);
+}
+
+/** Drop sslmode so node-pg does not verify Supabase's pooler certificate. */
+export function stripSslMode(databaseUrl: string): string {
+  try {
+    const url = new URL(databaseUrl);
+    if (!url.searchParams.has("sslmode")) return databaseUrl;
+    url.searchParams.delete("sslmode");
+    return url.toString();
+  } catch {
+    return databaseUrl
+      .replace(/([?&])sslmode=[^&]*&/g, "$1")
+      .replace(/([?&])sslmode=[^&]*$/g, "")
+      .replace(/\?$/, "");
+  }
+}
+
+export function postgresPoolConfig(databaseUrl: string): {
+  connectionString: string;
+  max: number;
+  connectionTimeoutMillis: number;
+  ssl?: { rejectUnauthorized: false };
+} {
+  const local = isLocalDatabase(databaseUrl);
+  return {
+    connectionString: local ? databaseUrl : stripSslMode(databaseUrl),
+    max: 3,
+    connectionTimeoutMillis: 10_000,
+    ...(local ? {} : { ssl: { rejectUnauthorized: false as const } }),
+  };
+}
+
 export function getPool(databaseUrl: string): Pool {
   if (!sharedPool) {
-    const local = /localhost|127\.0\.0\.1/.test(databaseUrl);
-    sharedPool = new Pool({
-      connectionString: databaseUrl,
-      max: 3,
-      connectionTimeoutMillis: 10_000,
-      ssl: local ? undefined : { rejectUnauthorized: false },
-    });
+    sharedPool = new Pool(postgresPoolConfig(databaseUrl));
   }
   return sharedPool;
 }

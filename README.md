@@ -39,7 +39,7 @@ Cron รับอย่างใดอย่างหนึ่ง:
 | --- | --- | --- |
 | `LINE_CHANNEL_SECRET` | ใช่ | Channel secret จาก LINE Developers |
 | `LINE_CHANNEL_ACCESS_TOKEN` | ใช่ | Channel access token (long-lived) |
-| `DATABASE_URL` | ใช่ | PostgreSQL เช่น Neon, Postgres จาก Vercel Marketplace, หรือ Supabase |
+| `DATABASE_URL` | ใช่ | PostgreSQL เช่น Neon, Vercel Postgres, หรือ Supabase ถ้าไม่ใส่ จะใช้ `POSTGRES_URL`, `POSTGRES_PRISMA_URL`, แล้ว `POSTGRES_URL_NON_POOLING` ตามลำดับ |
 | `CRON_SECRET` | ใช่ | รหัสลับสำหรับเรียก cron |
 | `GEMINI_API_KEY` | แนะนำ | คีย์ Google AI Studio เมื่อ `AI_PROVIDER=gemini` |
 | `AI_PROVIDER` | ไม่ | `gemini` (ค่าเริ่มต้น), `openai`, หรือ `openrouter` |
