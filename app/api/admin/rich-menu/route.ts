@@ -18,19 +18,33 @@ export async function POST(request: Request): Promise<Response> {
     return Response.json({ ok: false, error: "LINE token is not set" }, { status: 500 });
   }
 
+  const contentType = request.headers.get("content-type") ?? "";
+  const imageUpload = contentType.startsWith("image/jpeg") || contentType.startsWith("image/png");
   let replace = false;
-  const raw = await request.text();
-  if (raw.trim()) {
-    try {
-      const body = JSON.parse(raw) as { replace?: boolean };
-      replace = Boolean(body.replace);
-    } catch {
-      return Response.json({ ok: false, error: "invalid_json" }, { status: 400 });
+  let uploaded: Uint8Array | null = null;
+
+  if (imageUpload) {
+    const flag = new URL(request.url).searchParams.get("replace");
+    replace = flag === "true" || flag === "1";
+    const rawImage = new Uint8Array(await request.arrayBuffer());
+    if (rawImage.byteLength === 0 || rawImage.byteLength > 1_048_576) {
+      return Response.json({ ok: false, error: "invalid_image" }, { status: 400 });
+    }
+    uploaded = rawImage;
+  } else {
+    const raw = await request.text();
+    if (raw.trim()) {
+      try {
+        const body = JSON.parse(raw) as { replace?: boolean };
+        replace = Boolean(body.replace);
+      } catch {
+        return Response.json({ ok: false, error: "invalid_json" }, { status: 400 });
+      }
     }
   }
 
   try {
-    const png = await readFile(path.join(process.cwd(), "public", "rich-menu.png"));
+    const png = uploaded ?? (await readFile(path.join(process.cwd(), "public", "rich-menu.png")));
     const baseUrl = config.appBaseUrl || new URL(request.url).origin;
     const result = await provisionRichMenu({
       token: config.lineChannelAccessToken,

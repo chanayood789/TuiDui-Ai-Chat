@@ -17,31 +17,36 @@ export function buildAppUri(baseUrl: string, liffId: string, query: string): str
   return `${base}/app${query}`;
 }
 
+export function richMenuImageType(bytes: Uint8Array): "image/jpeg" | "image/png" {
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+  return "image/png";
+}
+
 export function richMenuAreas(baseUrl: string, liffId = ""): RichMenuArea[] {
   const base = baseUrl.trim().replace(/\/$/, "");
   return [
     {
-      bounds: { x: 0, y: 0, width: 1250, height: 1120 },
-      action: { type: "uri", label: "ตั้งเตือน", uri: buildAppUri(base, liffId, "?tab=today&add=1") },
+      bounds: { x: 0, y: 0, width: 1415, height: 1043 },
+      action: { type: "uri", label: "ตุ๋ยดุ้ย ช่วยได้", uri: buildAppUri(base, liffId, "?tab=today") },
     },
     {
-      bounds: { x: 1250, y: 0, width: 1250, height: 1120 },
+      bounds: { x: 1415, y: 0, width: 1085, height: 1043 },
       action: { type: "message", label: "ค้นหาเน็ตเรียลไทม์", text: "ค้นหา" },
     },
     {
-      bounds: { x: 0, y: 1120, width: 625, height: 566 },
+      bounds: { x: 0, y: 1043, width: 638, height: 643 },
       action: { type: "uri", label: "วันนี้", uri: buildAppUri(base, liffId, "?tab=today") },
     },
     {
-      bounds: { x: 625, y: 1120, width: 625, height: 566 },
+      bounds: { x: 638, y: 1043, width: 615, height: 643 },
       action: { type: "uri", label: "โน้ต/ไฟล์", uri: buildAppUri(base, liffId, "?tab=vault") },
     },
     {
-      bounds: { x: 1250, y: 1120, width: 625, height: 566 },
+      bounds: { x: 1253, y: 1043, width: 618, height: 643 },
       action: { type: "uri", label: "ตั้งค่า", uri: buildAppUri(base, liffId, "?tab=settings") },
     },
     {
-      bounds: { x: 1875, y: 1120, width: 625, height: 566 },
+      bounds: { x: 1871, y: 1043, width: 629, height: 643 },
       action: { type: "uri", label: "วิธีใช้", uri: `${base}/` },
     },
   ];
@@ -84,12 +89,13 @@ export async function provisionRichMenu(input: {
   const richMenuId = payload.richMenuId;
   if (!richMenuId) throw new Error("LINE did not return a rich menu id");
 
-  const png = new Uint8Array(input.png.byteLength);
-  png.set(input.png);
+  const image = new Uint8Array(input.png.byteLength);
+  image.set(input.png);
+  const contentType = richMenuImageType(image);
   const upload = await fetchImpl(`https://api-data.line.me/v2/bot/richmenu/${richMenuId}/content`, {
     method: "POST",
-    headers: { ...auth, "Content-Type": "image/png" },
-    body: new Blob([png], { type: "image/png" }),
+    headers: { ...auth, "Content-Type": contentType },
+    body: new Blob([image], { type: contentType }),
   });
   if (!upload.ok) {
     throw new Error(`upload rich menu image failed: ${upload.status}`);
