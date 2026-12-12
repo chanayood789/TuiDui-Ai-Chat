@@ -1,11 +1,24 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { POST } from "@/app/api/admin/rich-menu/route";
 import { verifyMagicToken } from "@/src/auth/magic";
 import { handleText } from "@/src/bot/handle";
-import { RICH_MENU_AREAS, RICH_MENU_SIZE } from "@/src/line/rich-menu";
+import { RICH_MENU_SIZE, buildAppUri, provisionRichMenu, richMenuAreas } from "@/src/line/rich-menu";
 import type { LineMessage } from "@/src/line/types";
 import { bkkDateTime } from "@/src/time/bangkok";
 import { NOW, createTestDeps, plain } from "./helpers";
+
+const BASE = "https://tuidui-ai-chat.vercel.app";
+const LIFF_ID = "1234567890-Abcd";
+
+const BOUNDS = [
+  { x: 0, y: 0, width: 1250, height: 1120 },
+  { x: 1250, y: 0, width: 1250, height: 1120 },
+  { x: 0, y: 1120, width: 625, height: 566 },
+  { x: 625, y: 1120, width: 625, height: 566 },
+  { x: 1250, y: 1120, width: 625, height: 566 },
+  { x: 1875, y: 1120, width: 625, height: 566 },
+];
 
 function appUrls(messages: LineMessage[]): URL[] {
   const found = JSON.stringify(messages).match(/https:\/\/tuidui\.example\/app\?[^"\\]+/g) ?? [];
@@ -13,25 +26,35 @@ function appUrls(messages: LineMessage[]): URL[] {
 }
 
 describe("rich menu triggers", () => {
-  it("describes the 2500×1686 areas and their message actions", () => {
+  it("opens the app directly and keeps search as the only chat action", () => {
     expect(RICH_MENU_SIZE).toEqual({ width: 2500, height: 1686 });
-    expect(RICH_MENU_AREAS.map((area) => area.action.text)).toEqual([
-      "ตั้งเตือน",
-      "ค้นหา",
-      "/pro",
-      "เปิดหน้าวันนี้",
-      "เปิดคลังโน้ต",
-      "ตั้งค่า",
-      "วิธีใช้",
+    expect(buildAppUri(`${BASE}/`, "", "?tab=today&add=1")).toBe(`${BASE}/app?tab=today&add=1`);
+    expect(buildAppUri(BASE, ` ${LIFF_ID} `, "?tab=vault")).toBe(`https://liff.line.me/${LIFF_ID}?tab=vault`);
+
+    const web = richMenuAreas(BASE, "");
+    expect(web.map((area) => area.bounds)).toEqual(BOUNDS);
+    expect(web.map((area) => area.action)).toEqual([
+      { type: "uri", label: "ตั้งเตือน", uri: `${BASE}/app?tab=today&add=1` },
+      { type: "message", label: "ค้นหาเน็ตเรียลไทม์", text: "ค้นหา" },
+      { type: "uri", label: "วันนี้", uri: `${BASE}/app?tab=today` },
+      { type: "uri", label: "โน้ต/ไฟล์", uri: `${BASE}/app?tab=vault` },
+      { type: "uri", label: "ตั้งค่า", uri: `${BASE}/app?tab=settings` },
+      { type: "uri", label: "วิธีใช้", uri: `${BASE}/` },
     ]);
-    const corners = RICH_MENU_AREAS.map((area) => [
-      area.bounds.x + area.bounds.width,
-      area.bounds.y + area.bounds.height,
+    expect(JSON.stringify(web)).not.toContain("/pro");
+    expect(JSON.stringify(web)).not.toContain("โหมดคิดลึก");
+
+    const liff = richMenuAreas(BASE, LIFF_ID);
+    expect(liff.map((area) => area.bounds)).toEqual(BOUNDS);
+    expect(liff.map((area) => area.action)).toEqual([
+      { type: "uri", label: "ตั้งเตือน", uri: `https://liff.line.me/${LIFF_ID}?tab=today&add=1` },
+      { type: "message", label: "ค้นหาเน็ตเรียลไทม์", text: "ค้นหา" },
+      { type: "uri", label: "วันนี้", uri: `https://liff.line.me/${LIFF_ID}?tab=today` },
+      { type: "uri", label: "โน้ต/ไฟล์", uri: `https://liff.line.me/${LIFF_ID}?tab=vault` },
+      { type: "uri", label: "ตั้งค่า", uri: `https://liff.line.me/${LIFF_ID}?tab=settings` },
+      { type: "uri", label: "วิธีใช้", uri: `${BASE}/` },
     ]);
-    for (const [x, y] of corners) {
-      expect(x).toBeLessThanOrEqual(2500);
-      expect(y).toBeLessThanOrEqual(1686);
-    }
+    expect(liff.some((area) => area.action.type === "message" && area.action.text === "/pro")).toBe(false);
   });
 
   it("replies to every rich menu message with a signed app link", async () => {
@@ -92,5 +115,85 @@ describe("rich menu image", () => {
     expect(png.readUInt32BE(16)).toBe(2500);
     expect(png.readUInt32BE(20)).toBe(1686);
     expect(png.byteLength).toBeGreaterThan(20_000);
+  });
+});
+
+function lineFetch(bodies: string[]) {
+  return vi.fn(async (url: string, init?: RequestInit) => {
+    if (typeof init?.body === "string") bodies.push(init.body);
+    if (String(url) === "https://api.line.me/v2/bot/richmenu") {
+      return Response.json({ richMenuId: "richmenu-1" });
+    }
+    if (String(url).endsWith("/richmenu/list")) {
+      return Response.json({ richmenus: [] });
+    }
+    return new Response(null, { status: 200 });
+  });
+}
+
+describe("rich menu provisioning", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    delete process.env.CRON_SECRET;
+    delete process.env.LINE_CHANNEL_ACCESS_TOKEN;
+    delete process.env.APP_BASE_URL;
+    delete process.env.NEXT_PUBLIC_LIFF_ID;
+    delete process.env.LIFF_ID;
+  });
+
+  it("posts six uri areas and no /pro cell", async () => {
+    const bodies: string[] = [];
+    await provisionRichMenu({
+      token: "line-token",
+      png: new Uint8Array([1, 2, 3]),
+      replace: false,
+      baseUrl: BASE,
+      liffId: LIFF_ID,
+      fetchImpl: lineFetch(bodies) as unknown as typeof fetch,
+    });
+    const created = JSON.parse(bodies[0] ?? "{}") as { areas: Array<{ action: { type: string; text?: string; uri?: string } }> };
+    expect(created.areas).toHaveLength(6);
+    expect(created.areas.map((area) => area.action.type)).toEqual(["uri", "message", "uri", "uri", "uri", "uri"]);
+    expect(created.areas[0]?.action.uri).toBe(`https://liff.line.me/${LIFF_ID}?tab=today&add=1`);
+    expect(created.areas.some((area) => area.action.text === "/pro")).toBe(false);
+  });
+
+  it("uses NEXT_PUBLIC_LIFF_ID when set and the request origin otherwise", async () => {
+    process.env.CRON_SECRET = "secret";
+    process.env.LINE_CHANNEL_ACCESS_TOKEN = "line-token";
+    delete process.env.APP_BASE_URL;
+    process.env.NEXT_PUBLIC_LIFF_ID = LIFF_ID;
+    const bodies: string[] = [];
+    vi.stubGlobal("fetch", lineFetch(bodies));
+    const response = await POST(
+      new Request(`${BASE}/api/admin/rich-menu`, {
+        method: "POST",
+        headers: { authorization: "Bearer secret", "content-type": "application/json" },
+        body: JSON.stringify({ replace: false }),
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true, richMenuId: "richmenu-1" });
+    const created = JSON.parse(bodies[0] ?? "{}") as { areas: Array<{ action: { uri?: string; text?: string } }> };
+    expect(created.areas[0]?.action.uri).toBe(`https://liff.line.me/${LIFF_ID}?tab=today&add=1`);
+    expect(created.areas[2]?.action.uri).toBe(`https://liff.line.me/${LIFF_ID}?tab=today`);
+    expect(created.areas[5]?.action.uri).toBe(`${BASE}/`);
+    expect(created.areas[1]?.action.text).toBe("ค้นหา");
+
+    bodies.length = 0;
+    delete process.env.NEXT_PUBLIC_LIFF_ID;
+    process.env.APP_BASE_URL = `${BASE}/`;
+    const again = await POST(
+      new Request("https://preview.example/api/admin/rich-menu", {
+        method: "POST",
+        headers: { authorization: "Bearer secret" },
+      }),
+    );
+    expect(again.status).toBe(200);
+    const fallback = JSON.parse(bodies[0] ?? "{}") as { areas: Array<{ action: { uri?: string } }> };
+    expect(fallback.areas[0]?.action.uri).toBe(`${BASE}/app?tab=today&add=1`);
+    expect(fallback.areas[3]?.action.uri).toBe(`${BASE}/app?tab=vault`);
+    expect(fallback.areas[4]?.action.uri).toBe(`${BASE}/app?tab=settings`);
+    expect(fallback.areas[5]?.action.uri).toBe(`${BASE}/`);
   });
 });

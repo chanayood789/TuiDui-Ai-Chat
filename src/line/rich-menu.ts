@@ -1,27 +1,59 @@
 export const RICH_MENU_SIZE = { width: 2500, height: 1686 } as const;
 
+export type RichMenuAction =
+  | { type: "uri"; label: string; uri: string }
+  | { type: "message"; label: string; text: string };
+
 export interface RichMenuArea {
   bounds: { x: number; y: number; width: number; height: number };
-  action: { type: "message"; text: string };
+  action: RichMenuAction;
 }
 
-export const RICH_MENU_AREAS: RichMenuArea[] = [
-  { bounds: { x: 0, y: 0, width: 1250, height: 1120 }, action: { type: "message", text: "ตั้งเตือน" } },
-  { bounds: { x: 1250, y: 0, width: 1250, height: 560 }, action: { type: "message", text: "ค้นหา" } },
-  { bounds: { x: 1250, y: 560, width: 1250, height: 560 }, action: { type: "message", text: "/pro" } },
-  { bounds: { x: 0, y: 1120, width: 625, height: 566 }, action: { type: "message", text: "เปิดหน้าวันนี้" } },
-  { bounds: { x: 625, y: 1120, width: 625, height: 566 }, action: { type: "message", text: "เปิดคลังโน้ต" } },
-  { bounds: { x: 1250, y: 1120, width: 625, height: 566 }, action: { type: "message", text: "ตั้งค่า" } },
-  { bounds: { x: 1875, y: 1120, width: 625, height: 566 }, action: { type: "message", text: "วิธีใช้" } },
-];
+/** LIFF link when an id is set, otherwise the public `/app` URL. */
+export function buildAppUri(baseUrl: string, liffId: string, query: string): string {
+  const id = liffId.trim();
+  if (id) return `https://liff.line.me/${id}${query}`;
+  const base = baseUrl.trim().replace(/\/$/, "");
+  return `${base}/app${query}`;
+}
 
-export function richMenuBody(): Record<string, unknown> {
+export function richMenuAreas(baseUrl: string, liffId = ""): RichMenuArea[] {
+  const base = baseUrl.trim().replace(/\/$/, "");
+  return [
+    {
+      bounds: { x: 0, y: 0, width: 1250, height: 1120 },
+      action: { type: "uri", label: "ตั้งเตือน", uri: buildAppUri(base, liffId, "?tab=today&add=1") },
+    },
+    {
+      bounds: { x: 1250, y: 0, width: 1250, height: 1120 },
+      action: { type: "message", label: "ค้นหาเน็ตเรียลไทม์", text: "ค้นหา" },
+    },
+    {
+      bounds: { x: 0, y: 1120, width: 625, height: 566 },
+      action: { type: "uri", label: "วันนี้", uri: buildAppUri(base, liffId, "?tab=today") },
+    },
+    {
+      bounds: { x: 625, y: 1120, width: 625, height: 566 },
+      action: { type: "uri", label: "โน้ต/ไฟล์", uri: buildAppUri(base, liffId, "?tab=vault") },
+    },
+    {
+      bounds: { x: 1250, y: 1120, width: 625, height: 566 },
+      action: { type: "uri", label: "ตั้งค่า", uri: buildAppUri(base, liffId, "?tab=settings") },
+    },
+    {
+      bounds: { x: 1875, y: 1120, width: 625, height: 566 },
+      action: { type: "uri", label: "วิธีใช้", uri: `${base}/` },
+    },
+  ];
+}
+
+export function richMenuBody(baseUrl: string, liffId = ""): Record<string, unknown> {
   return {
     size: RICH_MENU_SIZE,
     selected: true,
     name: "ตุ๋ยดุ้ย",
     chatBarText: "เมนูตุ๋ยดุ้ย",
-    areas: RICH_MENU_AREAS,
+    areas: richMenuAreas(baseUrl, liffId),
   };
 }
 
@@ -34,6 +66,8 @@ export async function provisionRichMenu(input: {
   token: string;
   png: Uint8Array;
   replace: boolean;
+  baseUrl: string;
+  liffId?: string;
   fetchImpl?: typeof fetch;
 }): Promise<{ richMenuId: string }> {
   const fetchImpl = input.fetchImpl ?? fetch;
@@ -41,7 +75,7 @@ export async function provisionRichMenu(input: {
   const created = await fetchImpl("https://api.line.me/v2/bot/richmenu", {
     method: "POST",
     headers: { ...auth, "Content-Type": "application/json" },
-    body: JSON.stringify(richMenuBody()),
+    body: JSON.stringify(richMenuBody(input.baseUrl, input.liffId ?? "")),
   });
   if (!created.ok) {
     throw new Error(`create rich menu failed: ${created.status}`);

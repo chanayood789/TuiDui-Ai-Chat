@@ -31,10 +31,13 @@ export async function POST(request: Request): Promise<Response> {
 
   try {
     const png = await readFile(path.join(process.cwd(), "public", "rich-menu.png"));
+    const baseUrl = config.appBaseUrl || new URL(request.url).origin;
     const result = await provisionRichMenu({
       token: config.lineChannelAccessToken,
       png,
       replace,
+      baseUrl,
+      liffId: config.liffId,
     });
     return Response.json({ ok: true, richMenuId: result.richMenuId });
   } catch (error) {
