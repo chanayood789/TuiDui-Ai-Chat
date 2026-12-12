@@ -1,0 +1,71 @@
+/** Idempotent DDL. Safe to run on every cold start. */
+export const SCHEMA_STATEMENTS: string[] = [
+  `CREATE TABLE IF NOT EXISTS users (
+    line_user_id TEXT PRIMARY KEY,
+    display_name TEXT,
+    morning_summary_time TEXT NOT NULL DEFAULT '08:00',
+    morning_summary_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    last_morning_summary_date TEXT,
+    pending_action JSONB,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
+  `CREATE TABLE IF NOT EXISTS messages (
+    id TEXT PRIMARY KEY,
+    line_user_id TEXT NOT NULL REFERENCES users(line_user_id) ON DELETE CASCADE,
+    role TEXT NOT NULL,
+    content TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
+  `CREATE INDEX IF NOT EXISTS messages_user_created_idx ON messages (line_user_id, created_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS memories (
+    id TEXT PRIMARY KEY,
+    line_user_id TEXT NOT NULL REFERENCES users(line_user_id) ON DELETE CASCADE,
+    content TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
+  `CREATE INDEX IF NOT EXISTS memories_user_created_idx ON memories (line_user_id, created_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS reminders (
+    id TEXT PRIMARY KEY,
+    line_user_id TEXT NOT NULL REFERENCES users(line_user_id) ON DELETE CASCADE,
+    text TEXT NOT NULL,
+    next_fire_at TIMESTAMPTZ,
+    recurrence TEXT,
+    hour SMALLINT NOT NULL,
+    minute SMALLINT NOT NULL,
+    weekday SMALLINT,
+    day_of_month SMALLINT,
+    urgent BOOLEAN NOT NULL DEFAULT FALSE,
+    snoozed BOOLEAN NOT NULL DEFAULT FALSE,
+    urgent_repings INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'active',
+    last_fired_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
+  `CREATE INDEX IF NOT EXISTS reminders_due_idx ON reminders (status, next_fire_at)`,
+  `CREATE TABLE IF NOT EXISTS assets (
+    id TEXT PRIMARY KEY,
+    line_user_id TEXT NOT NULL REFERENCES users(line_user_id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    title TEXT,
+    filename TEXT,
+    mime_type TEXT,
+    summary TEXT,
+    extracted_text TEXT,
+    blob_url TEXT,
+    blob_pathname TEXT,
+    line_message_id TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
+  `CREATE INDEX IF NOT EXISTS assets_user_created_idx ON assets (line_user_id, created_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS reminder_deliveries (
+    delivery_key TEXT PRIMARY KEY,
+    reminder_id TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
+  `CREATE TABLE IF NOT EXISTS processed_events (
+    event_key TEXT PRIMARY KEY,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
+];
