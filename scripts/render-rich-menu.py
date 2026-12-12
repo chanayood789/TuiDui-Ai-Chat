@@ -19,7 +19,6 @@ WHITE = (255, 253, 248)
 LIME = (147, 201, 78)
 LIME_DEEP = (123, 184, 58)
 CREAM = (250, 248, 243)
-MINT = (231, 246, 201)
 
 
 def font_file(kind: str, bold: bool) -> Path:
@@ -41,8 +40,8 @@ def load_pair(size: int, bold: bool) -> tuple[ImageFont.FreeTypeFont, ImageFont.
     latin = ImageFont.truetype(str(font_file("latin", bold)), size)
     if thai.getbbox("ตั้งเตือน")[2] <= 0:
         raise SystemExit("Thai font did not render Thai glyphs")
-    if latin.getbbox("Gemini")[2] <= 0:
-        raise SystemExit("Latin font did not render Gemini")
+    if latin.getbbox("AI")[2] <= 0:
+        raise SystemExit("Latin font did not render Latin glyphs")
     return thai, latin
 
 
@@ -141,8 +140,7 @@ def main() -> None:
     draw = ImageDraw.Draw(image)
     areas = [
         (0, 0, 1250, 1120, LIME),
-        (1250, 0, 1250, 560, WHITE),
-        (1250, 560, 1250, 560, MINT),
+        (1250, 0, 1250, 1120, WHITE),
         (0, 1120, 625, 566, WHITE),
         (625, 1120, 625, 566, (255, 247, 236)),
         (1250, 1120, 625, 566, WHITE),
@@ -151,19 +149,15 @@ def main() -> None:
     for box in areas:
         rounded(draw, box[:4], box[4])
 
-    mascot(draw, 250, 430, 1.7)
-    draw_text(draw, (430, 300), "ตั้งเตือน", 108, True, INK)
-    draw_text(draw, (430, 450), "เตือนครั้งเดียว · เตือนซ้ำ", 40, False, INK)
-    draw_text(draw, (430, 520), "เตือนจากรูป", 40, False, INK)
+    mascot(draw, 250, 520, 1.7)
+    draw_text(draw, (430, 390), "ตั้งเตือน", 108, True, INK)
+    draw_text(draw, (430, 540), "เตือนครั้งเดียว · เตือนซ้ำ · เตือนจากรูป", 36, False, INK)
 
-    draw_text(draw, (1360, 150), "ค้นหาเน็ตเรียลไทม์", 78, True, INK)
-    draw_text(draw, (1360, 270), "ข่าว · ราคา · อากาศ", 40, False, MUTED)
-    draw.ellipse((2200, 150, 2340, 290), outline=ORANGE, width=14)
-    draw.line((2310, 270, 2388, 348), fill=ORANGE, width=14)
-
-    draw_text(draw, (1360, 730), "โหมดคิดลึก Gemini 4", 72, True, INK)
-    draw_text(draw, (1360, 850), "วิเคราะห์ละเอียด · แม่นยำ", 40, False, MUTED)
-    draw.polygon([(2260, 900), (2300, 800), (2340, 900), (2440, 940), (2340, 980), (2300, 1080), (2260, 980), (2160, 940)], fill=ORANGE)
+    draw.rounded_rectangle((1286, 160, 1312, 960), radius=12, fill=ORANGE)
+    draw_text(draw, (1380, 430), "ค้นหาเน็ตเรียลไทม์", 78, True, INK)
+    draw_text(draw, (1380, 550), "ข่าว · ราคา · อากาศ · ค้นหาข้อมูลสด", 38, False, MUTED)
+    draw.ellipse((2100, 400, 2320, 620), outline=ORANGE, width=16)
+    draw.line((2276, 580, 2390, 694), fill=ORANGE, width=16)
 
     bottom = [
         (0, 1120, 625, 566, "วันนี้", "เปิดแอป"),
@@ -178,9 +172,6 @@ def main() -> None:
             [(box[4], 64, True, INK), (box[5], 34, False, MUTED)],
             gap=22,
         )
-
-    # Orange accent bar on the search card so the cell stays distinct.
-    draw.rounded_rectangle((1286, 48, 1312, 512), radius=12, fill=ORANGE)
 
     OUT.parent.mkdir(parents=True, exist_ok=True)
     image.save(OUT, "PNG")

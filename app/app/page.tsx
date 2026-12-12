@@ -101,6 +101,10 @@ function readTab(): Tab {
   return "today";
 }
 
+function readStoredToken(): string | null {
+  return sessionStorage.getItem(TOKEN_KEY) || localStorage.getItem(TOKEN_KEY);
+}
+
 function takeToken(): string | null {
   const params = new URLSearchParams(window.location.search);
   const fromUrl = params.get("t");
@@ -112,7 +116,16 @@ function takeToken(): string | null {
     window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
     return fromUrl;
   }
-  return sessionStorage.getItem(TOKEN_KEY) || localStorage.getItem(TOKEN_KEY);
+  return readStoredToken();
+}
+
+function consumeAddIntent(): boolean {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get("add") !== "1") return false;
+  params.delete("add");
+  const query = params.toString();
+  window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
+  return true;
 }
 
 function storeToken(token: string) {
@@ -160,26 +173,41 @@ export default function MiniAppPage() {
   const [phase, setPhase] = useState<"loading" | "guest" | "ready">("loading");
   const [token, setToken] = useState("");
   const [tab, setTab] = useState<Tab>("today");
+  const [openComposer, setOpenComposer] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       setTab(readTab());
-      let next = takeToken();
-      if (next) {
-        try {
-          await api("/api/app/today", next);
-        } catch (error) {
-          if (error instanceof ApiError && error.status === 401) next = null;
+      const wantsAdd = new URLSearchParams(window.location.search).get("add") === "1";
+      // Keep a signed ?t= on this phone. Rich Menu links open /app directly and
+      // do not send a new token, so localStorage has to outlive the webview.
+      const fromUrl = takeToken();
+      let next: string | null = null;
+      if (process.env.NEXT_PUBLIC_LIFF_ID) next = await liffToken();
+      if (!next) {
+        next = fromUrl || readStoredToken();
+        if (next) {
+          try {
+            await api("/api/app/today", next);
+          } catch (error) {
+            if (error instanceof ApiError && error.status === 401) {
+              clearToken();
+              next = null;
+            }
+          }
         }
       }
-      if (!next) next = await liffToken();
       if (cancelled) return;
       if (!next) {
         setPhase("guest");
         return;
       }
       storeToken(next);
+      if (wantsAdd) {
+        consumeAddIntent();
+        setOpenComposer(true);
+      }
       setToken(next);
       setPhase("ready");
     })();
@@ -196,7 +224,7 @@ export default function MiniAppPage() {
     );
   }
   if (phase === "guest") return <Guest />;
-  return <Shell token={token} initialTab={tab} onSignOut={() => { clearToken(); setPhase("guest"); }} />;
+  return <Shell token={token} initialTab={tab} initialComposer={openComposer} onSignOut={() => { clearToken(); setPhase("guest"); }} />;
 }
 
 function Guest() {
@@ -206,21 +234,31 @@ function Guest() {
         <section className="td-guest-card">
           <Mascot size={88} />
           <h1>ตุ๋ยดุ้ย</h1>
-          <p>เปิดหน้านี้จากลิงก์ในแชท LINE ได้เลย กดเมนูวันนี้ โน้ต/ไฟล์ หรือตั้งค่า แล้วแตะปุ่มที่ตุ๋ยดุ้ยส่งให้</p>
-          <p>ถ้าเปิดใน LINE Mini App ที่ตั้งค่า LIFF ไว้ ระบบจะเข้าให้เองโดยไม่ต้องกดเพิ่ม</p>
+          <p>เปิดจากลิงก์ที่ตุ๋ยดุ้ยส่งในแชทครั้งแรก ลิงก์นั้นจะจำการเข้าสู่ระบบไว้บนเครื่องนี้ แล้วเมนูวันนี้ โน้ต/ไฟล์ และตั้งค่าจะเปิดหน้านี้ให้เลย</p>
+          <p>ถ้าเปิดใน LINE และตั้งค่า LIFF ไว้ ระบบจะเข้าให้เองโดยไม่ต้องกดเพิ่ม</p>
         </section>
       </main>
     </div>
   );
 }
 
-function Shell({ token, initialTab, onSignOut }: { token: string; initialTab: Tab; onSignOut: () => void }) {
+function Shell({
+  token,
+  initialTab,
+  initialComposer,
+  onSignOut,
+}: {
+  token: string;
+  initialTab: Tab;
+  initialComposer: boolean;
+  onSignOut: () => void;
+}) {
   const [tab, setTab] = useState<Tab>(initialTab);
   const [date, setDate] = useState(() => formatBkkDateKey(new Date()));
   const [today, setToday] = useState<TodayData | null>(null);
   const [vault, setVault] = useState<VaultData | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [composer, setComposer] = useState(false);
+  const [composer, setComposer] = useState(initialComposer);
   const [busy, setBusy] = useState(false);
 
   async function refreshToday(nextDate = date) {
