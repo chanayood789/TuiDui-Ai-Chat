@@ -1,6 +1,12 @@
+export interface LineQuickReplyItem {
+  type: "action";
+  action: { type: "message"; label: string; text: string };
+}
+
 export interface LineTextMessage {
   type: "text";
   text: string;
+  quickReply?: { items: LineQuickReplyItem[] };
 }
 
 export interface LinePostbackAction {
@@ -27,7 +33,22 @@ export interface LineTemplateMessage {
       };
 }
 
-export type LineMessage = LineTextMessage | LineTemplateMessage;
+export interface LineFlexMessage {
+  type: "flex";
+  altText: string;
+  contents: {
+    type: "bubble";
+    size?: "mega" | "kilo" | "micro";
+    body: {
+      type: "box";
+      layout: "vertical";
+      spacing?: "sm" | "md" | "lg";
+      contents: Array<Record<string, unknown>>;
+    };
+  };
+}
+
+export type LineMessage = LineTextMessage | LineTemplateMessage | LineFlexMessage;
 
 export interface LineContent {
   data: Buffer;

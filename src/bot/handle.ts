@@ -5,7 +5,8 @@ import { readDocument } from "@/src/files/extract";
 import { messagePlainText, textMessage, wipeConfirmMessage } from "@/src/line/messages";
 import type { LineMessage } from "@/src/line/types";
 import { detectIntent, type Intent } from "@/src/bot/intent";
-import { buildSystemPrompt, greetText, helpText, offlineChatText, thanksText } from "@/src/bot/persona";
+import { replyHelp, replyProMenu, replyReminderMenu, replySearchMenu, replySettings, replyToday, replyVault } from "@/src/bot/menus";
+import { buildSystemPrompt, greetText, offlineChatText, thanksText } from "@/src/bot/persona";
 import type { BotDeps } from "@/src/bot/types";
 import { describeReminder, formatReminderList } from "@/src/reminders/format";
 import { latestAckable, markDone, snoozeReminder } from "@/src/reminders/engine";
@@ -93,7 +94,19 @@ async function dispatch(userId: string, text: string, intent: Intent, deps: BotD
     case "thanks":
       return [textMessage(thanksText())];
     case "help":
-      return [textMessage(helpText())];
+      return replyHelp(deps, userId);
+    case "menu_reminder":
+      return replyReminderMenu(deps, userId);
+    case "menu_search":
+      return replySearchMenu(deps, userId);
+    case "menu_pro":
+      return replyProMenu(deps, userId);
+    case "app_today":
+      return replyToday(deps, userId);
+    case "app_vault":
+      return replyVault(deps, userId);
+    case "app_settings":
+      return replySettings(deps, userId);
     case "wipe_request": {
       await deps.repo.setPending(userId, { type: "wipe", expiresAt: expires(now) });
       return [wipeConfirmMessage(), textMessage("ถ้าใช่ พิมพ์ \"ยืนยัน\" หรือกดลบทั้งหมดได้เลยค่ะ")];
@@ -258,6 +271,7 @@ async function searchEverything(deps: BotDeps, userId: string, query: string): P
 
 async function chat(deps: BotDeps, userId: string, text: string): Promise<LineMessage[]> {
   if (!deps.ai.enabled) return [textMessage(offlineChatText())];
+  const user = await deps.repo.ensureUser(userId, { morningSummaryTime: deps.config.morningSummaryDefault });
   const memories = rankByQuery(await deps.repo.listMemories(userId), text, (memory) => memory.content, 5).map((row) => row.item.content);
   const reminders = (await deps.repo.listReminders(userId)).slice(0, 8).map((reminder) => `${reminder.text} (${describeReminder(reminder)})`);
   const notes = (await deps.repo.listAssets(userId)).slice(0, 5).map(snippet);
@@ -267,9 +281,17 @@ async function chat(deps: BotDeps, userId: string, text: string): Promise<LineMe
   }));
   try {
     const answer = await deps.ai.chat({
-      system: buildSystemPrompt({ memories, reminders, notes }),
+      system: buildSystemPrompt({
+        memories,
+        reminders,
+        notes,
+        nickname: user.nickname,
+        tone: user.tone,
+      }),
       history,
       user: text,
+      aiMode: user.aiMode,
+      webSearchEnabled: user.webSearchEnabled,
     });
     return [textMessage(answer)];
   } catch (error) {

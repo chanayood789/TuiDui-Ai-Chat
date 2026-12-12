@@ -1,3 +1,4 @@
+import { wantsLiveInfo } from "@/src/ai/routing";
 import type { ReminderDraft } from "@/src/reminders/parse";
 import { isUrgentText, normalizeUtterance, parseClockTime, parseReminder } from "@/src/reminders/parse";
 
@@ -27,6 +28,12 @@ export type Intent =
   | { type: "note_delete"; query: string }
   | { type: "asset_search"; query: string; kind: "image" | "file" }
   | { type: "search_all"; query: string }
+  | { type: "menu_reminder" }
+  | { type: "menu_search" }
+  | { type: "menu_pro" }
+  | { type: "app_today" }
+  | { type: "app_vault" }
+  | { type: "app_settings" }
   | { type: "chat" };
 
 function parseEdit(text: string): { query: string; rest: string } | null {
@@ -59,6 +66,12 @@ export function detectIntent(raw: string, now: Date): Intent {
   if (/^(?:สวัสดี|หวัดดี|ดีค่ะ|ดีครับ|hello|hi)(?:ค่ะ|คะ|ครับ|นะ|ตุ๋ยดุ้ย)?$/i.test(text)) return { type: "greet" };
   if (/^(?:ขอบคุณ|ขอบคุณค่ะ|ขอบคุณครับ|thank you|thanks)(?:ค่ะ|คะ|ครับ|นะ|มาก)?$/i.test(text)) return { type: "thanks" };
   if (/^(?:ช่วยอะไรได้บ้าง|ทำอะไรได้บ้าง|ทำอะไรได้|วิธีใช้|เมนู|help)$/i.test(text)) return { type: "help" };
+  if (text === "ตั้งเตือน") return { type: "menu_reminder" };
+  if (text === "ค้นหา") return { type: "menu_search" };
+  if (/^\/(?:pro|deep|hydrogen)$/i.test(text) || /^คิดลึก\s*[:：]?$/.test(text)) return { type: "menu_pro" };
+  if (/^(?:เปิดหน้าวันนี้|หน้าวันนี้|เปิดแดชบอร์ด|แดชบอร์ด|ดูวันนี้|สรุปวันนี้)$/.test(text)) return { type: "app_today" };
+  if (/^(?:เปิดคลังโน้ต|เปิดคลัง|คลังโน้ต|คลังไฟล์)$/.test(text)) return { type: "app_vault" };
+  if (/^(?:ตั้งค่า|เปิดตั้งค่า)$/.test(text)) return { type: "app_settings" };
 
   if (/ปิดสรุปเช้า|ปิดสรุปรายวัน/.test(text)) return { type: "morning_off" };
   if (/เปิดสรุปเช้า|เปิดสรุปรายวัน/.test(text)) return { type: "morning_on" };
@@ -112,6 +125,10 @@ export function detectIntent(raw: string, now: Date): Intent {
   if (images) return { type: "asset_search", kind: "image", query: (images[1] ?? "").trim() };
   const files = /^(?:ช่วย)?(?:หาไฟล์|ค้นไฟล์|ไฟล์เรื่อง)\s*(.*)$/.exec(text);
   if (files) return { type: "asset_search", kind: "file", query: (files[1] ?? "").trim() };
+
+  if (/^(?:ค้นหา|หาข้อมูล|เช็กเน็ต|เช็คเน็ต|\/search)\s+\S/i.test(text) && wantsLiveInfo(text)) {
+    return { type: "chat" };
+  }
 
   const searchAll = /^(?:ช่วย)?(?:ค้นหา|หาให้หน่อย|ช่วยหา)\s+(.+)$/.exec(text);
   if (searchAll?.[1]) return { type: "search_all", query: searchAll[1].trim() };

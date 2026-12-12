@@ -7,6 +7,7 @@ import type {
   PendingAction,
   ReminderPatch,
   ReminderRecord,
+  UserProfilePatch,
   UserRecord,
 } from "@/src/db/types";
 
@@ -15,6 +16,7 @@ export interface Repository {
   ensureUser(lineUserId: string, defaults: { morningSummaryTime: string }): Promise<UserRecord>;
   setPending(lineUserId: string, pending: PendingAction | null): Promise<void>;
   setMorning(lineUserId: string, patch: { time?: string; enabled?: boolean }): Promise<UserRecord>;
+  updateProfile(lineUserId: string, patch: UserProfilePatch): Promise<UserRecord>;
   listMorningUsers(): Promise<UserRecord[]>;
   claimMorningSummary(lineUserId: string, date: string): Promise<boolean>;
   releaseMorningSummary(lineUserId: string, date: string): Promise<void>;
