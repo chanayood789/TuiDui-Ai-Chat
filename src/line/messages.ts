@@ -1,5 +1,14 @@
 import type { ReminderRecord } from "@/src/db/types";
-import type { LineMessage, LinePostbackAction, LineTextMessage } from "@/src/line/types";
+import type {
+  LineFlexButton,
+  LineFlexComponent,
+  LineFlexMessage,
+  LineFlexText,
+  LineMessage,
+  LinePostbackAction,
+  LineTextMessage,
+} from "@/src/line/types";
+import { addBkkDays, bkkParts, formatBkk, formatBkkDateKey, formatHm } from "@/src/time/bangkok";
 
 export function textMessage(text: string, quickReplies?: Array<{ label: string; text: string }>): LineTextMessage {
   const trimmed = text.trim().slice(0, 4900);
@@ -46,19 +55,178 @@ export function linkCard(input: { altText: string; title: string; body: string; 
   };
 }
 
-export function reminderNotice(reminder: Pick<ReminderRecord, "id" | "text" | "urgent">): LineMessage {
-  const body = `${reminder.urgent ? "ด่วน " : ""}${reminder.text}`.trim().slice(0, 150) || "มีเรื่องต้องทำค่ะ";
+const ALT_TEXT_LIMIT = 400;
+const BODY_TEXT_LIMIT = 2000;
+const FALLBACK_TITLE = "มีเรื่องต้องทำค่ะ";
+const TITLE_COLOR = hexColor("#111827");
+const TIME_COLOR = hexColor("#4B5563");
+const WHITE = hexColor("#FFFFFF");
+const DONE_COLOR = hexColor("#16A34A");
+
+interface ReminderTone {
+  banner: string;
+  accent: string;
+  border: string;
+  label: string;
+}
+
+function hexColor(color: string): string {
+  if (!/^#[0-9A-F]{6}$/.test(color)) throw new Error(`Invalid Flex color: ${color}`);
+  return color;
+}
+
+function tone(banner: string, accent: string, border: string, label: string): ReminderTone {
+  if (!label.trim()) throw new Error("Flex tone label is empty");
+  return { banner: hexColor(banner), accent: hexColor(accent), border: hexColor(border), label };
+}
+
+/** Red: persisted `urgent`, or the strongest phrases. Orange: สำคัญ / ปานกลาง. Blue: everything else. */
+const CRITICAL = tone("#DC2626", "#FEF2F2", "#FCA5A5", "🚨 ด่วน ห้ามพลาด");
+const IMPORTANT = tone("#EA580C", "#FFF7ED", "#FDBA74", "⚡ สำคัญ");
+const NORMAL = tone("#0284C7", "#F0F9FF", "#7DD3FC", "🔔 แจ้งเตือน");
+
+const CRITICAL_TEXT =
+  /(?<!ไม่)(?:ด่วนที่สุด|ด่วนมาก|ด่วน|ห้ามพลาด|ต้องไม่พลาด|สำคัญมาก)|\b(?:critical|urgent)\b/i;
+const IMPORTANT_TEXT = /(?<!ไม่)(?:สำคัญ|ปานกลาง)|\b(?:important|medium|high)\b/i;
+
+export type ReminderNoticeInput = Pick<ReminderRecord, "id" | "text" | "urgent"> &
+  Partial<Pick<ReminderRecord, "nextFireAt" | "hour" | "minute">>;
+
+function reminderTone(reminder: Pick<ReminderNoticeInput, "urgent" | "text">): ReminderTone {
+  if (reminder.urgent || CRITICAL_TEXT.test(reminder.text ?? "")) return CRITICAL;
+  if (IMPORTANT_TEXT.test(reminder.text ?? "")) return IMPORTANT;
+  return NORMAL;
+}
+
+function truncateText(value: string, max: number): string {
+  if (max <= 0) return "";
+  if (value.length <= max) return value;
+  const segmenter = new Intl.Segmenter("th", { granularity: "grapheme" });
+  let out = "";
+  for (const { segment } of segmenter.segment(value)) {
+    if (out.length + segment.length > max) break;
+    out += segment;
+  }
+  if (out) return out;
+  let end = Math.min(max, value.length);
+  const tail = value.charCodeAt(end - 1);
+  if (tail >= 0xd800 && tail <= 0xdbff) end -= 1;
+  return value.slice(0, Math.max(end, 0));
+}
+
+function reminderTitle(text: string | null | undefined): string {
+  const visible = (text ?? "").replace(/[\u200B-\u200D\uFEFF]/g, "").trim();
+  return truncateText(visible, BODY_TEXT_LIMIT) || FALLBACK_TITLE;
+}
+
+function buildAltText(label: string, title: string): string {
+  const text = truncateText(`${label}: ${title}`, ALT_TEXT_LIMIT).trim();
+  return text || label;
+}
+
+function validDate(value: Date | null | undefined): value is Date {
+  return value instanceof Date && !Number.isNaN(value.getTime());
+}
+
+function formatClock(hour: number | null | undefined, minute: number | null | undefined): string | null {
+  if (typeof hour !== "number" || typeof minute !== "number") return null;
+  if (!Number.isInteger(hour) || !Number.isInteger(minute)) return null;
+  if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
+  return `⏰ ${formatHm(hour, minute)} น.`;
+}
+
+function formatDue(due: Date, now: Date): string {
+  const clock = formatHm(bkkParts(due).hour, bkkParts(due).minute);
+  if (!validDate(now)) return `⏰ ${formatBkk(due)}`;
+  const dueKey = formatBkkDateKey(due);
+  if (dueKey === formatBkkDateKey(now)) return `⏰ วันนี้ ${clock} น.`;
+  if (dueKey === formatBkkDateKey(addBkkDays(now, 1, 12, 0))) return `⏰ พรุ่งนี้ ${clock} น.`;
+  if (dueKey === formatBkkDateKey(addBkkDays(now, -1, 12, 0))) return `⏰ เมื่อวาน ${clock} น.`;
+  return `⏰ ${formatBkk(due)}`;
+}
+
+function scheduleText(reminder: ReminderNoticeInput, now: Date): string | null {
+  if (validDate(reminder.nextFireAt)) return formatDue(reminder.nextFireAt, now);
+  return formatClock(reminder.hour, reminder.minute);
+}
+
+function titleText(text: string): LineFlexText {
+  return { type: "text", text, size: "xxl", weight: "bold", color: TITLE_COLOR, wrap: true };
+}
+
+function timeText(text: string): LineFlexText {
+  return { type: "text", text, size: "md", color: TIME_COLOR, wrap: true };
+}
+
+function postbackButton(
+  label: string,
+  data: string,
+  displayText: string,
+  style: "primary" | "secondary",
+  color?: string,
+): LineFlexButton {
+  const button: LineFlexButton = {
+    type: "button",
+    style,
+    height: "md",
+    action: { type: "postback", label, data, displayText },
+  };
+  if (color) button.color = color;
+  return button;
+}
+
+export function reminderNotice(reminder: ReminderNoticeInput, now: Date = new Date()): LineFlexMessage {
+  const clock = validDate(now) ? now : new Date();
+  const toneForCard = reminderTone(reminder);
+  const title = reminderTitle(reminder.text);
+  const when = scheduleText(reminder, clock)?.trim() ?? "";
+  const body: LineFlexComponent[] = [titleText(title)];
+  if (when) body.push(timeText(when));
+  const id = reminder.id;
   return {
-    type: "template",
-    altText: `เตือน: ${reminder.text}`.slice(0, 400),
-    template: {
-      type: "buttons",
-      title: reminder.urgent ? "ด่วน ห้ามพลาด" : "ถึงเวลาแล้วค่ะ",
-      text: body,
-      actions: [
-        { type: "postback", label: "เรียบร้อย", data: `a=done&id=${reminder.id}`, displayText: "เรียบร้อย" },
-        { type: "postback", label: "เลื่อน 1 ชม.", data: `a=snooze&id=${reminder.id}`, displayText: "เลื่อน 1 ชม." },
-      ],
+    type: "flex",
+    altText: buildAltText(toneForCard.label, title),
+    contents: {
+      type: "bubble",
+      size: "mega",
+      header: {
+        type: "box",
+        layout: "vertical",
+        paddingAll: "lg",
+        backgroundColor: toneForCard.banner,
+        contents: [
+          {
+            type: "text",
+            text: toneForCard.label,
+            color: WHITE,
+            weight: "bold",
+            size: "xl",
+            align: "center",
+            wrap: true,
+          },
+        ],
+      },
+      body: {
+        type: "box",
+        layout: "vertical",
+        spacing: "md",
+        paddingAll: "xl",
+        backgroundColor: toneForCard.accent,
+        borderColor: toneForCard.border,
+        borderWidth: "light",
+        contents: body,
+      },
+      footer: {
+        type: "box",
+        layout: "vertical",
+        spacing: "sm",
+        paddingAll: "md",
+        backgroundColor: WHITE,
+        contents: [
+          postbackButton("เรียบร้อย", `a=done&id=${id}`, "เรียบร้อย", "primary", DONE_COLOR),
+          postbackButton("เลื่อน 1 ชม.", `a=snooze&id=${id}`, "เลื่อน 1 ชม.", "secondary"),
+        ],
+      },
     },
   };
 }

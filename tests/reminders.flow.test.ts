@@ -26,10 +26,15 @@ describe("reminder done and snooze flow", () => {
     expect(second).toEqual({ sent: 0, skipped: 0 });
     expect(ctx.line.pushed).toHaveLength(1);
     const notice = ctx.line.pushed[0]?.messages[0];
-    expect(notice?.type).toBe("template");
-    if (notice?.type !== "template" || notice.template.type !== "buttons") throw new Error("expected buttons");
-    expect(notice.template.actions.map((action) => action.label)).toEqual(["เรียบร้อย", "เลื่อน 1 ชม."]);
-    expect(notice.template.actions[1]?.data).toBe(`a=snooze&id=${reminder.id}`);
+    expect(notice?.type).toBe("flex");
+    if (notice?.type !== "flex" || !notice.contents.footer) throw new Error("expected flex reminder");
+    const actions = notice.contents.footer.contents.flatMap((item) => (item.type === "button" ? [item.action] : []));
+    expect(actions.map((action) => action.label)).toEqual(["เรียบร้อย", "เลื่อน 1 ชม."]);
+    expect(actions[0]).toMatchObject({ type: "postback", data: `a=done&id=${reminder.id}`, displayText: "เรียบร้อย" });
+    expect(actions[1]).toMatchObject({ type: "postback", data: `a=snooze&id=${reminder.id}`, displayText: "เลื่อน 1 ชม." });
+    const bodyText = notice.contents.body.contents.flatMap((item) => (item.type === "text" ? [item.text] : []));
+    expect(bodyText).toContain("กินยา");
+    expect(bodyText).toContain("⏰ วันนี้ 09:59 น.");
 
     const snoozed = await handlePostback("U1", `a=snooze&id=${reminder.id}`, ctx.deps);
     expect(plain(snoozed)).toContain("1 ชั่วโมง");
