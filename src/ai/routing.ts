@@ -114,7 +114,7 @@ export function routeChat(input: RouteInput): RouteDecision {
 
 /**
  * When the selected model is the deep model, failures fall through
- * gemini-3.5-flash-lite → the fast model → gemini-2.5-flash.
+ * gemini-3.5-flash-lite, then the fast model, then AI_FALLBACK_MODELS.
  * Otherwise the fast model is tried first, then AI_FALLBACK_MODELS.
  */
 export function modelFallbackChain(input: {
@@ -124,13 +124,7 @@ export function modelFallbackChain(input: {
   fallbackModels: string[];
 }): string[] {
   if (input.selected === input.smartModel) {
-    return dedupeModels([
-      input.smartModel,
-      "gemini-3.5-flash-lite",
-      input.fastModel,
-      "gemini-2.5-flash",
-      ...input.fallbackModels,
-    ]);
+    return dedupeModels([input.smartModel, "gemini-3.5-flash-lite", input.fastModel, ...input.fallbackModels]);
   }
   return dedupeModels([input.selected, input.fastModel, ...input.fallbackModels]);
 }

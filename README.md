@@ -48,7 +48,7 @@ Cron รับอย่างใดอย่างหนึ่ง:
 | `AI_PROVIDER` | ไม่ | `gemini` (ค่าเริ่มต้น), `openai`, หรือ `openrouter` |
 | `AI_MODEL` | ไม่ | โมเดลเร็วค่าเริ่มต้น `gemini-3.1-flash-lite` |
 | `AI_SMART_MODEL` | ไม่ | โมเดลคิดลึกค่าเริ่มต้น `gemini-4-hydrogen` |
-| `AI_FALLBACK_MODELS` | ไม่ | ลำดับสำรองเมื่อโมเดลใช้ไม่ได้ โควต้าเต็ม หรือล่ม ค่าเริ่มต้น `gemini-3.5-flash-lite,gemini-2.5-flash,gemini-4-hydrogen` |
+| `AI_FALLBACK_MODELS` | ไม่ | ลำดับสำรองเมื่อโมเดลใช้ไม่ได้ โควต้าเต็ม หรือล่ม ค่าเริ่มต้น `gemini-3.5-flash-lite,gemini-4-hydrogen` |
 | `AI_VISION_MODEL` | ไม่ | โมเดลสำหรับรูปและ PDF ที่ไม่มีข้อความ ถ้าไม่ใส่จะใช้ `AI_MODEL` |
 | `AI_MAX_OUTPUT_TOKENS` | ไม่ | ค่าเริ่มต้น 700 เพื่อประหยัดโควต้า โมเดลคิดลึกใช้ได้ถึง 2048 |
 | `APP_BASE_URL` | ไม่ | โดเมนสาธารณะสำหรับปุ่มเปิด `/app` ถ้าไม่ใส่จะใช้โดเมนของ Vercel |

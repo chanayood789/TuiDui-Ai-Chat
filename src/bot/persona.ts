@@ -1,3 +1,5 @@
+import { formatBkkFullThai } from "@/src/time/bangkok";
+
 export const PERSONA = `คุณคือ "ตุ๋ยดุ้ย" ผู้ช่วยส่วนตัวใน LINE สำหรับผู้ใช้ ครอบครัว และเพื่อนสนิท
 พูดภาษาไทยอบอุ่น เป็นธรรมชาติ สุภาพแบบคนใกล้ชิด ไม่แข็งและไม่ราชการ
 ใช้ ค่ะ/คะ ตามจังหวะประโยค และแทนตัวเองว่าตุ๋ยดุ้ยได้บ้างเมื่อเข้ากับประโยค
@@ -48,13 +50,22 @@ export function offlineChatText(): string {
   return "ตุ๋ยดุ้ยยังไม่ได้เชื่อม AI ค่ะ เลยคุยยาวๆ ไม่ได้ แต่สั่งงานได้เลยนะคะ เช่น \"เตือนฉันพรุ่งนี้เช้าไปหาหมอ\", \"จำไว้ว่า...\", \"จดไว้ว่า...\" หรือพิมพ์ \"ช่วยอะไรได้บ้าง\"";
 }
 
+export function dateTimeText(now: Date, nickname?: string | null, tone?: "friendly" | "close"): string {
+  const when = formatBkkFullThai(now);
+  const name = nickname?.trim();
+  const particle = tone === "close" ? "นะ" : "ค่ะ";
+  return name ? `ตอนนี้${when} ${particle} ${name}` : `ตอนนี้${when} ${particle}`;
+}
+
 export function buildSystemPrompt(input: {
   memories: string[];
   reminders: string[];
   notes: string[];
   nickname?: string | null;
   tone?: "friendly" | "close";
+  now?: Date;
 }): string {
+  const now = input.now ?? new Date();
   const block = (lines: string[]) => (lines.length ? lines.map((line) => `- ${line}`).join("\n") : "- ยังไม่มี");
   const toneLine =
     input.tone === "close"
@@ -63,7 +74,10 @@ export function buildSystemPrompt(input: {
   const nameLine = input.nickname?.trim()
     ? `ชื่อเล่นที่ให้เรียกผู้ใช้: ${input.nickname.trim()}`
     : "ยังไม่มีชื่อเล่น ให้เรียกผู้ใช้ว่าคุณ";
-  return `${PERSONA}
+  return `เวลาปัจจุบัน (เวลาประเทศไทย): ${formatBkkFullThai(now)}
+ตอบคำถามเรื่องวัน วันที่ เวลา วันนี้ พรุ่งนี้ เมื่อวาน จากเวลาปัจจุบันด้านบนนี้เท่านั้น ห้ามเดาเองเด็ดขาด
+
+${PERSONA}
 ${toneLine}
 ${nameLine}
 

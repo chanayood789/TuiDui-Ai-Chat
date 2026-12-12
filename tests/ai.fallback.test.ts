@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createAiClient } from "@/src/ai/client";
+import { LIVE_SEARCH_UNAVAILABLE, createAiClient } from "@/src/ai/client";
 import { loadConfig } from "@/src/config";
 
 function geminiConfig(extra: Record<string, string> = {}) {
@@ -118,7 +118,7 @@ describe("gemini fallback and search", () => {
     expect(answer.trim().endsWith("⚡ Gemini 4 Hydrogen")).toBe(true);
   });
 
-  it("grounds live questions and retries without google_search when the tool is rejected", async () => {
+  it("grounds live questions and does not invent an answer when the tool is rejected", async () => {
     const groundedFetch = vi.fn(async (_url: string, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body)) as { tools?: unknown };
       expect(body.tools).toEqual([{ google_search: {} }]);
@@ -145,8 +145,10 @@ describe("gemini fallback and search", () => {
 
     const calls: Array<{ model: string; tools: unknown }> = [];
     const rejected = vi.fn(async (url: string, init?: RequestInit) => {
+      const href = String(url);
+      if (href.includes("news.google.com") || href.includes("bing.com")) return new Response("down", { status: 503 });
       const body = JSON.parse(String(init?.body)) as { tools?: unknown };
-      calls.push({ model: modelOf(String(url)), tools: body.tools ?? null });
+      calls.push({ model: modelOf(href), tools: body.tools ?? null });
       if (body.tools) return jsonResponse({ error: { message: "Unknown field google_search" } }, 400);
       return ok("ตอบโดยไม่ค้นเน็ต");
     });
@@ -164,8 +166,9 @@ describe("gemini fallback and search", () => {
       "gemini-2.5-flash",
       "gemini-4-hydrogen",
     ]);
-    expect(calls.at(-1)).toEqual({ model: "gemini-3.1-flash-lite", tools: null });
-    expect(answer).toBe("ตอบโดยไม่ค้นเน็ต");
+    expect(calls.some((call) => call.tools === null)).toBe(false);
+    expect(answer).toBe(LIVE_SEARCH_UNAVAILABLE);
+    expect(answer).not.toBe("ตอบโดยไม่ค้นเน็ต");
 
     const skipped = createAiClient(geminiConfig(), vi.fn(async () => ok("ไม่ค้น")) as typeof fetch);
     const plain = await skipped.chat({
@@ -244,14 +247,18 @@ describe("gemini fallback and search", () => {
     expect(answer).toContain("https://scores.example/pl");
   });
 
-  it("retries without google_search after 403, 404 and 429 reject every model", async () => {
+  it("does not invent an answer when grounding and RSS both fail", async () => {
     const calls: Array<{ model: string; search: boolean }> = [];
     const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
-      const model = modelOf(String(url));
+      const href = String(url);
+      if (href.includes("news.google.com") || href.includes("bing.com")) {
+        return new Response("down", { status: 503 });
+      }
+      const model = modelOf(href);
       const body = JSON.parse(String(init?.body)) as { tools?: unknown };
       const search = Boolean(body.tools);
       calls.push({ model, search });
-      if (!search) return ok("ตอบโดยไม่ค้นเน็ต");
+      if (!search) return ok("ห้ามแต่งผลบอลจากความจำ");
       if (model === "gemini-3.1-flash-lite") {
         return jsonResponse({ error: { status: "NOT_FOUND", message: "models/gemini-3.1-flash-lite is not found" } }, 404);
       }
@@ -263,7 +270,9 @@ describe("gemini fallback and search", () => {
       }
       return jsonResponse({ error: { message: "Unknown field google_search" } }, 400);
     });
-    const ai = createAiClient(geminiConfig(), fetchImpl as typeof fetch);
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const ai = createAiClient(geminiConfig({ OPENROUTER_API_KEY: "router-secret" }), fetchImpl as typeof fetch);
     const answer = await ai.chat({
       system: "sys",
       history: [],
@@ -276,9 +285,71 @@ describe("gemini fallback and search", () => {
       { model: "gemini-3.5-flash-lite", search: true },
       { model: "gemini-2.5-flash", search: true },
       { model: "gemini-4-hydrogen", search: true },
-      { model: "gemini-3.1-flash-lite", search: false },
     ]);
-    expect(answer).toBe("ตอบโดยไม่ค้นเน็ต");
+    expect(answer).toBe(LIVE_SEARCH_UNAVAILABLE);
+    expect(answer).not.toContain("ห้ามแต่งผลบอล");
+    const urls = fetchImpl.mock.calls.map((call) => String(call[0]));
+    expect(urls.some((url) => url.includes("openrouter.ai"))).toBe(false);
+    const logs = info.mock.calls.map((call) => String(call[0])).join("\n");
+    expect(logs).toContain('"searchSource":"none"');
+    info.mockRestore();
+    errors.mockRestore();
+  });
+
+  it("falls back to Google News RSS when Gemini grounding returns 429", async () => {
+    const systems: string[] = [];
+    const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+      const href = String(url);
+      if (href.includes("news.google.com")) {
+        expect(href).toContain(encodeURIComponent("ราคาทองวันนี้"));
+        expect(href).toContain("hl=th");
+        expect(href).toContain("gl=TH");
+        expect(href).toContain("ceid=TH:th");
+        return new Response(
+          `<?xml version="1.0"?><rss><channel><item>
+            <title>ทองคำวันนี้ 42,000 บาท</title>
+            <link>https://news.example/gold</link>
+            <pubDate>Sat, 12 Dec 2026 19:41:00 GMT</pubDate>
+            <source url="https://www.thairath.co.th">ไทยรัฐ</source>
+            <description>ราคาทองปรับขึ้น</description>
+          </item></channel></rss>`,
+          { status: 200 },
+        );
+      }
+      if (href.includes("bing.com")) return new Response("unused", { status: 500 });
+      const body = JSON.parse(String(init?.body)) as {
+        tools?: unknown;
+        systemInstruction?: { parts?: Array<{ text?: string }> };
+      };
+      if (body.tools) return jsonResponse({ error: { status: "RESOURCE_EXHAUSTED", message: "quota" } }, 429);
+      systems.push(body.systemInstruction?.parts?.[0]?.text ?? "");
+      return ok("ราคาทองวันนี้อยู่ที่ 42,000 บาทค่ะ");
+    });
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const ai = createAiClient(geminiConfig(), fetchImpl as typeof fetch);
+    const answer = await ai.chat({
+      system: "sys",
+      history: [],
+      user: "ราคาทองวันนี้",
+      aiMode: "fast",
+      webSearchEnabled: true,
+    });
+    expect(systems).toHaveLength(1);
+    expect(systems[0]).toContain("ผลการค้นหาข่าว/ข้อมูลล่าสุด");
+    expect(systems[0]).toContain("ทองคำวันนี้ 42,000 บาท");
+    expect(systems[0]).toContain("ไทยรัฐ");
+    expect(systems[0]).toContain("ห้ามแต่งคะแนน ราคา วันที่");
+    expect(answer).toContain("42,000");
+    expect(answer).toContain("https://news.example/gold");
+    const urls = fetchImpl.mock.calls.map((call) => String(call[0]));
+    expect(urls.some((url) => url.includes("news.google.com"))).toBe(true);
+    expect(urls.some((url) => url.includes("bing.com"))).toBe(false);
+    const logs = info.mock.calls.map((call) => String(call[0])).join("\n");
+    expect(logs).toContain('"searchSource":"gnews"');
+    expect(logs).not.toContain('"searchSource":"grounding"');
+    info.mockRestore();
+    errors.mockRestore();
   });
 
   it("logs model, status, webSearch and a body snippet without the API key", async () => {
