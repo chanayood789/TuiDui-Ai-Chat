@@ -3,6 +3,21 @@ const OFFSET_MS = 7 * 60 * 60 * 1000;
 
 export const WEEKDAY_TH = ["อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์"] as const;
 
+export const MONTH_TH = [
+  "มกราคม",
+  "กุมภาพันธ์",
+  "มีนาคม",
+  "เมษายน",
+  "พฤษภาคม",
+  "มิถุนายน",
+  "กรกฎาคม",
+  "สิงหาคม",
+  "กันยายน",
+  "ตุลาคม",
+  "พฤศจิกายน",
+  "ธันวาคม",
+] as const;
+
 export interface BkkParts {
   year: number;
   month: number;
@@ -70,6 +85,25 @@ export function formatBkk(date: Date): string {
 export function formatBkkDateKey(date: Date): string {
   const p = bkkParts(date);
   return `${p.year}-${String(p.month).padStart(2, "0")}-${String(p.day).padStart(2, "0")}`;
+}
+
+/** Calendar label such as `อาทิตย์ 13 ธันวาคม`. */
+export function formatThaiDay(date: Date): string {
+  const p = bkkParts(date);
+  return `${WEEKDAY_TH[p.weekday]} ${p.day} ${MONTH_TH[p.month - 1]}`;
+}
+
+export function timeOfDayGreeting(date: Date): string {
+  const hour = bkkParts(date).hour;
+  if (hour >= 5 && hour < 12) return "สวัสดีตอนเช้า";
+  if (hour >= 12 && hour < 17) return "สวัสดีตอนบ่าย";
+  if (hour >= 17 && hour < 21) return "สวัสดีตอนเย็น";
+  return "สวัสดีตอนค่ำ";
+}
+
+export function dateKeyWeekday(dateKey: string): number {
+  const [year, month, day] = dateKey.split("-").map(Number);
+  return new Date(Date.UTC(year ?? 1970, (month ?? 1) - 1, day ?? 1)).getUTCDay();
 }
 
 export function bkkMinutesOfDay(date: Date): number {

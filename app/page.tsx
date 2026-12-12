@@ -52,7 +52,9 @@ export default function HomePage() {
         </ul>
       </section>
 
-      <footer>สถานะของบริการดูได้ที่ /api/health · เวลาทั้งหมดเป็น Asia/Bangkok</footer>
+      <footer>
+        สถานะของบริการดูได้ที่ /api/health · เวลาทั้งหมดเป็น Asia/Bangkok · <a href="/app">เปิดแอป</a>
+      </footer>
     </main>
   );
 }

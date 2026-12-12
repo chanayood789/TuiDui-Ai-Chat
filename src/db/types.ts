@@ -1,6 +1,8 @@
 export type Recurrence = "daily" | "weekly" | "monthly";
 export type ReminderStatus = "active" | "done" | "cancelled";
 export type AssetKind = "note" | "image" | "file";
+export type AiMode = "auto" | "fast" | "deep";
+export type TalkTone = "friendly" | "close";
 
 export type PendingAction =
   | { type: "wipe"; expiresAt: string }
@@ -14,12 +16,24 @@ export type PendingAction =
 export interface UserRecord {
   lineUserId: string;
   displayName: string | null;
+  nickname: string | null;
+  tone: TalkTone;
+  aiMode: AiMode;
+  webSearchEnabled: boolean;
   morningSummaryTime: string;
   morningSummaryEnabled: boolean;
   lastMorningSummaryDate: string | null;
   pendingAction: PendingAction | null;
   createdAt: Date;
   updatedAt: Date;
+}
+
+export interface UserProfilePatch {
+  displayName?: string | null;
+  nickname?: string | null;
+  tone?: TalkTone;
+  aiMode?: AiMode;
+  webSearchEnabled?: boolean;
 }
 
 export interface MessageRecord {

@@ -1,9 +1,49 @@
 import type { ReminderRecord } from "@/src/db/types";
-import type { LineMessage, LinePostbackAction } from "@/src/line/types";
+import type { LineMessage, LinePostbackAction, LineTextMessage } from "@/src/line/types";
 
-export function textMessage(text: string): LineMessage {
+export function textMessage(text: string, quickReplies?: Array<{ label: string; text: string }>): LineTextMessage {
   const trimmed = text.trim().slice(0, 4900);
-  return { type: "text", text: trimmed || "ค่ะ" };
+  const message: LineTextMessage = { type: "text", text: trimmed || "ค่ะ" };
+  if (quickReplies && quickReplies.length > 0) {
+    message.quickReply = {
+      items: quickReplies.slice(0, 13).map((item) => ({
+        type: "action",
+        action: {
+          type: "message",
+          label: item.label.slice(0, 20),
+          text: item.text.slice(0, 300),
+        },
+      })),
+    };
+  }
+  return message;
+}
+
+export function linkCard(input: { altText: string; title: string; body: string; label: string; url: string }): LineMessage {
+  return {
+    type: "flex",
+    altText: input.altText.slice(0, 400),
+    contents: {
+      type: "bubble",
+      size: "mega",
+      body: {
+        type: "box",
+        layout: "vertical",
+        spacing: "md",
+        contents: [
+          { type: "text", text: input.title.slice(0, 80), weight: "bold", size: "lg", wrap: true, color: "#1E2A22" },
+          { type: "text", text: input.body.slice(0, 300), size: "sm", wrap: true, color: "#5E6B60" },
+          {
+            type: "button",
+            style: "primary",
+            color: "#F57C00",
+            height: "sm",
+            action: { type: "uri", label: input.label.slice(0, 20), uri: input.url },
+          },
+        ],
+      },
+    },
+  };
 }
 
 export function reminderNotice(reminder: Pick<ReminderRecord, "id" | "text" | "urgent">): LineMessage {
@@ -46,6 +86,7 @@ export function parsePostback(data: string): { action: string; id?: string } {
 
 export function messagePlainText(message: LineMessage): string {
   if (message.type === "text") return message.text;
+  if (message.type === "flex") return message.altText;
   return message.template.text;
 }
 

@@ -2,6 +2,7 @@ import { Pool, type PoolClient, type QueryResultRow } from "pg";
 import type { Repository } from "@/src/db/repository";
 import { SCHEMA_STATEMENTS } from "@/src/db/schema";
 import type {
+  AiMode,
   AssetKind,
   AssetRecord,
   MemoryRecord,
@@ -9,6 +10,7 @@ import type {
   PendingAction,
   ReminderRecord,
   ReminderStatus,
+  TalkTone,
   UserRecord,
 } from "@/src/db/types";
 
@@ -32,10 +34,22 @@ function parsePending(value: unknown): PendingAction | null {
   return pending;
 }
 
+function asTone(value: unknown): TalkTone {
+  return value === "close" ? "close" : "friendly";
+}
+
+function asAiMode(value: unknown): AiMode {
+  return value === "fast" || value === "deep" || value === "auto" ? value : "auto";
+}
+
 function mapUser(row: QueryResultRow): UserRecord {
   return {
     lineUserId: String(row.line_user_id),
     displayName: (row.display_name as string | null) ?? null,
+    nickname: (row.nickname as string | null) ?? null,
+    tone: asTone(row.tone),
+    aiMode: asAiMode(row.ai_mode),
+    webSearchEnabled: row.web_search_enabled == null ? true : Boolean(row.web_search_enabled),
     morningSummaryTime: String(row.morning_summary_time),
     morningSummaryEnabled: Boolean(row.morning_summary_enabled),
     lastMorningSummaryDate: (row.last_morning_summary_date as string | null) ?? null,
@@ -196,6 +210,34 @@ export function createPostgresRepository(databaseUrl: string): Repository {
         lineUserId,
         pending ? JSON.stringify(pending) : null,
       ]);
+    },
+
+    async updateProfile(lineUserId, patch) {
+      await ensure();
+      const currentResult = await pool.query("SELECT * FROM users WHERE line_user_id = $1", [lineUserId]);
+      if (!currentResult.rows[0]) throw new Error("user not found");
+      const current = mapUser(currentResult.rows[0]);
+      const result = await pool.query(
+        `UPDATE users
+         SET display_name = $2,
+             nickname = $3,
+             tone = $4,
+             ai_mode = $5,
+             web_search_enabled = $6,
+             updated_at = NOW()
+         WHERE line_user_id = $1
+         RETURNING *`,
+        [
+          lineUserId,
+          patch.displayName !== undefined ? patch.displayName : current.displayName,
+          patch.nickname !== undefined ? patch.nickname : current.nickname,
+          patch.tone ?? current.tone,
+          patch.aiMode ?? current.aiMode,
+          patch.webSearchEnabled ?? current.webSearchEnabled,
+        ],
+      );
+      if (!result.rows[0]) throw new Error("user not found");
+      return mapUser(result.rows[0]);
     },
 
     async setMorning(lineUserId, patch) {

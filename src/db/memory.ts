@@ -8,6 +8,7 @@ import type {
   PendingAction,
   ReminderPatch,
   ReminderRecord,
+  UserProfilePatch,
   UserRecord,
 } from "@/src/db/types";
 
@@ -43,6 +44,10 @@ export class MemoryRepository implements Repository {
     const user: UserRecord = {
       lineUserId,
       displayName: null,
+      nickname: null,
+      tone: "friendly",
+      aiMode: "auto",
+      webSearchEnabled: true,
       morningSummaryTime: defaults.morningSummaryTime,
       morningSummaryEnabled: true,
       lastMorningSummaryDate: null,
@@ -59,6 +64,18 @@ export class MemoryRepository implements Repository {
     if (!user) return;
     user.pendingAction = pending;
     user.updatedAt = new Date();
+  }
+
+  async updateProfile(lineUserId: string, patch: UserProfilePatch): Promise<UserRecord> {
+    const user = this.users.get(lineUserId);
+    if (!user) throw new Error("user not found");
+    if (patch.displayName !== undefined) user.displayName = patch.displayName;
+    if (patch.nickname !== undefined) user.nickname = patch.nickname;
+    if (patch.tone !== undefined) user.tone = patch.tone;
+    if (patch.aiMode !== undefined) user.aiMode = patch.aiMode;
+    if (patch.webSearchEnabled !== undefined) user.webSearchEnabled = patch.webSearchEnabled;
+    user.updatedAt = new Date();
+    return user;
   }
 
   async setMorning(lineUserId: string, patch: { time?: string; enabled?: boolean }): Promise<UserRecord> {

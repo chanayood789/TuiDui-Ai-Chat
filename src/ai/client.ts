@@ -1,14 +1,38 @@
+import type { AiMode } from "@/src/db/types";
 import type { AppConfig, AiProviderName } from "@/src/config";
+import {
+  chainForConfig,
+  externalBackup,
+  extractGroundingSources,
+  isHydrogenModel,
+  isRetryableFailure,
+  isSearchToolRejection,
+  isTimeoutError,
+  outputTokenCap,
+  routeChat,
+  shouldGroundSearch,
+  withCitations,
+  withSmartBadge,
+  type WebSource,
+} from "@/src/ai/routing";
 
 export interface ChatTurn {
   role: "user" | "assistant";
   content: string;
 }
 
+export interface ChatRequest {
+  system: string;
+  history: ChatTurn[];
+  user: string;
+  aiMode?: AiMode;
+  webSearchEnabled?: boolean;
+}
+
 export interface AiClient {
   readonly enabled: boolean;
   readonly provider: AiProviderName | "none";
-  chat(input: { system: string; history: ChatTurn[]; user: string }): Promise<string>;
+  chat(input: ChatRequest): Promise<string>;
   describeImage(input: { mimeType: string; bytes: Uint8Array }): Promise<string>;
   summarizeDocument(input: { filename: string; text: string; pdfBytes?: Uint8Array }): Promise<string>;
 }
@@ -29,6 +53,18 @@ const IMAGE_PROMPT =
 
 const DOC_PROMPT =
   "สรุปเอกสารนี้เป็นภาษาไทยให้กระชับ เน้นหัวข้อ วันที่ จำนวนเงิน และสิ่งที่ต้องทำ ถ้ามี อย่าคัดลอกทั้งไฟล์";
+
+class ProviderHttpError extends Error {
+  readonly status: number;
+  readonly body: string;
+
+  constructor(status: number, body: string) {
+    super(`upstream ${status}`);
+    this.name = "ProviderHttpError";
+    this.status = status;
+    this.body = body.slice(0, 400);
+  }
+}
 
 function disabled(): AiClient {
   return {
@@ -54,7 +90,7 @@ function providerKey(config: AppConfig): string {
 
 async function readError(response: Response): Promise<string> {
   const body = await response.text();
-  return body.slice(0, 300);
+  return body.slice(0, 400);
 }
 
 function geminiPartsText(payload: unknown): string {
@@ -68,43 +104,126 @@ function geminiPartsText(payload: unknown): string {
     .trim();
 }
 
-async function geminiGenerate(input: {
-  apiKey: string;
+function logAi(event: { provider: string; model: string; fallback: boolean; search: boolean }): void {
+  console.info(
+    JSON.stringify({
+      scope: "tuidui.ai",
+      provider: event.provider,
+      model: event.model,
+      fallback: event.fallback,
+      search: event.search,
+    }),
+  );
+}
+
+function geminiBody(input: {
   model: string;
+  smartModel: string;
   system: string;
   parts: unknown[];
   maxOutputTokens: number;
   temperature: number;
-  fetchImpl: typeof fetch;
-}): Promise<string> {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(input.model)}:generateContent`;
-  const build = (thinking: boolean) => ({
+  thinking: boolean;
+  search: boolean;
+}): Record<string, unknown> {
+  const hydrogen = isHydrogenModel(input.model, input.smartModel);
+  const generationConfig: Record<string, unknown> = {
+    maxOutputTokens: outputTokenCap(input.model, input.maxOutputTokens, input.smartModel),
+  };
+  if (!hydrogen) {
+    generationConfig.temperature = input.temperature;
+    if (input.thinking) generationConfig.thinkingConfig = { thinkingBudget: 0 };
+  }
+  return {
     systemInstruction: { parts: [{ text: input.system }] },
     contents: [{ role: "user", parts: input.parts }],
-    generationConfig: {
-      maxOutputTokens: input.maxOutputTokens,
-      temperature: input.temperature,
-      ...(thinking ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
-    },
-  });
+    generationConfig,
+    ...(input.search ? { tools: [{ google_search: {} }] } : {}),
+  };
+}
 
-  const send = async (body: unknown) =>
-    input.fetchImpl(url, {
+async function geminiOnce(input: {
+  apiKey: string;
+  model: string;
+  smartModel: string;
+  system: string;
+  parts: unknown[];
+  maxOutputTokens: number;
+  temperature: number;
+  search: boolean;
+  fetchImpl: typeof fetch;
+}): Promise<{ text: string; raw: unknown; search: boolean }> {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(input.model)}:generateContent`;
+  const hydrogen = isHydrogenModel(input.model, input.smartModel);
+  const variants = hydrogen
+    ? [{ thinking: false, search: input.search }]
+    : [
+        { thinking: true, search: input.search },
+        { thinking: false, search: input.search },
+      ];
+
+  const send = async (variant: { thinking: boolean; search: boolean }) => {
+    const timeout = hydrogen ? 20_000 : 12_000;
+    return input.fetchImpl(url, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         "x-goog-api-key": input.apiKey,
       },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(25_000),
+      body: JSON.stringify(
+        geminiBody({
+          model: input.model,
+          smartModel: input.smartModel,
+          system: input.system,
+          parts: input.parts,
+          maxOutputTokens: input.maxOutputTokens,
+          temperature: input.temperature,
+          thinking: variant.thinking,
+          search: variant.search,
+        }),
+      ),
+      signal: AbortSignal.timeout(timeout),
     });
+  };
 
-  let response = await send(build(true));
-  if (response.status === 400) response = await send(build(false));
-  if (!response.ok) throw new Error(`Gemini ${response.status}: ${await readError(response)}`);
-  const text = geminiPartsText(await response.json());
-  if (!text) throw new Error("Gemini returned an empty response");
-  return text;
+  let lastError: ProviderHttpError | null = null;
+  for (let index = 0; index < variants.length; index += 1) {
+    const variant = variants[index]!;
+    let response: Response;
+    try {
+      response = await send(variant);
+    } catch (error) {
+      if (isTimeoutError(error)) throw error;
+      throw error;
+    }
+    if (response.ok) {
+      const raw = await response.json();
+      const text = geminiPartsText(raw);
+      if (!text) throw new Error("Gemini returned an empty response");
+      return { text, raw, search: variant.search };
+    }
+    const body = await readError(response);
+    const error = new ProviderHttpError(response.status, body);
+    if (isRetryableFailure(response.status, body)) throw error;
+    if (response.status === 400 && variant.search && isSearchToolRejection(response.status, body)) {
+      const bare = await send({ thinking: false, search: false });
+      if (bare.ok) {
+        const raw = await bare.json();
+        const text = geminiPartsText(raw);
+        if (!text) throw new Error("Gemini returned an empty response");
+        return { text, raw, search: false };
+      }
+      const bareBody = await readError(bare);
+      if (isRetryableFailure(bare.status, bareBody)) throw new ProviderHttpError(bare.status, bareBody);
+      throw new ProviderHttpError(bare.status, bareBody);
+    }
+    if (response.status === 400 && variant.thinking && index < variants.length - 1) {
+      lastError = error;
+      continue;
+    }
+    throw error;
+  }
+  throw lastError ?? new Error("Gemini request failed");
 }
 
 async function openaiGenerate(input: {
@@ -121,28 +240,93 @@ async function openaiGenerate(input: {
       ? "https://openrouter.ai/api/v1/chat/completions"
       : "https://api.openai.com/v1/chat/completions";
   const tokenField = input.provider === "openai" ? "max_completion_tokens" : "max_tokens";
-  const response = await input.fetchImpl(url, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${input.apiKey}`,
-      ...(input.provider === "openrouter"
-        ? { "HTTP-Referer": "https://tuidui.app", "X-Title": "TuiDui" }
-        : {}),
-    },
-    body: JSON.stringify({
-      model: input.model,
-      temperature: input.temperature,
-      [tokenField]: input.maxOutputTokens,
-      messages: input.messages,
-    }),
-    signal: AbortSignal.timeout(25_000),
-  });
-  if (!response.ok) throw new Error(`${input.provider} ${response.status}: ${await readError(response)}`);
+  let response: Response;
+  try {
+    response = await input.fetchImpl(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${input.apiKey}`,
+        ...(input.provider === "openrouter"
+          ? { "HTTP-Referer": "https://tuidui.app", "X-Title": "TuiDui" }
+          : {}),
+      },
+      body: JSON.stringify({
+        model: input.model,
+        temperature: input.temperature,
+        [tokenField]: input.maxOutputTokens,
+        messages: input.messages,
+      }),
+      signal: AbortSignal.timeout(12_000),
+    });
+  } catch (error) {
+    if (isTimeoutError(error)) throw error;
+    throw error;
+  }
+  if (!response.ok) throw new ProviderHttpError(response.status, await readError(response));
   const payload = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> };
   const text = payload.choices?.[0]?.message?.content?.trim() ?? "";
   if (!text) throw new Error(`${input.provider} returned an empty response`);
   return text;
+}
+
+function historyParts(history: ChatTurn[], user: string): unknown[] {
+  return [
+    ...history.flatMap((turn) => [{ text: `${turn.role === "assistant" ? "ผู้ช่วย" : "ผู้ใช้"}: ${turn.content}` }]),
+    { text: user },
+  ];
+}
+
+async function geminiWithFallback(input: {
+  config: AppConfig;
+  selected: string;
+  system: string;
+  parts: unknown[];
+  temperature: number;
+  search: boolean;
+  fetchImpl: typeof fetch;
+}): Promise<{ text: string; raw: unknown; model: string; fallback: boolean; search: boolean }> {
+  const models = chainForConfig(input.config, input.selected);
+  let lastError: unknown = new Error("Gemini request failed");
+  for (let index = 0; index < models.length; index += 1) {
+    const model = models[index]!;
+    try {
+      const result = await geminiOnce({
+        apiKey: input.config.geminiApiKey,
+        model,
+        smartModel: input.config.aiSmartModel,
+        system: input.system,
+        parts: input.parts,
+        maxOutputTokens: input.config.aiMaxOutputTokens,
+        temperature: input.temperature,
+        search: input.search,
+        fetchImpl: input.fetchImpl,
+      });
+      return { ...result, model, fallback: index > 0 };
+    } catch (error) {
+      lastError = error;
+      const retryable =
+        isTimeoutError(error) ||
+        (error instanceof ProviderHttpError && isRetryableFailure(error.status, error.body));
+      if (!retryable || index === models.length - 1) {
+        if (!retryable) throw error;
+      }
+    }
+  }
+  throw lastError;
+}
+
+function decorate(input: {
+  text: string;
+  raw: unknown;
+  model: string;
+  search: boolean;
+  explicitPro: boolean;
+  smartModel: string;
+}): string {
+  const badge = input.explicitPro && input.model === input.smartModel;
+  const cited = withCitations(withSmartBadge(input.text, badge), input.search ? extractGroundingSources(input.raw) : []);
+  return cited;
 }
 
 export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetch): AiClient {
@@ -151,25 +335,61 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
   const provider = config.aiProvider;
   const cap = config.aiMaxOutputTokens;
 
-  const chat = async (input: { system: string; history: ChatTurn[]; user: string }): Promise<string> => {
+  const chat = async (input: ChatRequest): Promise<string> => {
+    const decision = routeChat({
+      text: input.user,
+      aiMode: input.aiMode ?? "auto",
+      fastModel: config.aiModel,
+      smartModel: config.aiSmartModel,
+    });
+    const userText = decision.cleanedText || input.user.trim();
+    const search = provider === "gemini" && shouldGroundSearch(userText, input.webSearchEnabled !== false);
+
     if (provider === "gemini") {
-      const parts = [
-        ...input.history.flatMap((turn) => [
-          { text: `${turn.role === "assistant" ? "ผู้ช่วย" : "ผู้ใช้"}: ${turn.content}` },
-        ]),
-        { text: input.user },
-      ];
-      return geminiGenerate({
-        apiKey: key,
-        model: config.aiModel,
-        system: input.system,
-        parts,
-        maxOutputTokens: cap,
-        temperature: 0.7,
-        fetchImpl,
-      });
+      try {
+        const result = await geminiWithFallback({
+          config,
+          selected: decision.model,
+          system: input.system,
+          parts: historyParts(input.history, userText),
+          temperature: 0.7,
+          search,
+          fetchImpl,
+        });
+        logAi({ provider: "gemini", model: result.model, fallback: result.fallback, search: result.search });
+        return decorate({
+          text: result.text,
+          raw: result.raw,
+          model: result.model,
+          search: result.search,
+          explicitPro: decision.explicit === "pro",
+          smartModel: config.aiSmartModel,
+        });
+      } catch (error) {
+        const exhausted =
+          isTimeoutError(error) ||
+          (error instanceof ProviderHttpError && isRetryableFailure(error.status, error.body));
+        const backup = exhausted ? externalBackup(config) : null;
+        if (!backup) throw error;
+        const text = await openaiGenerate({
+          provider: backup.provider,
+          apiKey: backup.apiKey,
+          model: backup.model,
+          maxOutputTokens: cap,
+          temperature: 0.7,
+          fetchImpl,
+          messages: [
+            { role: "system", content: input.system },
+            ...input.history.map((turn) => ({ role: turn.role, content: turn.content })),
+            { role: "user", content: userText },
+          ],
+        });
+        logAi({ provider: backup.provider, model: backup.model, fallback: true, search: false });
+        return text;
+      }
     }
-    return openaiGenerate({
+
+    const text = await openaiGenerate({
       provider,
       apiKey: key,
       model: config.aiModel,
@@ -179,9 +399,11 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
       messages: [
         { role: "system", content: input.system },
         ...input.history.map((turn) => ({ role: turn.role, content: turn.content })),
-        { role: "user", content: input.user },
+        { role: "user", content: userText },
       ],
     });
+    logAi({ provider, model: config.aiModel, fallback: false, search: false });
+    return text;
   };
 
   return {
@@ -191,15 +413,17 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
     async describeImage({ mimeType, bytes }) {
       const prompt = IMAGE_PROMPT;
       if (provider === "gemini") {
-        return geminiGenerate({
-          apiKey: key,
-          model: config.aiVisionModel,
+        const result = await geminiWithFallback({
+          config,
+          selected: config.aiVisionModel,
           system: "คุณคือตุ๋ยดุ้ย อ่านภาพแล้วสรุปเป็นภาษาไทยอย่างสั้น",
           parts: [{ text: prompt }, { inlineData: { mimeType, data: Buffer.from(bytes).toString("base64") } }],
-          maxOutputTokens: Math.min(cap, 500),
           temperature: 0.3,
+          search: false,
           fetchImpl,
         });
+        logAi({ provider: "gemini", model: result.model, fallback: result.fallback, search: false });
+        return result.text;
       }
       const dataUrl = `data:${mimeType};base64,${Buffer.from(bytes).toString("base64")}`;
       return openaiGenerate({
@@ -227,15 +451,17 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
       const instruction = `${DOC_PROMPT}\nชื่อไฟล์: ${filename}`;
       if (mode === "text") {
         if (provider === "gemini") {
-          return geminiGenerate({
-            apiKey: key,
-            model: config.aiModel,
+          const result = await geminiWithFallback({
+            config,
+            selected: config.aiModel,
             system: "สรุปเอกสารภาษาไทยให้สั้น",
             parts: [{ text: `${instruction}\n\n${clipped}` }],
-            maxOutputTokens: Math.min(cap, 500),
             temperature: 0.3,
+            search: false,
             fetchImpl,
           });
+          logAi({ provider: "gemini", model: result.model, fallback: result.fallback, search: false });
+          return result.text;
         }
         return openaiGenerate({
           provider,
@@ -247,18 +473,22 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
           messages: [{ role: "user", content: `${instruction}\n\n${clipped}` }],
         });
       }
-      return geminiGenerate({
-        apiKey: key,
-        model: config.aiVisionModel,
+      const result = await geminiWithFallback({
+        config,
+        selected: config.aiVisionModel,
         system: "สรุปเอกสารภาษาไทยให้สั้น",
         parts: [
           { text: instruction },
           { inlineData: { mimeType: "application/pdf", data: Buffer.from(pdfBytes ?? new Uint8Array()).toString("base64") } },
         ],
-        maxOutputTokens: Math.min(cap, 500),
         temperature: 0.3,
+        search: false,
         fetchImpl,
       });
+      logAi({ provider: "gemini", model: result.model, fallback: result.fallback, search: false });
+      return result.text;
     },
   };
 }
+
+export type { WebSource };

@@ -2,15 +2,14 @@ import type { AiClient } from "@/src/ai/client";
 import type { BotDeps } from "@/src/bot/types";
 import { loadConfig } from "@/src/config";
 import { MemoryRepository } from "@/src/db/memory";
+import { messagePlainText } from "@/src/line/messages";
 import type { LineMessage } from "@/src/line/types";
 import { bkkDateTime } from "@/src/time/bangkok";
 
 export const NOW = bkkDateTime(2026, 4, 8, 10, 0);
 
 export function plain(messages: LineMessage[]): string {
-  return messages
-    .map((message) => (message.type === "text" ? message.text : message.template.text))
-    .join("\n");
+  return messages.map((message) => messagePlainText(message)).join("\n");
 }
 
 export function createFakeLine() {
@@ -57,6 +56,7 @@ export function createTestDeps(now = NOW) {
     LINE_CHANNEL_SECRET: "channel-secret",
     LINE_CHANNEL_ACCESS_TOKEN: "token",
     MORNING_SUMMARY_DEFAULT: "08:00",
+    APP_BASE_URL: "https://tuidui.example",
   });
   const deps: BotDeps = {
     config,

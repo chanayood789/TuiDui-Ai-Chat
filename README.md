@@ -21,10 +21,13 @@
 | Method | Path | หน้าที่ |
 | --- | --- | --- |
 | GET | `/` | หน้าสถานะภาษาไทย |
+| GET | `/app` | แอปมือถือ วันนี้ / คลัง / ตั้งค่า เข้าด้วยลิงก์เซ็นหรือ LINE LIFF |
 | GET | `/api/health` | `{"ok":true,"service":"tuidui"}` |
 | POST | `/api/webhook` | LINE webhook ตรวจลายเซ็น `x-line-signature` |
 | GET, POST | `/api/cron/reminders` | ส่งเตือนที่ถึงเวลา ต้องมี `CRON_SECRET` |
 | GET, POST | `/api/cron/morning-summary` | ส่งสรุปเช้า ต้องมี `CRON_SECRET` |
+| POST | `/api/admin/rich-menu` | สร้าง Rich Menu แล้วตั้งเป็นค่าเริ่มต้น ต้องมี `CRON_SECRET` |
+| GET, POST, PATCH, DELETE | `/api/app/*` | ข้อมูลแอป ต้องมีโทเคนลิงก์หรือยืนยัน LIFF |
 
 Cron รับอย่างใดอย่างหนึ่ง:
 
@@ -43,9 +46,14 @@ Cron รับอย่างใดอย่างหนึ่ง:
 | `CRON_SECRET` | ใช่ | รหัสลับสำหรับเรียก cron |
 | `GEMINI_API_KEY` | แนะนำ | คีย์ Google AI Studio เมื่อ `AI_PROVIDER=gemini` |
 | `AI_PROVIDER` | ไม่ | `gemini` (ค่าเริ่มต้น), `openai`, หรือ `openrouter` |
-| `AI_MODEL` | ไม่ | ค่าเริ่มต้น `gemini-3.5-flash-lite` |
+| `AI_MODEL` | ไม่ | โมเดลเร็วค่าเริ่มต้น `gemini-3.1-flash-lite` |
+| `AI_SMART_MODEL` | ไม่ | โมเดลคิดลึกค่าเริ่มต้น `gemini-4-hydrogen` |
+| `AI_FALLBACK_MODELS` | ไม่ | ลำดับสำรองเมื่อโควต้าเต็มหรือล่ม ค่าเริ่มต้น `gemini-3.5-flash-lite,gemini-2.5-flash-lite,gemini-4-hydrogen` |
 | `AI_VISION_MODEL` | ไม่ | โมเดลสำหรับรูปและ PDF ที่ไม่มีข้อความ ถ้าไม่ใส่จะใช้ `AI_MODEL` |
-| `AI_MAX_OUTPUT_TOKENS` | ไม่ | ค่าเริ่มต้น 700 เพื่อประหยัดโควต้า |
+| `AI_MAX_OUTPUT_TOKENS` | ไม่ | ค่าเริ่มต้น 700 เพื่อประหยัดโควต้า โมเดลคิดลึกใช้ได้ถึง 2048 |
+| `APP_BASE_URL` | ไม่ | โดเมนสาธารณะสำหรับปุ่มเปิด `/app` ถ้าไม่ใส่จะใช้โดเมนของ Vercel |
+| `NEXT_PUBLIC_LIFF_ID` | ไม่ | LIFF ID ถ้าต้องการให้เปิด `/app` ใน LINE แล้วเข้าสู่ระบบอัตโนมัติ |
+| `LINE_LIFF_CHANNEL_ID` | ไม่ | channel id สำหรับตรวจ LIFF ID token ถ้าไม่ใส่จะใช้ส่วนหน้าของ `NEXT_PUBLIC_LIFF_ID` |
 | `OPENAI_API_KEY` | เมื่อใช้ OpenAI | |
 | `OPENROUTER_API_KEY` | เมื่อใช้ OpenRouter | อย่าลืมตั้ง `AI_MODEL` ให้เป็นโมเดลของค่ายนั้น |
 | `BLOB_READ_WRITE_TOKEN` | ไม่ | ถ้าไม่ใส่ บอทยังทำงานได้ และเก็บคำสรุปไว้ใน Postgres |
@@ -56,7 +64,26 @@ Cron รับอย่างใดอย่างหนึ่ง:
 
 ถ้ายังไม่มี `BLOB_READ_WRITE_TOKEN` รูปและไฟล์จะไม่ถูกอัปโหลด แต่ข้อความที่อ่านได้กับคำสรุปยังถูกบันทึก และค้นหาได้
 
-การใช้ AI ถูกคุมให้ประหยัดโควต้าฟรี: จำกัดจำนวน token, ปิด thinking เมื่อโมเดลรองรับ, และดึงข้อความจาก PDF ก่อนสรุป แทนการส่งไฟล์ทั้งก้อนถ้าอ่านตัวอักษรได้
+การใช้ AI ถูกคุมให้ประหยัดโควต้าฟรี: โหมดอัตโนมัติใช้ `gemini-3.1-flash-lite` สำหรับแชททั่วไป และสลับไป `gemini-4-hydrogen` เมื่อคำถามซับซ้อนหรือขึ้นต้นด้วย `/pro` ถ้าเจอ 429, 503, 504 หรือหมดเวลา ระบบลองโมเดลถัดไปใน `AI_FALLBACK_MODELS` แล้วจึงค่อยใช้ OpenRouter หรือ OpenAI ถ้าตั้งคีย์ไว้ คำถามที่ต้องใช้ข้อมูลสดจะเปิด Google Search ของ Gemini แล้วแนบแหล่งอ้างอิงท้ายคำตอบ
+
+## แอป `/app`
+
+เปิดจากลิงก์ที่บอทส่งในแชท (`/app?t=...`) ลิงก์เซ็นด้วย HMAC-SHA256 จาก `LINE_CHANNEL_SECRET` (หรือ `CRON_SECRET` ถ้าไม่มี secret ของ LINE) อายุ 7 วัน ภายใน LINE LIFF ถ้าตั้ง `NEXT_PUBLIC_LIFF_ID` แอปจะยืนยัน ID token กับ LINE แล้วเข้าได้เลย
+
+ในแอปมีสามแท็บ: วันนี้, คลังโน้ต/รูป/PDF, และตั้งค่า (ชื่อเล่น, สไตล์การคุย, สรุปเช้า, โหมด AI, ค้นเน็ต)
+
+## Rich Menu
+
+รูปเมนูอยู่ที่ `public/rich-menu.png` ขนาด 2500×1686 หลัง deploy ให้เรียกครั้งเดียว:
+
+```bash
+curl -X POST "https://<โดเมน>/api/admin/rich-menu" \
+  -H "Authorization: Bearer <CRON_SECRET>" \
+  -H "Content-Type: application/json" \
+  -d '{"replace":true}'
+```
+
+`replace: true` จะลบ Rich Menu เก่าที่ชื่อมีคำว่า ตุ๋ยดุ้ย แล้วตั้งเมนูใหม่เป็นค่าเริ่มต้น คำตอบที่ได้คือ `{"ok":true,"richMenuId":"..."}`
 
 ## ตั้งค่า LINE
 
@@ -125,6 +152,9 @@ npm run dev
 - `จดไว้ว่า สูตรส้มตำของแม่` แล้วถาม `หาโน้ตส้มตำ`
 - `หารูป...` / `หาไฟล์...`
 - `ตั้งสรุปเช้าเป็น 07:30` / `ปิดสรุปเช้า`
+- `เปิดหน้าวันนี้` / `เปิดคลังโน้ต` / `ตั้งค่า`
+- `ค้นหา` หรือ `ข่าววันนี้` / `ราคาทอง` / `อากาศวันนี้`
+- `/pro ช่วยวิเคราะห์เรื่องนี้` สำหรับโหมดคิดลึก
 - `ลบความจำ ...` / `ลบโน้ต ...`
 - `ลบข้อมูลทั้งหมด` แล้วพิมพ์ `ยืนยัน` หรือกดปุ่ม
 
