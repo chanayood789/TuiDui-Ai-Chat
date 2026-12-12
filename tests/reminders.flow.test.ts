@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { handlePostback, handleText } from "@/src/bot/handle";
+import { REMINDER_HONESTY_RULES } from "@/src/bot/persona";
 import { runDueReminders } from "@/src/reminders/engine";
 import { bkkDateTime } from "@/src/time/bangkok";
 import { NOW, createTestDeps, plain } from "./helpers";
@@ -120,6 +121,96 @@ describe("reminder done and snooze flow", () => {
     expect(plain(cancelled)).toContain("ยกเลิก");
     const left = await ctx.repo.listReminders("U1");
     expect(left).toHaveLength(0);
+  });
+
+  it("saves a typo reminder instead of letting general chat invent one", async () => {
+    const now = bkkDateTime(2026, 4, 8, 2, 0);
+    const ctx = createTestDeps(now);
+    const chatUsers: string[] = [];
+    ctx.deps.ai = {
+      enabled: true,
+      provider: "gemini",
+      async chat(input) {
+        chatUsers.push(input.user);
+        return "แชททั่วไป";
+      },
+      async describeImage() {
+        return "";
+      },
+      async summarizeDocument() {
+        return "";
+      },
+    };
+
+    const created = await handleText("U1", "เตือยอาบน้ำตอน 03.41", ctx.deps);
+    expect(chatUsers).toEqual([]);
+    expect(plain(created)).toContain("ตั้งเตือนให้แล้วค่ะ");
+    expect(plain(created)).toContain("อาบน้ำ");
+    expect(plain(created)).toContain("03:41");
+    expect(plain(created)).not.toContain("จะให้เตือนเรื่อง");
+    const saved = await ctx.repo.listReminders("U1");
+    expect(saved).toHaveLength(1);
+    expect(saved[0]?.text).toBe("อาบน้ำ");
+    expect(saved[0]?.nextFireAt?.toISOString()).toBe(bkkDateTime(2026, 4, 8, 3, 41).toISOString());
+
+    const missed = await handleText("U1", "ไม่เห็นเตือน", ctx.deps);
+    expect(chatUsers).toEqual(["ไม่เห็นเตือน"]);
+    expect(plain(missed)).toBe("แชททั่วไป");
+    expect(plain(missed)).not.toContain("จะให้เตือนเรื่อง");
+    expect(await ctx.repo.listReminders("U1")).toHaveLength(1);
+
+    const edited = await handleText("U1", "เลื่อนเตือยอาบน้ำเป็น 4 โมงเย็น", ctx.deps);
+    expect(plain(edited)).toContain("16:00");
+    expect((await ctx.repo.listReminders("U1"))[0]?.text).toBe("อาบน้ำ");
+  });
+
+  it("schedules relative durations and does not store a complaint", async () => {
+    const ctx = createTestDeps(NOW);
+    let system = "";
+    ctx.deps.ai = {
+      enabled: true,
+      provider: "gemini",
+      async chat(input) {
+        system = input.system;
+        return "ยังไม่ได้บันทึกค่ะ ลองพิมพ์ เตือน <เรื่อง> <เวลา>";
+      },
+      async describeImage() {
+        return "";
+      },
+      async summarizeDocument() {
+        return "";
+      },
+    };
+
+    const urgent = await handleText("U1", "เตือนด่วน อีก 2 นาที ทดสอบการ์ดใหม่", ctx.deps);
+    expect(plain(urgent)).toContain("ทดสอบการ์ดใหม่");
+    expect(plain(urgent)).toContain("โหมดด่วน");
+    expect(plain(urgent)).toContain("10:02");
+
+    const stove = await handleText("U1", "เตือนอีก 10 นาทีปิดเตา", ctx.deps);
+    expect(plain(stove)).toContain("ปิดเตา");
+    expect(plain(stove)).toContain("10:10");
+
+    const saved = await ctx.repo.listReminders("U1");
+    expect(saved.map((reminder) => reminder.text)).toEqual(["ทดสอบการ์ดใหม่", "ปิดเตา"]);
+    expect(saved.find((reminder) => reminder.text === "ทดสอบการ์ดใหม่")?.urgent).toBe(true);
+    expect(saved.find((reminder) => reminder.text === "ทดสอบการ์ดใหม่")?.nextFireAt?.toISOString()).toBe(
+      new Date(NOW.getTime() + 2 * 60_000).toISOString(),
+    );
+    expect(saved.find((reminder) => reminder.text === "ปิดเตา")?.nextFireAt?.toISOString()).toBe(
+      new Date(NOW.getTime() + 10 * 60_000).toISOString(),
+    );
+
+    const complaint = await handleText("U1", "ไม่เห็นเตือน", ctx.deps);
+    expect(plain(complaint)).not.toContain("จะให้เตือนเรื่อง");
+    expect(plain(complaint)).toContain("ยังไม่ได้บันทึก");
+    expect(system).toContain(REMINDER_HONESTY_RULES);
+    expect(system).toContain("ทดสอบการ์ดใหม่");
+    expect(await ctx.repo.listReminders("U1")).toHaveLength(2);
+
+    const listed = await handleText("U1", "มีเตือนอะไรบ้าง", ctx.deps);
+    expect(plain(listed)).toContain("ปิดเตา");
+    expect(plain(listed)).toContain("ทดสอบการ์ดใหม่");
   });
 
   it("claims each delivery key only once", async () => {
