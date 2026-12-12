@@ -46,7 +46,7 @@ Cron รับอย่างใดอย่างหนึ่ง:
 | `CRON_SECRET` | ใช่ | รหัสลับสำหรับเรียก cron |
 | `GEMINI_API_KEY` | แนะนำ | คีย์ Google AI Studio เมื่อ `AI_PROVIDER=gemini` |
 | `GEMINI_API_KEYS` | ไม่ | รายการคีย์ คั่นด้วยจุลภาคหรือขึ้นบรรทัดใหม่ ถ้ามีจะถูกใช้ก่อน `GEMINI_API_KEY` ระบบลองคีย์ถัดไปเมื่อเจอ 429, 401 หรือ 403 |
-| `GEMINI_API_KEY_2` | ไม่ | คีย์สำรองหลัง `GEMINI_API_KEY` (ใช้ `GEMINI_API_KEY_3` ถึง `_5` ได้เหมือนกัน) |
+| `GEMINI_API_KEY_2` | ไม่ | คีย์สำรองหลัง `GEMINI_API_KEY` ชื่อ `GEMINI_API_KEY2` (ไม่มีขีดล่าง) ก็ใช้ได้ เช่นเดียวกันถึง `_5` / `5` |
 | `AI_PROVIDER` | ไม่ | `gemini` (ค่าเริ่มต้น), `openai`, หรือ `openrouter` |
 | `AI_MODEL` | ไม่ | โมเดลเร็วค่าเริ่มต้น `gemini-3.1-flash-lite` |
 | `AI_SMART_MODEL` | ไม่ | โมเดลคิดลึกค่าเริ่มต้น `gemini-4-hydrogen` |

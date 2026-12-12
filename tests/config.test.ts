@@ -58,6 +58,24 @@ describe("gemini api keys", () => {
     expect(config.geminiApiKeys).not.toContain("ignored-key");
   });
 
+  it("picks up GEMINI_API_KEY2 without an underscore, and keeps the first copy of either spelling", () => {
+    expect(loadConfig({ GEMINI_API_KEY: "primary", GEMINI_API_KEY2: " second " }).geminiApiKeys).toEqual([
+      "primary",
+      "second",
+    ]);
+    expect(
+      loadConfig({
+        GEMINI_API_KEY: "primary",
+        GEMINI_API_KEY_2: "underscored",
+        GEMINI_API_KEY2: "plain",
+        GEMINI_API_KEY_3: "same",
+        GEMINI_API_KEY3: " same ",
+        GEMINI_API_KEY5: "fifth",
+        GEMINI_API_KEY6: "ignored",
+      }).geminiApiKeys,
+    ).toEqual(["primary", "underscored", "plain", "same", "fifth"]);
+  });
+
   it("uses numbered keys when the primary vars are empty", () => {
     const config = loadConfig({
       GEMINI_API_KEYS: " , \n ",

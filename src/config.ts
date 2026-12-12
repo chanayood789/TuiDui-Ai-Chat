@@ -51,7 +51,7 @@ export function dedupeModels(models: string[]): string[] {
   return dedupeTrimmed(models);
 }
 
-const NUMBERED_GEMINI_KEYS = ["GEMINI_API_KEY_2", "GEMINI_API_KEY_3", "GEMINI_API_KEY_4", "GEMINI_API_KEY_5"] as const;
+const NUMBERED_GEMINI_KEY_SLOTS = [2, 3, 4, 5] as const;
 
 /** Split a comma- or newline-separated key list. Empty segments are dropped. */
 export function parseGeminiKeyList(value: string | undefined): string[] {
@@ -61,14 +61,20 @@ export function parseGeminiKeyList(value: string | undefined): string[] {
     .filter((part) => part.length > 0);
 }
 
+/** Read both GEMINI_API_KEY_2 and GEMINI_API_KEY2 for one slot. Underscore wins ties. */
+function numberedGeminiKeys(env: Record<string, string | undefined>, slot: number): string[] {
+  return [clean(env[`GEMINI_API_KEY_${slot}`]), clean(env[`GEMINI_API_KEY${slot}`])];
+}
+
 /**
- * Failover order: GEMINI_API_KEYS, then GEMINI_API_KEY, then GEMINI_API_KEY_2..5.
+ * Failover order: GEMINI_API_KEYS, then GEMINI_API_KEY, then slots 2..5.
+ * Each slot reads GEMINI_API_KEY_<n> and then GEMINI_API_KEY<n>.
  * Values are trimmed. Blanks and duplicates are removed, keeping the first copy.
  */
 export function collectGeminiApiKeys(env: Record<string, string | undefined>): string[] {
   const listed = parseGeminiKeyList(env.GEMINI_API_KEYS);
   const primary = clean(env.GEMINI_API_KEY);
-  const numbered = NUMBERED_GEMINI_KEYS.map((name) => clean(env[name]));
+  const numbered = NUMBERED_GEMINI_KEY_SLOTS.flatMap((slot) => numberedGeminiKeys(env, slot));
   return dedupeTrimmed([...listed, primary, ...numbered]);
 }
 
