@@ -78,7 +78,7 @@ describe("model routing", () => {
         smartModel: smart,
         fallbackModels: DEFAULT_FALLBACK_MODELS,
       }),
-    ).toEqual(["gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-4-hydrogen"]);
+    ).toEqual(["gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-4-hydrogen"]);
 
     expect(
       modelFallbackChain({
@@ -87,7 +87,7 @@ describe("model routing", () => {
         smartModel: smart,
         fallbackModels: DEFAULT_FALLBACK_MODELS,
       }),
-    ).toEqual(["gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"]);
+    ).toEqual(["gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash"]);
   });
 
   it("detects live search prompts and cites the top three unique sources", () => {

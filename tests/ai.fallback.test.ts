@@ -8,7 +8,7 @@ function geminiConfig(extra: Record<string, string> = {}) {
     GEMINI_API_KEY: "gemini-test-key",
     AI_MODEL: "gemini-3.1-flash-lite",
     AI_SMART_MODEL: "gemini-4-hydrogen",
-    AI_FALLBACK_MODELS: "gemini-3.5-flash-lite,gemini-2.5-flash-lite,gemini-4-hydrogen",
+    AI_FALLBACK_MODELS: "gemini-3.5-flash-lite,gemini-2.5-flash,gemini-4-hydrogen",
     AI_MAX_OUTPUT_TOKENS: "700",
     ...extra,
   });
@@ -46,13 +46,13 @@ describe("gemini fallback and search", () => {
     const fetchImpl = vi.fn(async (url: string) => {
       const model = modelOf(String(url));
       seen.push(model);
-      if (model === "gemini-2.5-flash-lite") return ok("ตอบจากโมเดลสำรอง");
+      if (model === "gemini-2.5-flash") return ok("ตอบจากโมเดลสำรอง");
       return jsonResponse({ error: { status: "RESOURCE_EXHAUSTED" } }, 429);
     });
     const ai = createAiClient(geminiConfig(), fetchImpl as typeof fetch);
     const answer = await ai.chat({ system: "sys", history: [], user: "กินข้าวยัง", aiMode: "fast" });
     expect(answer).toBe("ตอบจากโมเดลสำรอง");
-    expect(seen).toEqual(["gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-2.5-flash-lite"]);
+    expect(seen).toEqual(["gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-2.5-flash"]);
   });
 
   it("retries 503, 504 and timeouts before changing models", async () => {
@@ -75,7 +75,7 @@ describe("gemini fallback and search", () => {
     expect(seen).toEqual([
       "gemini-3.1-flash-lite",
       "gemini-3.5-flash-lite",
-      "gemini-2.5-flash-lite",
+      "gemini-2.5-flash",
       "gemini-4-hydrogen",
     ]);
   });
@@ -85,7 +85,7 @@ describe("gemini fallback and search", () => {
     const fetchImpl = vi.fn(async (url: string) => {
       const model = modelOf(String(url));
       seen.push(model);
-      if (model === "gemini-2.5-flash-lite") return ok("ใช้โมเดลสำรอง");
+      if (model === "gemini-2.5-flash") return ok("ใช้โมเดลสำรอง");
       return jsonResponse({ error: { status: "RESOURCE_EXHAUSTED" } }, 429);
     });
     const ai = createAiClient(geminiConfig(), fetchImpl as typeof fetch);
@@ -94,7 +94,7 @@ describe("gemini fallback and search", () => {
       "gemini-4-hydrogen",
       "gemini-3.5-flash-lite",
       "gemini-3.1-flash-lite",
-      "gemini-2.5-flash-lite",
+      "gemini-2.5-flash",
     ]);
     expect(answer).toBe("ใช้โมเดลสำรอง");
     expect(answer).not.toContain("Gemini 4 Hydrogen");
@@ -143,10 +143,10 @@ describe("gemini fallback and search", () => {
     expect(grounded).toContain("https://news.example/c");
     expect(grounded).not.toContain("news.example/d");
 
-    const tools: unknown[] = [];
-    const rejected = vi.fn(async (_url: string, init?: RequestInit) => {
+    const calls: Array<{ model: string; tools: unknown }> = [];
+    const rejected = vi.fn(async (url: string, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body)) as { tools?: unknown };
-      tools.push(body.tools ?? null);
+      calls.push({ model: modelOf(String(url)), tools: body.tools ?? null });
       if (body.tools) return jsonResponse({ error: { message: "Unknown field google_search" } }, 400);
       return ok("ตอบโดยไม่ค้นเน็ต");
     });
@@ -158,8 +158,13 @@ describe("gemini fallback and search", () => {
       aiMode: "fast",
       webSearchEnabled: true,
     });
-    expect(tools[0]).toEqual([{ google_search: {} }]);
-    expect(tools[1]).toBeNull();
+    expect(calls.filter((call) => call.tools).map((call) => call.model)).toEqual([
+      "gemini-3.1-flash-lite",
+      "gemini-3.5-flash-lite",
+      "gemini-2.5-flash",
+      "gemini-4-hydrogen",
+    ]);
+    expect(calls.at(-1)).toEqual({ model: "gemini-3.1-flash-lite", tools: null });
     expect(answer).toBe("ตอบโดยไม่ค้นเน็ต");
 
     const skipped = createAiClient(geminiConfig(), vi.fn(async () => ok("ไม่ค้น")) as typeof fetch);
@@ -193,5 +198,124 @@ describe("gemini fallback and search", () => {
     expect(logs).not.toContain("router-secret");
     expect(logs).not.toContain("gemini-test-key");
     info.mockRestore();
+  });
+
+  it("falls through to the next model when the first model returns 404", async () => {
+    const seen: string[] = [];
+    const fetchImpl = vi.fn(async (url: string) => {
+      const model = modelOf(String(url));
+      seen.push(model);
+      if (model === "gemini-3.1-flash-lite") {
+        return jsonResponse({ error: { status: "NOT_FOUND", message: "models/gemini-3.1-flash-lite is not found" } }, 404);
+      }
+      return ok("ตอบจากโมเดลถัดไป");
+    });
+    const ai = createAiClient(geminiConfig(), fetchImpl as typeof fetch);
+    await expect(ai.chat({ system: "sys", history: [], user: "กินข้าวยัง", aiMode: "fast" })).resolves.toBe(
+      "ตอบจากโมเดลถัดไป",
+    );
+    expect(seen).toEqual(["gemini-3.1-flash-lite", "gemini-3.5-flash-lite"]);
+  });
+
+  it("keeps google_search on the next model after a 404", async () => {
+    const calls: Array<{ model: string; search: boolean }> = [];
+    const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+      const model = modelOf(String(url));
+      const body = JSON.parse(String(init?.body)) as { tools?: unknown };
+      calls.push({ model, search: Boolean(body.tools) });
+      if (model === "gemini-3.1-flash-lite") {
+        return jsonResponse({ error: { status: "NOT_FOUND", message: "model not found" } }, 404);
+      }
+      return ok("ผลบอลวันนี้", [{ uri: "https://scores.example/pl", title: "พรีเมียร์ลีก" }]);
+    });
+    const ai = createAiClient(geminiConfig(), fetchImpl as typeof fetch);
+    const answer = await ai.chat({
+      system: "sys",
+      history: [],
+      user: "ผลบอลพรีเมียร์ลีกวันนี้",
+      aiMode: "fast",
+      webSearchEnabled: true,
+    });
+    expect(calls).toEqual([
+      { model: "gemini-3.1-flash-lite", search: true },
+      { model: "gemini-3.5-flash-lite", search: true },
+    ]);
+    expect(answer).toContain("ผลบอลวันนี้");
+    expect(answer).toContain("https://scores.example/pl");
+  });
+
+  it("retries without google_search after 403, 404 and 429 reject every model", async () => {
+    const calls: Array<{ model: string; search: boolean }> = [];
+    const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+      const model = modelOf(String(url));
+      const body = JSON.parse(String(init?.body)) as { tools?: unknown };
+      const search = Boolean(body.tools);
+      calls.push({ model, search });
+      if (!search) return ok("ตอบโดยไม่ค้นเน็ต");
+      if (model === "gemini-3.1-flash-lite") {
+        return jsonResponse({ error: { status: "NOT_FOUND", message: "models/gemini-3.1-flash-lite is not found" } }, 404);
+      }
+      if (model === "gemini-3.5-flash-lite") {
+        return jsonResponse({ error: { status: "PERMISSION_DENIED", message: "google_search is not enabled" } }, 403);
+      }
+      if (model === "gemini-2.5-flash") {
+        return jsonResponse({ error: { status: "RESOURCE_EXHAUSTED", message: "grounding quota exceeded" } }, 429);
+      }
+      return jsonResponse({ error: { message: "Unknown field google_search" } }, 400);
+    });
+    const ai = createAiClient(geminiConfig(), fetchImpl as typeof fetch);
+    const answer = await ai.chat({
+      system: "sys",
+      history: [],
+      user: "ผลบอลพรีเมียร์ลีกวันนี้",
+      aiMode: "fast",
+      webSearchEnabled: true,
+    });
+    expect(calls).toEqual([
+      { model: "gemini-3.1-flash-lite", search: true },
+      { model: "gemini-3.5-flash-lite", search: true },
+      { model: "gemini-2.5-flash", search: true },
+      { model: "gemini-4-hydrogen", search: true },
+      { model: "gemini-3.1-flash-lite", search: false },
+    ]);
+    expect(answer).toBe("ตอบโดยไม่ค้นเน็ต");
+  });
+
+  it("logs model, status, webSearch and a body snippet without the API key", async () => {
+    const secret = "gemini-test-key";
+    const tail = "TAIL_MARKER_PAST_SNIPPET";
+    const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+      const model = modelOf(String(url));
+      if (model === "gemini-3.1-flash-lite") {
+        return jsonResponse(
+          {
+            error: {
+              status: "NOT_FOUND",
+              message: `${secret} NOT_FOUND models/gemini-3.1-flash-lite ${"y".repeat(500)}${tail}`,
+            },
+          },
+          404,
+        );
+      }
+      return ok("ตอบได้");
+    });
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const ai = createAiClient(geminiConfig(), fetchImpl as typeof fetch);
+    await expect(
+      ai.chat({ system: "sys", history: [], user: "ผลบอลพรีเมียร์ลีกวันนี้", aiMode: "fast", webSearchEnabled: true }),
+    ).resolves.toContain("ตอบได้");
+    const logged = errors.mock.calls.map((call) => String(call[0])).join("\n");
+    const parsed = errors.mock.calls
+      .map((call) => JSON.parse(String(call[0])) as { model?: string; status?: number; webSearch?: boolean; body?: string })
+      .find((row) => row.model === "gemini-3.1-flash-lite");
+    expect(parsed?.model).toBe("gemini-3.1-flash-lite");
+    expect(parsed?.status).toBe(404);
+    expect(parsed?.webSearch).toBe(true);
+    expect(parsed?.body).toContain("NOT_FOUND");
+    expect(parsed?.body?.length).toBeLessThanOrEqual(300);
+    expect(parsed?.body).not.toContain(tail);
+    expect(logged).not.toContain(secret);
+    expect(logged).not.toContain("x-goog-api-key");
+    errors.mockRestore();
   });
 });
