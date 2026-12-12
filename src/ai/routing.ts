@@ -113,8 +113,8 @@ export function routeChat(input: RouteInput): RouteDecision {
 }
 
 /**
- * When the selected model is the deep model, quota errors fall through
- * gemini-3.5-flash-lite → the fast model → gemini-2.5-flash-lite.
+ * When the selected model is the deep model, failures fall through
+ * gemini-3.5-flash-lite → the fast model → gemini-2.5-flash.
  * Otherwise the fast model is tried first, then AI_FALLBACK_MODELS.
  */
 export function modelFallbackChain(input: {
@@ -128,7 +128,7 @@ export function modelFallbackChain(input: {
       input.smartModel,
       "gemini-3.5-flash-lite",
       input.fastModel,
-      "gemini-2.5-flash-lite",
+      "gemini-2.5-flash",
       ...input.fallbackModels,
     ]);
   }
@@ -157,9 +157,14 @@ export function shouldGroundSearch(text: string, enabled: boolean): boolean {
 }
 
 export function isRetryableFailure(status: number, body: string): boolean {
-  if (status === 429 || status === 503 || status === 504) return true;
+  if (status === 403 || status === 404 || status === 429 || status === 503 || status === 504) return true;
   const upper = body.toUpperCase();
-  return upper.includes("RESOURCE_EXHAUSTED") || upper.includes("UNAVAILABLE");
+  return (
+    upper.includes("RESOURCE_EXHAUSTED") ||
+    upper.includes("UNAVAILABLE") ||
+    upper.includes("NOT_FOUND") ||
+    upper.includes("PERMISSION_DENIED")
+  );
 }
 
 export function isTimeoutError(error: unknown): boolean {

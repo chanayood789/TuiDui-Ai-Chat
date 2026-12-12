@@ -116,6 +116,24 @@ function logAi(event: { provider: string; model: string; fallback: boolean; sear
   );
 }
 
+function redactSecret(body: string, apiKey: string): string {
+  if (!apiKey) return body;
+  return body.split(apiKey).join("[redacted]");
+}
+
+function logGeminiUpstream(event: { model: string; status: number; webSearch: boolean; body: string }): void {
+  console.error(
+    JSON.stringify({
+      scope: "tuidui.ai",
+      message: "gemini upstream",
+      model: event.model,
+      status: event.status,
+      webSearch: event.webSearch,
+      body: event.body.slice(0, 300),
+    }),
+  );
+}
+
 function geminiBody(input: {
   model: string;
   smartModel: string;
@@ -202,21 +220,18 @@ async function geminiOnce(input: {
       if (!text) throw new Error("Gemini returned an empty response");
       return { text, raw, search: variant.search };
     }
-    const body = await readError(response);
+    const body = redactSecret(await readError(response), input.apiKey);
+    logGeminiUpstream({
+      model: input.model,
+      status: response.status,
+      webSearch: variant.search,
+      body,
+    });
     const error = new ProviderHttpError(response.status, body);
     if (isRetryableFailure(response.status, body)) throw error;
-    if (response.status === 400 && variant.search && isSearchToolRejection(response.status, body)) {
-      const bare = await send({ thinking: false, search: false });
-      if (bare.ok) {
-        const raw = await bare.json();
-        const text = geminiPartsText(raw);
-        if (!text) throw new Error("Gemini returned an empty response");
-        return { text, raw, search: false };
-      }
-      const bareBody = await readError(bare);
-      if (isRetryableFailure(bare.status, bareBody)) throw new ProviderHttpError(bare.status, bareBody);
-      throw new ProviderHttpError(bare.status, bareBody);
-    }
+    // Keep google_search on this failure so a later model can still ground.
+    // The chain drops search only after every model has rejected it.
+    if (variant.search && isSearchToolRejection(response.status, body)) throw error;
     if (response.status === 400 && variant.thinking && index < variants.length - 1) {
       lastError = error;
       continue;
@@ -277,6 +292,19 @@ function historyParts(history: ChatTurn[], user: string): unknown[] {
   ];
 }
 
+function isChainRetryable(error: unknown, search: boolean): boolean {
+  if (isTimeoutError(error)) return true;
+  if (!(error instanceof ProviderHttpError)) return false;
+  if (isRetryableFailure(error.status, error.body)) return true;
+  return search && isSearchToolRejection(error.status, error.body);
+}
+
+/** Grounding rejections worth a second pass with google_search removed. */
+function shouldRetryChainWithoutSearch(error: unknown): boolean {
+  if (!(error instanceof ProviderHttpError)) return false;
+  return error.status === 400 || error.status === 403 || error.status === 404 || error.status === 429;
+}
+
 async function geminiWithFallback(input: {
   config: AppConfig;
   selected: string;
@@ -305,13 +333,13 @@ async function geminiWithFallback(input: {
       return { ...result, model, fallback: index > 0 };
     } catch (error) {
       lastError = error;
-      const retryable =
-        isTimeoutError(error) ||
-        (error instanceof ProviderHttpError && isRetryableFailure(error.status, error.body));
-      if (!retryable || index === models.length - 1) {
-        if (!retryable) throw error;
-      }
+      const retryable = isChainRetryable(error, input.search);
+      if (!retryable) throw error;
     }
+  }
+  if (input.search && shouldRetryChainWithoutSearch(lastError)) {
+    const recovered = await geminiWithFallback({ ...input, search: false });
+    return { ...recovered, fallback: true };
   }
   throw lastError;
 }
