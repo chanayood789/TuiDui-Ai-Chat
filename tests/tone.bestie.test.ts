@@ -25,7 +25,7 @@ describe("bestie tone", () => {
     expect(friendly).toContain(REMINDER_HONESTY_RULES);
 
     const close = buildSystemPrompt({ memories: [], reminders: [], notes: [], tone: "close", now: NOW });
-    expect(close).toContain("เพื่อนสนิทแบบเป็นกันเอง");
+    expect(close).toContain("ผู้ชายแบบเพื่อนสนิท");
     expect(close).not.toContain("มึง-กู");
 
     const bestie = buildSystemPrompt({
