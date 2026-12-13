@@ -1,4 +1,6 @@
 import { wantsLiveInfo } from "@/src/ai/routing";
+import { detectToneCommand } from "@/src/bot/tone-mode";
+import type { TalkTone } from "@/src/db/types";
 import type { ReminderDraft } from "@/src/reminders/parse";
 import { isUrgentText, normalizeUtterance, parseClockTime, parseReminder } from "@/src/reminders/parse";
 
@@ -35,6 +37,7 @@ export type Intent =
   | { type: "app_vault" }
   | { type: "app_settings" }
   | { type: "datetime" }
+  | { type: "tone_set"; tone: TalkTone }
   | { type: "chat" };
 
 const DATE_ASK =
@@ -87,9 +90,11 @@ export function detectIntent(raw: string, now: Date): Intent {
   if (/ลบข้อมูลทั้งหมด|ล้างข้อมูลทั้งหมด|ลบทุกอย่าง|ล้างทุกอย่าง|รีเซ็ตข้อมูล|ลบข้อมูลของฉันทั้งหมด/.test(text)) {
     return { type: "wipe_request" };
   }
+  const tone = detectToneCommand(text);
+  if (tone) return { type: "tone_set", tone };
   if (/^(?:สวัสดี|หวัดดี|ดีค่ะ|ดีครับ|hello|hi)(?:ค่ะ|คะ|ครับ|นะ|ตุ๋ยดุ้ย)?$/i.test(text)) return { type: "greet" };
   if (/^(?:ขอบคุณ|ขอบคุณค่ะ|ขอบคุณครับ|thank you|thanks)(?:ค่ะ|คะ|ครับ|นะ|มาก)?$/i.test(text)) return { type: "thanks" };
-  if (/^(?:ช่วยอะไรได้บ้าง|ทำอะไรได้บ้าง|ทำอะไรได้|วิธีใช้|เมนู|help)$/i.test(text)) return { type: "help" };
+  if (/^(?:ช่วยอะไรได้บ้าง|ทำอะไรได้บ้าง|ทำอะไรได้|วิธีใช้|เมนู|\/help|help)$/i.test(text)) return { type: "help" };
   if (text === "ตั้งเตือน") return { type: "menu_reminder" };
   if (text === "ค้นหา") return { type: "menu_search" };
   if (/^\/(?:pro|deep|hydrogen)$/i.test(text) || /^คิดลึก\s*[:：]?$/.test(text)) return { type: "menu_pro" };

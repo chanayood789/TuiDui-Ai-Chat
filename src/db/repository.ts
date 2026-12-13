@@ -3,8 +3,10 @@ import type {
   MemoryRecord,
   MessageRecord,
   NewAsset,
+  NewPendingImage,
   NewReminder,
   PendingAction,
+  PendingImageRecord,
   ReminderPatch,
   ReminderRecord,
   UserProfilePatch,
@@ -31,8 +33,13 @@ export interface Repository {
   updateReminder(id: string, patch: ReminderPatch): Promise<ReminderRecord | null>;
   listDueReminders(now: Date): Promise<ReminderRecord[]>;
   addAsset(input: NewAsset): Promise<AssetRecord>;
+  addImageAsset(input: NewAsset): Promise<{ asset: AssetRecord; created: boolean }>;
+  findImageAssetByMessage(lineUserId: string, lineMessageId: string): Promise<AssetRecord | null>;
   listAssets(lineUserId: string): Promise<AssetRecord[]>;
   deleteAsset(lineUserId: string, id: string): Promise<boolean>;
+  upsertPendingImage(input: NewPendingImage): Promise<PendingImageRecord>;
+  getPendingImage(lineUserId: string): Promise<PendingImageRecord | null>;
+  clearPendingImage(lineUserId: string, lineMessageId?: string): Promise<void>;
   claimDelivery(key: string, reminderId: string): Promise<boolean>;
   releaseDelivery(key: string): Promise<void>;
   claimEvent(key: string): Promise<boolean>;

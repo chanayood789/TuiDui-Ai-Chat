@@ -1,17 +1,20 @@
 import { Pool, type PoolClient, type QueryResultRow } from "pg";
 import type { Repository } from "@/src/db/repository";
 import { SCHEMA_STATEMENTS } from "@/src/db/schema";
-import type {
-  AiMode,
-  AssetKind,
-  AssetRecord,
-  MemoryRecord,
-  MessageRecord,
-  PendingAction,
-  ReminderRecord,
-  ReminderStatus,
-  TalkTone,
-  UserRecord,
+import {
+  coerceTalkTone,
+  type AiMode,
+  type AssetKind,
+  type AssetRecord,
+  type MemoryRecord,
+  type MessageRecord,
+  type NewAsset,
+  type PendingAction,
+  type PendingImageRecord,
+  type ReminderRecord,
+  type ReminderStatus,
+  type TalkTone,
+  type UserRecord,
 } from "@/src/db/types";
 
 const ADVISORY_LOCK = 84216421;
@@ -35,7 +38,7 @@ function parsePending(value: unknown): PendingAction | null {
 }
 
 function asTone(value: unknown): TalkTone {
-  return value === "close" ? "close" : "friendly";
+  return coerceTalkTone(value);
 }
 
 function asAiMode(value: unknown): AiMode {
@@ -97,6 +100,17 @@ function mapReminder(row: QueryResultRow): ReminderRecord {
     lastFiredAt: asDate(row.last_fired_at as Date | string | null),
     createdAt: requiredDate(row.created_at as Date | string),
     updatedAt: requiredDate(row.updated_at as Date | string),
+  };
+}
+
+function mapPendingImage(row: QueryResultRow): PendingImageRecord {
+  return {
+    lineUserId: String(row.line_user_id),
+    lineMessageId: String(row.line_message_id),
+    contentType: String(row.content_type || "image/jpeg"),
+    blobUrl: (row.blob_url as string | null) ?? null,
+    blobPathname: (row.blob_pathname as string | null) ?? null,
+    createdAt: requiredDate(row.created_at as Date | string),
   };
 }
 
@@ -185,6 +199,30 @@ export function createPostgresRepository(databaseUrl: string): Repository {
       }
     })();
     return ready;
+  };
+
+  const insertAsset = async (input: NewAsset): Promise<AssetRecord> => {
+    await ensure();
+    const result = await pool.query(
+      `INSERT INTO assets (
+         id, line_user_id, kind, title, filename, mime_type, summary, extracted_text, blob_url, blob_pathname, line_message_id
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+       RETURNING *`,
+      [
+        crypto.randomUUID(),
+        input.lineUserId,
+        input.kind,
+        input.title ?? null,
+        input.filename ?? null,
+        input.mimeType ?? null,
+        input.summary ?? null,
+        input.extractedText ?? null,
+        input.blobUrl ?? null,
+        input.blobPathname ?? null,
+        input.lineMessageId ?? null,
+      ],
+    );
+    return mapAsset(result.rows[0]);
   };
 
   return {
@@ -417,27 +455,77 @@ export function createPostgresRepository(databaseUrl: string): Repository {
     },
 
     async addAsset(input) {
+      return insertAsset(input);
+    },
+
+    async findImageAssetByMessage(lineUserId, lineMessageId) {
       await ensure();
       const result = await pool.query(
-        `INSERT INTO assets (
-           id, line_user_id, kind, title, filename, mime_type, summary, extracted_text, blob_url, blob_pathname, line_message_id
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+        `SELECT * FROM assets
+         WHERE line_user_id = $1 AND line_message_id = $2 AND kind = 'image'
+         ORDER BY created_at ASC
+         LIMIT 1`,
+        [lineUserId, lineMessageId],
+      );
+      return result.rows[0] ? mapAsset(result.rows[0]) : null;
+    },
+
+    async addImageAsset(input) {
+      await ensure();
+      if (input.lineMessageId) {
+        const existing = await pool.query(
+          `SELECT * FROM assets
+           WHERE line_user_id = $1 AND line_message_id = $2 AND kind = 'image'
+           ORDER BY created_at ASC
+           LIMIT 1`,
+          [input.lineUserId, input.lineMessageId],
+        );
+        if (existing.rows[0]) return { asset: mapAsset(existing.rows[0]), created: false as const };
+      }
+      return { asset: await insertAsset(input), created: true as const };
+    },
+
+    async upsertPendingImage(input) {
+      await ensure();
+      const result = await pool.query(
+        `INSERT INTO pending_images (
+           line_user_id, line_message_id, content_type, blob_url, blob_pathname, created_at
+         ) VALUES ($1,$2,$3,$4,$5,$6)
+         ON CONFLICT (line_user_id) DO UPDATE SET
+           line_message_id = EXCLUDED.line_message_id,
+           content_type = EXCLUDED.content_type,
+           blob_url = EXCLUDED.blob_url,
+           blob_pathname = EXCLUDED.blob_pathname,
+           created_at = EXCLUDED.created_at
          RETURNING *`,
         [
-          crypto.randomUUID(),
           input.lineUserId,
-          input.kind,
-          input.title ?? null,
-          input.filename ?? null,
-          input.mimeType ?? null,
-          input.summary ?? null,
-          input.extractedText ?? null,
+          input.lineMessageId,
+          input.contentType,
           input.blobUrl ?? null,
           input.blobPathname ?? null,
-          input.lineMessageId ?? null,
+          input.createdAt,
         ],
       );
-      return mapAsset(result.rows[0]);
+      return mapPendingImage(result.rows[0]);
+    },
+
+    async getPendingImage(lineUserId) {
+      await ensure();
+      const result = await pool.query("SELECT * FROM pending_images WHERE line_user_id = $1", [lineUserId]);
+      return result.rows[0] ? mapPendingImage(result.rows[0]) : null;
+    },
+
+    async clearPendingImage(lineUserId, lineMessageId) {
+      await ensure();
+      if (lineMessageId) {
+        await pool.query("DELETE FROM pending_images WHERE line_user_id = $1 AND line_message_id = $2", [
+          lineUserId,
+          lineMessageId,
+        ]);
+        return;
+      }
+      await pool.query("DELETE FROM pending_images WHERE line_user_id = $1", [lineUserId]);
     },
 
     async listAssets(lineUserId) {

@@ -2,7 +2,7 @@ import { signMagicToken, verifyMagicToken } from "@/src/auth/magic";
 import { verifyLineIdToken } from "@/src/auth/liff";
 import { liffChannelId, magicLinkSecret, type AppConfig } from "@/src/config";
 import type { Repository } from "@/src/db/repository";
-import type { AiMode, AssetKind, TalkTone, UserRecord } from "@/src/db/types";
+import { parseTalkTone, type AiMode, type AssetKind, type TalkTone, type UserRecord } from "@/src/db/types";
 import { markDone, snoozeReminder } from "@/src/reminders/engine";
 import { describeReminder } from "@/src/reminders/format";
 import { reminderOccursOn } from "@/src/reminders/match";
@@ -291,8 +291,9 @@ export async function saveSettings(
     patch.nickname = nickname || null;
   }
   if (input.tone !== undefined) {
-    if (input.tone !== "friendly" && input.tone !== "close") return { error: "สไตล์การคุยไม่ถูกต้อง" };
-    patch.tone = input.tone;
+    const tone = parseTalkTone(input.tone);
+    if (!tone) return { error: "สไตล์การคุยไม่ถูกต้อง" };
+    patch.tone = tone;
   }
   if (input.aiMode !== undefined) {
     if (input.aiMode !== "auto" && input.aiMode !== "fast" && input.aiMode !== "deep") return { error: "โหมด AI ไม่ถูกต้อง" };
