@@ -45,7 +45,7 @@ export interface AiClient {
   readonly enabled: boolean;
   readonly provider: AiProviderName | "none";
   chat(input: ChatRequest): Promise<string>;
-  describeImage(input: { mimeType: string; bytes: Uint8Array; prompt?: string }): Promise<string>;
+  describeImage(input: { mimeType: string; bytes: Uint8Array; prompt?: string; webSearch?: boolean }): Promise<string>;
   summarizeDocument(input: { filename: string; text: string; pdfBytes?: Uint8Array }): Promise<string>;
 }
 
@@ -644,30 +644,42 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
     enabled: true,
     provider,
     chat,
-    async describeImage({ mimeType, bytes, prompt: customPrompt }) {
+    async describeImage({ mimeType, bytes, prompt: customPrompt, webSearch = false }) {
       const prompt = customPrompt?.trim() || IMAGE_PROMPT;
       if (provider === "gemini") {
+        const verificationRules = webSearch
+          ? "\\n\\nกฎตรวจสอบข้อเท็จจริงจากเว็บ: ใช้ Google Search ตรวจสอบชื่อร้าน แบรนด์ สาขา ประเทศ และสถานที่ที่อนุมานจากภาพก่อนสรุป ตรวจสอบแหล่งข้อมูลทางการและแหล่งที่น่าเชื่อถือ แยกสาขาปัจจุบันออกจากข้อมูลในอดีต ห้ามใช้การมีแบรนด์อยู่ในประเทศหนึ่งเป็นหลักฐานว่าภาพถ่ายที่ประเทศนั้น ห้ามเดาประเทศจากโลโก้หรือบรรยากาศ หากผลค้นหาไม่ยืนยัน ให้บอกว่ายังระบุไม่ได้อย่างแน่ชัดและอธิบายหลักฐานที่ขาด ห้ามแต่งแหล่งอ้างอิง"
+          : "";
         const result = await geminiWithFallback({
           config,
           selected: config.aiVisionModel,
-          system: "คุณคือตุ๋ยดุ้ย อ่านภาพแล้วสรุปเป็นภาษาไทยอย่างสั้น",
-          parts: [{ text: prompt }, { inlineData: { mimeType, data: Buffer.from(bytes).toString("base64") } }],
+          system: `คุณคือตุ๋ยดุ้ย วิเคราะห์ภาพอย่างระมัดระวังและตอบเป็นภาษาไทย${webSearch ? " เมื่อถามข้อมูลสถานที่หรือแบรนด์ ต้องตรวจสอบด้วย Google Search ก่อนตอบ ห้ามเดา" : ""}`,
+          parts: [{ text: `${prompt}${verificationRules}` }, { inlineData: { mimeType, data: Buffer.from(bytes).toString("base64") } }],
           temperature: 0.3,
-          search: false,
+          search: webSearch,
+          deep: webSearch,
           fetchImpl,
         });
+        const sources = webSearch ? extractGroundingSources(result.raw) : [];
         logAi({
           provider: "gemini",
           model: result.model,
           fallback: result.fallback,
-          search: false,
-          searchSource: "none",
+          search: webSearch,
+          searchSource: webSearch ? "grounding" : "none",
           keyIndex: result.keyIndex,
         });
-        return result.text;
+        if (!webSearch) return result.text;
+        const cited = withCitations(result.text, sources);
+        return sources.length > 0
+          ? cited
+          : `${cited}\\n\\nหมายเหตุ: ยังไม่พบแหล่งข้อมูลออนไลน์ที่ยืนยันสถานที่หรือสาขานี้ได้ จึงไม่ควรฟันธงจากภาพเพียงอย่างเดียว`;
       }
       const dataUrl = `data:${mimeType};base64,${Buffer.from(bytes).toString("base64")}`;
-      return openaiGenerate({
+      const safePrompt = webSearch
+        ? `${prompt}\\n\\nข้อจำกัด: ผู้ให้บริการ AI รอบนี้ไม่มีเครื่องมือค้นเว็บ จึงห้ามอ้างว่าได้ตรวจสอบข้อมูลออนไลน์หรือฟันธงประเทศ/สาขาจากโลโก้และบรรยากาศ หากหลักฐานในภาพไม่ชัด ให้ระบุว่ายังยืนยันไม่ได้`
+        : prompt;
+      const answer = await openaiGenerate({
         provider,
         apiKey: key,
         model: config.aiVisionModel,
@@ -678,12 +690,15 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
           {
             role: "user",
             content: [
-              { type: "text", text: prompt },
+              { type: "text", text: safePrompt },
               { type: "image_url", image_url: { url: dataUrl } },
             ],
           },
         ],
       });
+      return webSearch
+        ? `${answer}\\n\\nหมายเหตุ: ผู้ให้บริการ AI ที่ตั้งค่าอยู่ยังไม่รองรับการค้นเว็บในขั้นตอนวิเคราะห์ภาพนี้ จึงยังยืนยันสถานที่จากแหล่งข้อมูลภายนอกไม่ได้`
+        : answer;
     },
     async summarizeDocument({ filename, text, pdfBytes }) {
       const mode = summaryMode(text, Boolean(pdfBytes?.byteLength), provider);
