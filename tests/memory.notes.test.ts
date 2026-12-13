@@ -60,7 +60,7 @@ describe("memory and notes", () => {
     ctx.deps.files = { async save(input) { return { stored: true, url: null, pathname: `tuidui/U1/${input.filename}` }; } };
     ctx.line.contents.set("img1", { data: bytes, contentType: "image/jpeg" });
     const received = await handleImage("U1", { messageId: "img1", bytes, contentType: "image/jpeg" }, ctx.deps);
-    expect(plain(received)).toContain("เก็บรูปเข้าคลังแล้ว");
+    expect(plain(received)).toContain("เก็บรูปเข้าคลังให้แล้ว");
     const assets = await ctx.repo.listAssets("U1");
     expect(assets).toHaveLength(1);
     expect(assets[0]?.kind).toBe("image");
