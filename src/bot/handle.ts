@@ -36,7 +36,7 @@ function assetText(asset: AssetRecord): string {
 }
 
 function formatHits(title: string, lines: string[]): string {
-  if (lines.length === 0) return `${title}: ยังไม่เจอค่ะ`;
+  if (lines.length === 0) return `${title}: ยังไม่เจอครับ`;
   return `${title}\n${lines.map((line, index) => `${index + 1}. ${line}`).join("\n")}`;
 }
 
@@ -47,19 +47,19 @@ function snippet(asset: AssetRecord): string {
 
 async function replyDone(deps: BotDeps, userId: string, now: Date): Promise<LineMessage[]> {
   const reminder = await latestAckable(deps.repo, userId, now);
-  if (!reminder) return [textMessage("ยังไม่มีเตือนที่รอกดเรียบร้อยค่ะ")];
+  if (!reminder) return [textMessage("ยังไม่มีเตือนที่รอกดเรียบร้อยครับ")];
   const result = await markDone(deps.repo, reminder.id, userId, now);
-  if (!result.ok || result.kind !== "done") return [textMessage("ปิดเตือนนี้ไม่ได้แล้วค่ะ")];
-  if (result.recurring) return [textMessage(`เรียบร้อยค่ะ รอบนี้ของ "${result.reminder.text}" จบแล้ว รอบถัดไป ${describeReminder(result.reminder)}`)];
-  return [textMessage(`เรียบร้อยค่ะ ปิดเตือน "${result.reminder.text}" แล้ว`)];
+  if (!result.ok || result.kind !== "done") return [textMessage("ปิดเตือนนี้ไม่ได้แล้วครับ")];
+  if (result.recurring) return [textMessage(`เรียบร้อยครับ รอบนี้ของ "${result.reminder.text}" จบแล้ว รอบถัดไป ${describeReminder(result.reminder)}`)];
+  return [textMessage(`เรียบร้อยครับ ปิดเตือน "${result.reminder.text}" แล้ว`)];
 }
 
 async function replySnooze(deps: BotDeps, userId: string, now: Date): Promise<LineMessage[]> {
   const reminder = await latestAckable(deps.repo, userId, now);
-  if (!reminder) return [textMessage("ยังไม่มีเตือนให้เลื่อนค่ะ")];
+  if (!reminder) return [textMessage("ยังไม่มีเตือนให้เลื่อนครับ")];
   const result = await snoozeReminder(deps.repo, reminder.id, userId, now);
-  if (!result.ok || result.kind !== "snoozed" || !result.reminder.nextFireAt) return [textMessage("เลื่อนเตือนนี้ไม่ได้ค่ะ")];
-  return [textMessage(`เลื่อน "${result.reminder.text}" ไปอีก 1 ชั่วโมงค่ะ\n${formatBkk(result.reminder.nextFireAt)}`)];
+  if (!result.ok || result.kind !== "snoozed" || !result.reminder.nextFireAt) return [textMessage("เลื่อนเตือนนี้ไม่ได้ครับ")];
+  return [textMessage(`เลื่อน "${result.reminder.text}" ไปอีก 1 ชั่วโมงครับ\n${formatBkk(result.reminder.nextFireAt)}`)];
 }
 
 async function pickOne<T extends { id: string }>(
@@ -80,7 +80,7 @@ async function pickOne<T extends { id: string }>(
       expiresAt: expires(now),
     });
     const lines = ranked.map((row, index) => `${index + 1}. ${label(row.item)}`);
-    return { messages: [textMessage(`เจอหลายรายการค่ะ ตอบเลขได้เลย\n${lines.join("\n")}`)] };
+    return { messages: [textMessage(`เจอหลายรายการครับ ตอบเลขได้เลย\n${lines.join("\n")}`)] };
   }
   return { messages: [], chosen: ranked[0]?.item };
 }
@@ -113,20 +113,20 @@ async function dispatch(userId: string, text: string, intent: Intent, deps: BotD
       return replySettings(deps, userId);
     case "wipe_request": {
       await deps.repo.setPending(userId, { type: "wipe", expiresAt: expires(now) });
-      return [wipeConfirmMessage(), textMessage("ถ้าใช่ พิมพ์ \"ยืนยัน\" หรือกดลบทั้งหมดได้เลยค่ะ")];
+      return [wipeConfirmMessage(), textMessage("ถ้าใช่ พิมพ์ \"ยืนยัน\" หรือกดลบทั้งหมดได้เลยครับ")];
     }
     case "morning_off": {
       await deps.repo.setMorning(userId, { enabled: false });
-      return [textMessage("ปิดสรุปเช้าให้แล้วค่ะ")];
+      return [textMessage("ปิดสรุปเช้าให้แล้วครับ")];
     }
     case "morning_on": {
       await deps.repo.setMorning(userId, { enabled: true });
       const user = await deps.repo.ensureUser(userId, { morningSummaryTime: deps.config.morningSummaryDefault });
-      return [textMessage(`เปิดสรุปเช้าให้แล้วค่ะ เวลา ${user.morningSummaryTime} น.`)];
+      return [textMessage(`เปิดสรุปเช้าให้แล้วครับ เวลา ${user.morningSummaryTime} น.`)];
     }
     case "morning_set": {
       await deps.repo.setMorning(userId, { time: intent.time, enabled: true });
-      return [textMessage(`ได้ค่ะ สรุปเช้าจะส่งประมาณ ${intent.time} น. ตามเวลาไทย`)];
+      return [textMessage(`ได้ครับ สรุปเช้าจะส่งประมาณ ${intent.time} น. ตามเวลาไทย`)];
     }
     case "reminder_list":
       return [textMessage(formatReminderList(await deps.repo.listReminders(userId)))];
@@ -135,29 +135,29 @@ async function dispatch(userId: string, text: string, intent: Intent, deps: BotD
       for (const reminder of reminders) {
         await deps.repo.updateReminder(reminder.id, { status: "cancelled", nextFireAt: null, snoozed: false });
       }
-      return [textMessage(reminders.length ? `ยกเลิกเตือน ${reminders.length} รายการแล้วค่ะ` : "ไม่มีเตือนให้ยกเลิกค่ะ")];
+      return [textMessage(reminders.length ? `ยกเลิกเตือน ${reminders.length} รายการแล้วครับ` : "ไม่มีเตือนให้ยกเลิกครับ")];
     }
     case "reminder_cancel": {
       const reminders = await deps.repo.listReminders(userId);
       const ranked = rankByQuery(reminders, intent.query, (reminder) => reminder.text, 5);
-      const picked = await pickOne(deps, userId, now, "cancel_reminder", ranked, (reminder) => reminder.text, `ไม่เจอเตือน "${intent.query}" ค่ะ`);
+      const picked = await pickOne(deps, userId, now, "cancel_reminder", ranked, (reminder) => reminder.text, `ไม่เจอเตือน "${intent.query}" ครับ`);
       if (!picked.chosen) return picked.messages;
       await deps.repo.updateReminder(picked.chosen.id, { status: "cancelled", nextFireAt: null, snoozed: false });
-      return [textMessage(`ยกเลิกเตือน "${picked.chosen.text}" แล้วค่ะ`)];
+      return [textMessage(`ยกเลิกเตือน "${picked.chosen.text}" แล้วครับ`)];
     }
     case "reminder_edit": {
       const reminders = await deps.repo.listReminders(userId);
       const ranked = rankByQuery(reminders, intent.query, (reminder) => reminder.text, 5);
-      if (ranked.length === 0) return [textMessage(`ไม่เจอเตือน "${intent.query}" ค่ะ`)];
+      if (ranked.length === 0) return [textMessage(`ไม่เจอเตือน "${intent.query}" ครับ`)];
       if (isAmbiguous(ranked)) {
         const lines = ranked.map((row, index) => `${index + 1}. ${row.item.text}`);
-        return [textMessage(`เจอหลายเตือนค่ะ ระบุชื่อให้ชัดอีกนิดนะคะ\n${lines.join("\n")}`)];
+        return [textMessage(`เจอหลายเตือนครับ ระบุชื่อให้ชัดอีกนิดนะครับ\n${lines.join("\n")}`)];
       }
       const target = ranked[0]!.item;
       const schedule = parseSchedule(intent.rest, now);
       if (!schedule) {
         const updated = await deps.repo.updateReminder(target.id, { text: intent.rest });
-        return [textMessage(`แก้ข้อความเตือนเป็น "${updated?.text ?? intent.rest}" แล้วค่ะ`)];
+        return [textMessage(`แก้ข้อความเตือนเป็น "${updated?.text ?? intent.rest}" แล้วครับ`)];
       }
       const leftover = cleanTaskFromSchedule(intent.rest, schedule.spans);
       const updated = await deps.repo.updateReminder(target.id, {
@@ -171,14 +171,14 @@ async function dispatch(userId: string, text: string, intent: Intent, deps: BotD
         snoozed: false,
         urgentRepings: 0,
       });
-      return [textMessage(`เลื่อนเตือน "${updated?.text ?? target.text}" แล้วค่ะ\n${updated ? describeReminder(updated) : ""}`)];
+      return [textMessage(`เลื่อนเตือน "${updated?.text ?? target.text}" แล้วครับ\n${updated ? describeReminder(updated) : ""}`)];
     }
     case "reminder_ack_done":
       return replyDone(deps, userId, now);
     case "reminder_ack_snooze":
       return replySnooze(deps, userId, now);
     case "reminder_needs_time":
-      return [textMessage(`ได้ค่ะ จะให้เตือนเรื่อง "${intent.text}" ตอนไหนคะ เช่น พรุ่งนี้เช้า หรือ 2 ทุ่ม${intent.urgent ? " (โหมดด่วน)" : ""}`)];
+      return [textMessage(`ได้ครับ จะให้เตือนเรื่อง "${intent.text}" ตอนไหนครับ เช่น พรุ่งนี้เช้า หรือ 2 ทุ่ม${intent.urgent ? " (โหมดด่วน)" : ""}`)];
     case "reminder_create": {
       const reminder = await deps.repo.addReminder({
         lineUserId: userId,
@@ -191,33 +191,33 @@ async function dispatch(userId: string, text: string, intent: Intent, deps: BotD
         dayOfMonth: intent.draft.dayOfMonth,
         urgent: intent.draft.urgent,
       });
-      const urgent = reminder.urgent ? "\nโหมดด่วนค่ะ ถ้ายังไม่กดเรียบร้อย ตุ๋ยดุ้ยจะทวงซ้ำ" : "";
-      return [textMessage(`ตั้งเตือนให้แล้วค่ะ\n${reminder.text}\n${describeReminder(reminder)}${urgent}`)];
+      const urgent = reminder.urgent ? "\nโหมดด่วนครับ ถ้ายังไม่กดเรียบร้อย ตุ๋ยดุ้ยจะทวงซ้ำ" : "";
+      return [textMessage(`ตั้งเตือนให้แล้วครับ\n${reminder.text}\n${describeReminder(reminder)}${urgent}`)];
     }
     case "memory_save": {
       const memory = await deps.repo.addMemory(userId, intent.content);
-      return [textMessage(`จำไว้ให้แล้วค่ะ\n${memory.content}`)];
+      return [textMessage(`จำไว้ให้แล้วครับ\n${memory.content}`)];
     }
     case "memory_list": {
       const memories = await deps.repo.listMemories(userId);
-      if (memories.length === 0) return [textMessage("ยังไม่มีความจำที่จดไว้ค่ะ")];
+      if (memories.length === 0) return [textMessage("ยังไม่มีความจำที่จดไว้ครับ")];
       return [textMessage(formatHits("ความจำที่ตุ๋ยดุ้ยเก็บไว้", memories.slice(0, 15).map((memory) => memory.content)))];
     }
     case "memory_search": {
       const ranked = rankByQuery(await deps.repo.listMemories(userId), intent.query, (memory) => memory.content, 5);
-      if (ranked.length === 0) return [textMessage("ยังนึกไม่ออกว่าเคยจำเรื่องนี้ไว้ค่ะ")];
-      return [textMessage(formatHits("ที่จำไว้ได้ค่ะ", ranked.map((row) => row.item.content)))];
+      if (ranked.length === 0) return [textMessage("ยังนึกไม่ออกว่าเคยจำเรื่องนี้ไว้ครับ")];
+      return [textMessage(formatHits("ที่จำไว้ได้ครับ", ranked.map((row) => row.item.content)))];
     }
     case "memory_delete": {
       const ranked = rankByQuery(await deps.repo.listMemories(userId), intent.query, (memory) => memory.content, 5);
-      const picked = await pickOne(deps, userId, now, "delete_memory", ranked, (memory) => memory.content, "ไม่เจอความจำข้อนั้นค่ะ");
+      const picked = await pickOne(deps, userId, now, "delete_memory", ranked, (memory) => memory.content, "ไม่เจอความจำข้อนั้นครับ");
       if (!picked.chosen) return picked.messages;
       await deps.repo.deleteMemory(userId, picked.chosen.id);
-      return [textMessage(`ลบความจำ "${picked.chosen.content}" แล้วค่ะ`)];
+      return [textMessage(`ลบความจำ "${picked.chosen.content}" แล้วครับ`)];
     }
     case "note_save": {
       await deps.repo.addAsset({ lineUserId: userId, kind: "note", title: intent.content.slice(0, 80), summary: intent.content, extractedText: intent.content });
-      return [textMessage(`จดไว้ให้แล้วค่ะ\n${intent.content}`)];
+      return [textMessage(`จดไว้ให้แล้วครับ\n${intent.content}`)];
     }
     case "note_list":
       return [textMessage(formatAssetList(await deps.repo.listAssets(userId), "note", "โน้ต"))];
@@ -242,7 +242,7 @@ async function dispatch(userId: string, text: string, intent: Intent, deps: BotD
 
 function formatAssetList(assets: AssetRecord[], kind: AssetKind, label: string): string {
   const mine = assets.filter((asset) => asset.kind === kind).slice(0, 10);
-  if (mine.length === 0) return `ยังไม่มี${label}ค่ะ`;
+  if (mine.length === 0) return `ยังไม่มี${label}ครับ`;
   return formatHits(`${label}ที่เก็บไว้`, mine.map(snippet));
 }
 
@@ -250,27 +250,27 @@ async function searchAssets(deps: BotDeps, userId: string, query: string, kind: 
   const assets = (await deps.repo.listAssets(userId)).filter((asset) => asset.kind === kind);
   if (!query) return formatAssetList(assets, kind, label);
   const ranked = rankByQuery(assets, query, assetText, 5);
-  if (ranked.length === 0) return `ไม่เจอ${label}เรื่อง "${query}" ค่ะ`;
-  return formatHits(`เจอ${label}ค่ะ`, ranked.map((row) => snippet(row.item)));
+  if (ranked.length === 0) return `ไม่เจอ${label}เรื่อง "${query}" ครับ`;
+  return formatHits(`เจอ${label}ครับ`, ranked.map((row) => snippet(row.item)));
 }
 
 async function deleteAssets(deps: BotDeps, userId: string, now: Date, query: string, kind: AssetKind): Promise<LineMessage[]> {
   const assets = (await deps.repo.listAssets(userId)).filter((asset) => asset.kind === kind);
   if (!query || query === "ทั้งหมด") {
     for (const asset of assets) await deps.repo.deleteAsset(userId, asset.id);
-    return [textMessage(assets.length ? `ลบ${kind === "note" ? "โน้ต" : "รายการ"} ${assets.length} รายการแล้วค่ะ` : "ไม่มีรายการให้ลบค่ะ")];
+    return [textMessage(assets.length ? `ลบ${kind === "note" ? "โน้ต" : "รายการ"} ${assets.length} รายการแล้วครับ` : "ไม่มีรายการให้ลบครับ")];
   }
   const ranked = rankByQuery(assets, query, assetText, 5);
-  const picked = await pickOne(deps, userId, now, "delete_asset", ranked, snippet, "ไม่เจอรายการนั้นค่ะ");
+  const picked = await pickOne(deps, userId, now, "delete_asset", ranked, snippet, "ไม่เจอรายการนั้นครับ");
   if (!picked.chosen) return picked.messages;
   await deps.repo.deleteAsset(userId, picked.chosen.id);
-  return [textMessage(`ลบ "${picked.chosen.title || picked.chosen.filename || "รายการ"}" แล้วค่ะ`)];
+  return [textMessage(`ลบ "${picked.chosen.title || picked.chosen.filename || "รายการ"}" แล้วครับ`)];
 }
 
 async function searchEverything(deps: BotDeps, userId: string, query: string): Promise<LineMessage[]> {
   const memories = rankByQuery(await deps.repo.listMemories(userId), query, (memory: MemoryRecord) => memory.content, 3);
   const assets = rankByQuery(await deps.repo.listAssets(userId), query, assetText, 3);
-  if (memories.length === 0 && assets.length === 0) return [textMessage(`ไม่เจออะไรเกี่ยวกับ "${query}" ค่ะ`)];
+  if (memories.length === 0 && assets.length === 0) return [textMessage(`ไม่เจออะไรเกี่ยวกับ "${query}" ครับ`)];
   const parts = [];
   if (memories.length) parts.push(formatHits("ความจำ", memories.map((row) => row.item.content)));
   if (assets.length) parts.push(formatHits("โน้ตและไฟล์", assets.map((row) => snippet(row.item))));
@@ -306,30 +306,30 @@ async function chat(deps: BotDeps, userId: string, text: string): Promise<LineMe
     return [textMessage(answer)];
   } catch (error) {
     console.error("ai chat failed", error instanceof Error ? error.message : error);
-    return [textMessage("ตุ๋ยดุ้ยติดขัดตอนคิดคำตอบค่ะ ลองใหม่อีกครั้งนะคะ")];
+    return [textMessage("ตุ๋ยดุ้ยติดขัดตอนคิดคำตอบครับ ลองใหม่อีกครั้งนะครับ")];
   }
 }
 
 async function applyPick(deps: BotDeps, userId: string, pending: Extract<PendingAction, { type: "pick" }>, index: number): Promise<LineMessage[]> {
   const id = pending.ids[index - 1];
-  if (!id) return [textMessage("ไม่เจอเลขนั้นค่ะ")];
+  if (!id) return [textMessage("ไม่เจอเลขนั้นครับ")];
   await deps.repo.setPending(userId, null);
   if (pending.op === "cancel_reminder") {
     const reminder = await deps.repo.getReminder(id);
     if (!reminder || reminder.lineUserId !== userId || reminder.status !== "active") {
-      return [textMessage("ไม่เจอรายการนั้นแล้วค่ะ")];
+      return [textMessage("ไม่เจอรายการนั้นแล้วครับ")];
     }
     await deps.repo.updateReminder(id, { status: "cancelled", nextFireAt: null, snoozed: false });
-    return [textMessage(`ยกเลิกเตือน "${reminder.text}" แล้วค่ะ`)];
+    return [textMessage(`ยกเลิกเตือน "${reminder.text}" แล้วครับ`)];
   }
   if (pending.op === "delete_memory") {
     const memory = (await deps.repo.listMemories(userId)).find((item) => item.id === id);
     await deps.repo.deleteMemory(userId, id);
-    return [textMessage(memory ? `ลบความจำ "${memory.content}" แล้วค่ะ` : "ลบความจำแล้วค่ะ")];
+    return [textMessage(memory ? `ลบความจำ "${memory.content}" แล้วครับ` : "ลบความจำแล้วครับ")];
   }
   const asset = (await deps.repo.listAssets(userId)).find((item) => item.id === id);
   await deps.repo.deleteAsset(userId, id);
-  return [textMessage(asset ? `ลบ "${asset.title || asset.filename || "รายการ"}" แล้วค่ะ` : "ลบรายการแล้วค่ะ")];
+  return [textMessage(asset ? `ลบ "${asset.title || asset.filename || "รายการ"}" แล้วครับ` : "ลบรายการแล้วครับ")];
 }
 
 async function routeText(userId: string, text: string, deps: BotDeps): Promise<LineMessage[]> {
@@ -352,7 +352,7 @@ export async function handleText(userId: string, rawText: string, deps: BotDeps)
       messages = await wipeUserData(deps, userId);
     } else if (/^(?:ยกเลิก|ไม่ลบ|ไม่ใช่|ไม่)$/.test(text)) {
       await deps.repo.setPending(userId, null);
-      messages = [textMessage("ยกเลิกการลบแล้วค่ะ ข้อมูลยังอยู่ครบ")];
+      messages = [textMessage("ยกเลิกการลบแล้วครับ ข้อมูลยังอยู่ครบ")];
     } else {
       await deps.repo.setPending(userId, null);
       messages = await routeText(userId, text, deps);
@@ -371,7 +371,7 @@ export async function handleText(userId: string, rawText: string, deps: BotDeps)
 async function wipeUserData(deps: BotDeps, userId: string): Promise<LineMessage[]> {
   await deps.repo.wipeUser(userId);
   await deps.repo.ensureUser(userId, { morningSummaryTime: deps.config.morningSummaryDefault });
-  return [textMessage("ลบข้อมูลทั้งหมดแล้วค่ะ ตุ๋ยดุ้ยเริ่มใหม่กับคุณได้เลย")];
+  return [textMessage("ลบข้อมูลทั้งหมดแล้วครับ ตุ๋ยดุ้ยเริ่มใหม่กับคุณได้เลย")];
 }
 
 export async function handlePostback(userId: string, data: string, deps: BotDeps): Promise<LineMessage[]> {
@@ -387,7 +387,7 @@ export async function handlePostback(userId: string, data: string, deps: BotDeps
     messages = await runImageAction({ userId, deps, action, messageId: mid });
   } else if (action === "file_save" && id) {
     const asset = (await deps.repo.listAssets(userId)).find((item) => item.id === id && item.kind === "file");
-    messages = [textMessage(asset ? `เก็บไฟล์ ${asset.filename || asset.title || "นี้"} ไว้ในคลังเรียบร้อยแล้วค่ะ เปิดดูได้จากเมนูคลัง` : "ไม่พบไฟล์นี้ในคลังแล้วค่ะ")];
+    messages = [textMessage(asset ? `เก็บไฟล์ ${asset.filename || asset.title || "นี้"} ไว้ในคลังเรียบร้อยแล้วครับ เปิดดูได้จากเมนูคลัง` : "ไม่พบไฟล์นี้ในคลังแล้วครับ")];
   } else if (action === "file_analyze" && id) {
     messages = await analyzeStoredFile(deps, userId, id);
   } else if (action === "done" && id) {
@@ -397,18 +397,18 @@ export async function handlePostback(userId: string, data: string, deps: BotDeps
     const result = await snoozeReminder(deps.repo, id, userId, now);
     messages =
       result.ok && result.kind === "snoozed" && result.reminder.nextFireAt
-        ? [textMessage(`เลื่อน "${result.reminder.text}" ไปอีก 1 ชั่วโมงค่ะ\n${formatBkk(result.reminder.nextFireAt)}`)]
-        : [textMessage("ไม่เจอเตือนนี้แล้วค่ะ")];
+        ? [textMessage(`เลื่อน "${result.reminder.text}" ไปอีก 1 ชั่วโมงครับ\n${formatBkk(result.reminder.nextFireAt)}`)]
+        : [textMessage("ไม่เจอเตือนนี้แล้วครับ")];
   } else if (action === "wipe_yes") {
     const user = await deps.repo.ensureUser(userId, { morningSummaryTime: deps.config.morningSummaryDefault });
     const pending = activePending(user.pendingAction, now);
-    if (pending?.type !== "wipe") messages = [textMessage("ไม่มีรายการรอยืนยันแล้วค่ะ พิมพ์ \"ลบข้อมูลทั้งหมด\" อีกครั้งนะคะ")];
+    if (pending?.type !== "wipe") messages = [textMessage("ไม่มีรายการรอยืนยันแล้วครับ พิมพ์ \"ลบข้อมูลทั้งหมด\" อีกครั้งนะครับ")];
     else messages = await wipeUserData(deps, userId);
   } else if (action === "wipe_no") {
     await deps.repo.setPending(userId, null);
-    messages = [textMessage("ยกเลิกการลบแล้วค่ะ ข้อมูลยังอยู่ครบ")];
+    messages = [textMessage("ยกเลิกการลบแล้วครับ ข้อมูลยังอยู่ครบ")];
   } else {
-    messages = [textMessage("ตุ๋ยดุ้ยไม่เข้าใจปุ่มนี้ค่ะ")];
+    messages = [textMessage("ตุ๋ยดุ้ยไม่เข้าใจปุ่มนี้ครับ")];
   }
 
   await remember(deps, userId, data, messages);
@@ -416,9 +416,9 @@ export async function handlePostback(userId: string, data: string, deps: BotDeps
 }
 
 function doneReply(result: Awaited<ReturnType<typeof markDone>>): string {
-  if (!result.ok || result.kind !== "done") return "ไม่เจอเตือนนี้แล้วค่ะ";
-  if (result.recurring) return `เรียบร้อยค่ะ รอบนี้ของ "${result.reminder.text}" จบแล้ว`;
-  return `เรียบร้อยค่ะ ปิดเตือน "${result.reminder.text}" แล้ว`;
+  if (!result.ok || result.kind !== "done") return "ไม่เจอเตือนนี้แล้วครับ";
+  if (result.recurring) return `เรียบร้อยครับ รอบนี้ของ "${result.reminder.text}" จบแล้ว`;
+  return `เรียบร้อยครับ ปิดเตือน "${result.reminder.text}" แล้ว`;
 }
 
 export async function handleImage(
@@ -433,28 +433,28 @@ export async function handleImage(
 
 async function analyzeStoredFile(deps: BotDeps, userId: string, assetId: string): Promise<LineMessage[]> {
   const asset = (await deps.repo.listAssets(userId)).find((item) => item.id === assetId && item.kind === "file");
-  if (!asset?.blobUrl) return [textMessage("ไม่พบไฟล์หรือไม่สามารถเปิดไฟล์จากคลังได้ค่ะ")];
-  if (!deps.ai.enabled) return [textMessage("ไฟล์เก็บอยู่ในคลังแล้วค่ะ แต่ยังวิเคราะห์ไม่ได้เพราะยังไม่ได้ตั้งค่า AI")];
+  if (!asset?.blobUrl) return [textMessage("ไม่พบไฟล์หรือไม่สามารถเปิดไฟล์จากคลังได้ครับ")];
+  if (!deps.ai.enabled) return [textMessage("ไฟล์เก็บอยู่ในคลังแล้วครับ แต่ยังวิเคราะห์ไม่ได้เพราะยังไม่ได้ตั้งค่า AI")];
   try {
     const response = await fetch(asset.blobUrl);
-    if (!response.ok) return [textMessage("เปิดไฟล์จากคลังไม่สำเร็จค่ะ ลองส่งไฟล์นี้ใหม่อีกครั้งนะคะ")];
+    if (!response.ok) return [textMessage("เปิดไฟล์จากคลังไม่สำเร็จครับ ลองส่งไฟล์นี้ใหม่อีกครั้งนะครับ")];
     const bytes = new Uint8Array(await response.arrayBuffer());
     const contentType = asset.mimeType || response.headers.get("content-type") || "application/octet-stream";
     const filename = asset.filename || asset.title || "file";
     const read = await readDocument(filename, bytes, contentType);
     if (read.text.trim().length < MIN_EXTRACTED_TEXT && !(read.kind === "pdf" && bytes.byteLength <= 7_000_000)) {
       const fallback = read.text.trim().slice(0, 1200);
-      return [textMessage(fallback ? `อ่านข้อความจากไฟล์ได้บางส่วนค่ะ\n${fallback}` : "อ่านเนื้อหาไฟล์นี้ไม่ได้ค่ะ รองรับข้อความ PDF และ Word")];
+      return [textMessage(fallback ? `อ่านข้อความจากไฟล์ได้บางส่วนครับ\n${fallback}` : "อ่านเนื้อหาไฟล์นี้ไม่ได้ครับ รองรับข้อความ PDF และ Word")];
     }
     const summary = await deps.ai.summarizeDocument({
       filename,
       text: read.text,
       pdfBytes: read.kind === "pdf" && read.text.trim().length < MIN_EXTRACTED_TEXT ? bytes : undefined,
     });
-    return [textMessage(`วิเคราะห์ไฟล์ ${filename} เรียบร้อยค่ะ\n${summary}`)];
+    return [textMessage(`วิเคราะห์ไฟล์ ${filename} เรียบร้อยครับ\n${summary}`)];
   } catch (error) {
     console.error("stored file analysis failed", error instanceof Error ? error.message : error);
-    return [textMessage("วิเคราะห์ไฟล์ไม่สำเร็จค่ะ ลองอีกครั้งภายหลังนะคะ")];
+    return [textMessage("วิเคราะห์ไฟล์ไม่สำเร็จครับ ลองอีกครั้งภายหลังนะครับ")];
   }
 }
 
@@ -473,7 +473,7 @@ export async function handleFile(
   if (!stored.stored || !stored.pathname) {
     console.error("file was not archived: Cloudflare R2 storage is unavailable");
     return [textMessage(
-      `ยังเก็บไฟล์ ${input.filename} เข้าคลังไม่สำเร็จค่ะ ระบบ Cloudflare R2 ยังไม่พร้อม กรุณาลองส่งใหม่อีกครั้งภายหลัง`,
+      `ยังเก็บไฟล์ ${input.filename} เข้าคลังไม่สำเร็จครับ ระบบ Cloudflare R2 ยังไม่พร้อม กรุณาลองส่งใหม่อีกครั้งภายหลัง`,
     )];
   }
   const asset = await deps.repo.addAsset({
@@ -489,7 +489,7 @@ export async function handleFile(
     lineMessageId: input.messageId ?? null,
   });
   const messages = [textWithPostbacks(
-    `ได้รับไฟล์ ${input.filename} และเก็บไว้ในคลังแล้วค่ะ ต้องการให้ทำอะไรกับไฟล์นี้คะ?`,
+    `ได้รับไฟล์ ${input.filename} และเก็บไว้ในคลังแล้วครับ ต้องการให้ทำอะไรกับไฟล์นี้ครับ?`,
     [
       { label: "เก็บเข้าคลัง", data: `action=file_save&id=${encodeURIComponent(asset.id)}`, displayText: "เก็บเข้าคลัง" },
       { label: "วิเคราะห์ไฟล์", data: `action=file_analyze&id=${encodeURIComponent(asset.id)}`, displayText: "วิเคราะห์ไฟล์" },
