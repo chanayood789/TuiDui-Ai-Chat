@@ -393,6 +393,10 @@ export async function handlePostback(userId: string, data: string, deps: BotDeps
   } else if (action === "file_save") {
     const user = await deps.repo.ensureUser(userId, { morningSummaryTime: deps.config.morningSummaryDefault });
     const pending = activePending(user.pendingAction, now);
+    if (user.pendingAction?.type === "media" && !pending) {
+      await deps.files.remove?.(user.pendingAction.blobPathname);
+      await deps.repo.setPending(userId, null);
+    }
     if (id) {
       const asset = (await deps.repo.listAssets(userId)).find((item) => item.id === id && item.kind === "file");
       messages = [textMessage(asset ? `ไฟล์ ${asset.filename || asset.title || "นี้"} อยู่ในคลังแล้วครับ` : "ไม่พบไฟล์นี้ในคลังแล้วครับ")];
@@ -402,6 +406,10 @@ export async function handlePostback(userId: string, data: string, deps: BotDeps
   } else if (action === "file_analyze") {
     const user = await deps.repo.ensureUser(userId, { morningSummaryTime: deps.config.morningSummaryDefault });
     const pending = activePending(user.pendingAction, now);
+    if (user.pendingAction?.type === "media" && !pending) {
+      await deps.files.remove?.(user.pendingAction.blobPathname);
+      await deps.repo.setPending(userId, null);
+    }
     if (id) messages = await analyzeStoredFile(deps, userId, id);
     else if (pending?.type === "media") {
       const result = await analyzePendingFile(deps, userId, pending);
