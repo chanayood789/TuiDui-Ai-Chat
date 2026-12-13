@@ -67,7 +67,7 @@ describe("automatic LINE image archive", () => {
     ctx.deps.ai.describeImage = async () => "นี่คือใบเสร็จค่าไฟ";
     await stage(ctx, "img1");
     const analyzed = await handlePostback("U1", "action=img_analyze&mid=img1", ctx.deps);
-    expect(plain(analyzed)).toContain("อยู่ในคลังแล้ว");
+    expect(plain(analyzed)).toContain("เก็บอยู่ในคลังเรียบร้อยแล้ว");
     expect(plain(analyzed)).toContain("ใบเสร็จค่าไฟ");
     expect(await ctx.repo.listAssets("U1")).toHaveLength(1);
   });
