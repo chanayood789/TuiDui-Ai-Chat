@@ -33,13 +33,14 @@ describe("automatic LINE image archive", () => {
     });
     expect((await ctx.repo.getPendingImage("U1"))?.lineMessageId).toBe("img1");
     expect(plain(asked)).toContain("เก็บรูปเข้าคลังให้แล้ว");
-    expect(plain(asked)).toContain("สร้างลิงก์เปิดไม่ได้");
+    expect(plain(asked)).not.toContain("https://");
+    expect(plain(asked)).toContain("ต้องการให้ทำอะไรกับรูปนี้");
     const message = asked[0];
     expect(message?.type).toBe("text");
     if (message?.type === "text") {
       expect(postbackData(message)).toEqual([
+        "action=img_save&mid=img1",
         "action=img_analyze&mid=img1",
-        "action=img_remind&mid=img1",
       ]);
     }
   });
