@@ -45,7 +45,7 @@ export interface AiClient {
   readonly enabled: boolean;
   readonly provider: AiProviderName | "none";
   chat(input: ChatRequest): Promise<string>;
-  describeImage(input: { mimeType: string; bytes: Uint8Array }): Promise<string>;
+  describeImage(input: { mimeType: string; bytes: Uint8Array; prompt?: string }): Promise<string>;
   summarizeDocument(input: { filename: string; text: string; pdfBytes?: Uint8Array }): Promise<string>;
 }
 
@@ -644,8 +644,8 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
     enabled: true,
     provider,
     chat,
-    async describeImage({ mimeType, bytes }) {
-      const prompt = IMAGE_PROMPT;
+    async describeImage({ mimeType, bytes, prompt: customPrompt }) {
+      const prompt = customPrompt?.trim() || IMAGE_PROMPT;
       if (provider === "gemini") {
         const result = await geminiWithFallback({
           config,

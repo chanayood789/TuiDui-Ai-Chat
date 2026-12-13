@@ -4,8 +4,10 @@ import type {
   MemoryRecord,
   MessageRecord,
   NewAsset,
+  NewPendingImage,
   NewReminder,
   PendingAction,
+  PendingImageRecord,
   ReminderPatch,
   ReminderRecord,
   UserProfilePatch,
@@ -32,6 +34,7 @@ export class MemoryRepository implements Repository {
   memories: MemoryRecord[] = [];
   reminders: ReminderRecord[] = [];
   assets: AssetRecord[] = [];
+  pendingImages = new Map<string, PendingImageRecord>();
   deliveries = new Set<string>();
   events = new Set<string>();
 
@@ -208,6 +211,46 @@ export class MemoryRepository implements Repository {
     return asset;
   }
 
+  async findImageAssetByMessage(lineUserId: string, lineMessageId: string): Promise<AssetRecord | null> {
+    return (
+      this.assets.find(
+        (asset) => asset.lineUserId === lineUserId && asset.kind === "image" && asset.lineMessageId === lineMessageId,
+      ) ?? null
+    );
+  }
+
+  async addImageAsset(input: NewAsset): Promise<{ asset: AssetRecord; created: boolean }> {
+    if (input.lineMessageId) {
+      const existing = await this.findImageAssetByMessage(input.lineUserId, input.lineMessageId);
+      if (existing) return { asset: existing, created: false };
+    }
+    return { asset: await this.addAsset(input), created: true };
+  }
+
+  async upsertPendingImage(input: NewPendingImage): Promise<PendingImageRecord> {
+    const record: PendingImageRecord = {
+      lineUserId: input.lineUserId,
+      lineMessageId: input.lineMessageId,
+      contentType: input.contentType,
+      blobUrl: input.blobUrl ?? null,
+      blobPathname: input.blobPathname ?? null,
+      createdAt: input.createdAt,
+    };
+    this.pendingImages.set(input.lineUserId, record);
+    return record;
+  }
+
+  async getPendingImage(lineUserId: string): Promise<PendingImageRecord | null> {
+    return this.pendingImages.get(lineUserId) ?? null;
+  }
+
+  async clearPendingImage(lineUserId: string, lineMessageId?: string): Promise<void> {
+    const current = this.pendingImages.get(lineUserId);
+    if (!current) return;
+    if (lineMessageId && current.lineMessageId !== lineMessageId) return;
+    this.pendingImages.delete(lineUserId);
+  }
+
   async listAssets(lineUserId: string): Promise<AssetRecord[]> {
     return this.assets
       .filter((asset) => asset.lineUserId === lineUserId)
@@ -252,5 +295,6 @@ export class MemoryRepository implements Repository {
     this.memories = this.memories.filter((memory) => memory.lineUserId !== lineUserId);
     this.reminders = this.reminders.filter((reminder) => reminder.lineUserId !== lineUserId);
     this.assets = this.assets.filter((asset) => asset.lineUserId !== lineUserId);
+    this.pendingImages.delete(lineUserId);
   }
 }

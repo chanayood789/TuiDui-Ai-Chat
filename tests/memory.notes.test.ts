@@ -53,16 +53,18 @@ describe("memory and notes", () => {
     expect(await ctx.repo.listMemories("U1")).toHaveLength(0);
   });
 
-  it("stores an image summary without blob when the token is unset", async () => {
+  it("stores an image summary without blob when the token is unset, only after the user saves", async () => {
     const ctx = createTestDeps();
     ctx.enableAi();
-    const messages = await handleImage(
-      "U1",
-      { messageId: "img1", bytes: new Uint8Array([1, 2, 3, 4]), contentType: "image/jpeg" },
-      ctx.deps,
-    );
-    expect(plain(messages)).toContain("ใบเสร็จ");
+    const bytes = Buffer.from([1, 2, 3, 4]);
+    ctx.line.contents.set("img1", { data: bytes, contentType: "image/jpeg" });
+    const asked = await handleImage("U1", { messageId: "img1", bytes, contentType: "image/jpeg" }, ctx.deps);
+    expect(plain(asked)).not.toContain("เข้าคลังแล้ว");
+    expect(await ctx.repo.listAssets("U1")).toHaveLength(0);
+    const saved = await handlePostback("U1", "action=img_save&mid=img1", ctx.deps);
+    expect(plain(saved)).toContain("ใบเสร็จ");
     const assets = await ctx.repo.listAssets("U1");
+    expect(assets).toHaveLength(1);
     expect(assets[0]?.kind).toBe("image");
     expect(assets[0]?.blobUrl).toBeNull();
     expect(assets[0]?.summary).toContain("ใบเสร็จ");

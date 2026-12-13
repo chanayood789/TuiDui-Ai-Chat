@@ -2,7 +2,17 @@ export type Recurrence = "daily" | "weekly" | "monthly";
 export type ReminderStatus = "active" | "done" | "cancelled";
 export type AssetKind = "note" | "image" | "file";
 export type AiMode = "auto" | "fast" | "deep";
-export type TalkTone = "friendly" | "close";
+export type TalkTone = "friendly" | "close" | "bestie";
+
+/** Unknown or legacy values stay on the original default. */
+export function parseTalkTone(value: unknown): TalkTone | null {
+  if (value === "friendly" || value === "close" || value === "bestie") return value;
+  return null;
+}
+
+export function coerceTalkTone(value: unknown): TalkTone {
+  return parseTalkTone(value) ?? "friendly";
+}
 
 export type PendingAction =
   | { type: "wipe"; expiresAt: string }
@@ -123,4 +133,23 @@ export interface NewAsset {
   blobUrl?: string | null;
   blobPathname?: string | null;
   lineMessageId?: string | null;
+}
+
+/** One staged LINE image per user. Survives a new serverless invocation. */
+export interface PendingImageRecord {
+  lineUserId: string;
+  lineMessageId: string;
+  contentType: string;
+  blobUrl: string | null;
+  blobPathname: string | null;
+  createdAt: Date;
+}
+
+export interface NewPendingImage {
+  lineUserId: string;
+  lineMessageId: string;
+  contentType: string;
+  blobUrl?: string | null;
+  blobPathname?: string | null;
+  createdAt: Date;
 }

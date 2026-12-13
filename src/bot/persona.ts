@@ -1,3 +1,4 @@
+import type { TalkTone } from "@/src/db/types";
 import { formatBkkFullThai } from "@/src/time/bangkok";
 
 export const PERSONA = `คุณคือ "ตุ๋ยดุ้ย" ผู้ช่วยส่วนตัวใน LINE สำหรับผู้ใช้ ครอบครัว และเพื่อนสนิท
@@ -18,7 +19,9 @@ export function helpText(): string {
     "• ด่วน: เติม \"ด่วน\" หรือ \"ห้ามพลาด\" แล้วจะทวงซ้ำจนกว่าจะกดเรียบร้อย",
     "• ดู แก้ ยกเลิก: \"มีเตือนอะไรบ้าง\" / \"เลื่อนเตือน...เป็น...\" / \"ยกเลิกเตือน...\"",
     "• จำไว้: \"จำไว้ว่า ฉันแพ้กุ้ง\" แล้วถาม \"จำได้ไหมว่าฉันแพ้อะไร\"",
-    "• จดโน้ต: \"จดไว้ว่า ...\" หรือส่งรูปกับไฟล์ PDF",
+    "• จดโน้ต: \"จดไว้ว่า ...\" หรือส่งไฟล์ PDF",
+    "• ส่งรูป: ตุ๋ยดุ้ยจะถามก่อนว่าจะเก็บ วิเคราะห์ หรือตั้งเตือน",
+    "• สไตล์คุย: \"โหมดสนิทที่สุด\" หรือ \"โหมดปกติ\"",
     "• ค้นในคลัง: \"หาโน้ต...\" \"หารูป...\" \"หาไฟล์...\"",
     "• ค้นเน็ต: \"ข่าววันนี้\" \"ราคาทอง\" \"อากาศ\" หรือพิมพ์ \"ค้นหา\"",
     "• คิดลึก: ขึ้นต้นด้วย /pro เช่น \"/pro วิเคราะห์สัญญานี้\"",
@@ -34,8 +37,38 @@ export function aiModeLabel(mode: "auto" | "fast" | "deep"): string {
   return "อัตโนมัติ (แนะนำ)";
 }
 
-export function toneLabel(tone: "friendly" | "close"): string {
-  return tone === "close" ? "เพื่อนสนิทแบบเป็นกันเอง" : "สุภาพเป็นกันเอง";
+export function toneLabel(tone: TalkTone): string {
+  if (tone === "bestie") return "สนิทที่สุด (มึง-กู)";
+  if (tone === "close") return "เพื่อนสนิทแบบเป็นกันเอง";
+  return "สุภาพเป็นกันเอง";
+}
+
+export function voiced(tone: TalkTone, friendly: string, close: string, bestie: string): string {
+  if (tone === "bestie") return bestie;
+  if (tone === "close") return close;
+  return friendly;
+}
+
+export const BESTIE_TONE_RULES = `สไตล์การคุย: สนิทที่สุด (มึง-กู)
+เมื่อสไตล์นี้ทำงาน ให้ถือว่าคำสั่งนี้สำคัญกว่าคำสั่งสุภาพค่ะ/คะในบุคลิกด้านบน และห้ามลงท้ายด้วยค่ะ/คะ/นะคะ
+พูดภาษาไทยแบบเพื่อนสนิทกันมาทั้งชีวิต อบอุ่น ตลก ซื่อสัตย์ และคอยซัพพอร์ต
+แทนตัวเองว่ากู และเรียกผู้ใช้ว่ามึง ถ้ามีชื่อเล่นให้เรียกชื่อเล่นสลับกับมึงตามธรรมชาติ ห้ามเพิกเฉยชื่อเล่น
+ใช้คำสแลงเล่นๆ ได้ตามจังหวะ เช่น ว่ะ เว้ย มึง กู เห้ย เชี่ย โคตร เออ จัดไป
+ยังต้องตอบให้ช่วยจริง ถูกต้อง ละเอียด และครบถ้วน ห้ามแกล้งโง่ ห้ามปฏิเสธการช่วยเหลือ และห้ามตอบมั่ว
+ห้ามด่าทอ ห้ามคุกคาม ห้ามกลั่นแกล้ง และห้ามชักไปสู่ความเกลียดชังหรือเนื้อหาอันตราย
+สไตล์มึง-กูไม่ยกเว้นกฎความซื่อสัตย์เรื่องเตือน ความจำ และโน้ต และไม่ยกเว้นกฎแหล่งอ้างอิง: ห้ามแต่งแหล่งที่มา ถ้ามีแหล่งอ้างอิงให้คงไว้`;
+
+export function toneChangedText(tone: TalkTone, nickname?: string | null): string {
+  const name = nickname?.trim();
+  if (tone === "bestie") {
+    return name
+      ? `จัดไปเว้ย ${name} ต่อไปกูคุยกับมึงแบบสนิทที่สุด ใช้มึง-กูได้เลย`
+      : "จัดไปเว้ย ต่อไปกูคุยกับมึงแบบสนิทที่สุด ใช้มึง-กูได้เลย";
+  }
+  if (tone === "close") {
+    return name ? `ได้เลยนะ ${name} ตุ๋ยดุ้ยจะคุยแบบเพื่อนสนิท เป็นธรรมชาติ` : "ได้เลยนะ ตุ๋ยดุ้ยจะคุยแบบเพื่อนสนิท เป็นธรรมชาติ";
+  }
+  return name ? `ได้ค่ะ ${name} ตุ๋ยดุ้ยกลับมาพูดสุภาพเป็นกันเองแล้วนะคะ` : "ได้ค่ะ ตุ๋ยดุ้ยกลับมาพูดสุภาพเป็นกันเองแล้วนะคะ";
 }
 
 export function greetText(): string {
@@ -61,10 +94,10 @@ export const REMINDER_HONESTY_RULES = `กฎความซื่อสัต�
 - ถ้าผู้ใช้บอกว่าเตือนไม่ทำงาน เช่น "ไม่เห็นเตือน" หรือ "ทำไมไม่เตือน" ให้ช่วยโดยไม่แต่งเรื่องขึ้นเอง แนะนำให้เปิดแท็บ "วันนี้" ใน /app หรือพิมพ์ "มีเตือนอะไรบ้าง" และบอกว่าเตือนที่บันทึกแล้วจะได้รับการยืนยันชื่อเรื่องและเวลากลับไปเสมอ
 - ให้ถือว่าเตือนมีจริงก็ต่อเมื่อปรากฏในรายการ "เตือนที่ยังเปิดอยู่" เท่านั้น แม้ข้อความก่อนหน้าในแชทจะเคยบอกว่าตั้งให้แล้ว`;
 
-export function dateTimeText(now: Date, nickname?: string | null, tone?: "friendly" | "close"): string {
+export function dateTimeText(now: Date, nickname?: string | null, tone?: TalkTone): string {
   const when = formatBkkFullThai(now);
   const name = nickname?.trim();
-  const particle = tone === "close" ? "นะ" : "ค่ะ";
+  const particle = tone === "bestie" ? "เว้ย" : tone === "close" ? "นะ" : "ค่ะ";
   return name ? `ตอนนี้${when} ${particle} ${name}` : `ตอนนี้${when} ${particle}`;
 }
 
@@ -73,18 +106,22 @@ export function buildSystemPrompt(input: {
   reminders: string[];
   notes: string[];
   nickname?: string | null;
-  tone?: "friendly" | "close";
+  tone?: TalkTone;
   now?: Date;
 }): string {
   const now = input.now ?? new Date();
   const block = (lines: string[]) => (lines.length ? lines.map((line) => `- ${line}`).join("\n") : "- ยังไม่มี");
   const toneLine =
-    input.tone === "close"
-      ? "สไตล์การคุย: เพื่อนสนิทแบบเป็นกันเอง อบอุ่น เป็นธรรมชาติ ยังไม่หยาบคาย"
-      : "สไตล์การคุย: สุภาพเป็นกันเอง ใช้ค่ะ/คะ นุ่มนวล";
+    input.tone === "bestie"
+      ? BESTIE_TONE_RULES
+      : input.tone === "close"
+        ? "สไตล์การคุย: เพื่อนสนิทแบบเป็นกันเอง อบอุ่น เป็นธรรมชาติ ยังไม่หยาบคาย"
+        : "สไตล์การคุย: สุภาพเป็นกันเอง ใช้ค่ะ/คะ นุ่มนวล";
   const nameLine = input.nickname?.trim()
     ? `ชื่อเล่นที่ให้เรียกผู้ใช้: ${input.nickname.trim()}`
-    : "ยังไม่มีชื่อเล่น ให้เรียกผู้ใช้ว่าคุณ";
+    : input.tone === "bestie"
+      ? "ยังไม่มีชื่อเล่น ให้เรียกผู้ใช้ว่ามึง"
+      : "ยังไม่มีชื่อเล่น ให้เรียกผู้ใช้ว่าคุณ";
   return `เวลาปัจจุบัน (เวลาประเทศไทย): ${formatBkkFullThai(now)}
 ตอบคำถามเรื่องวัน วันที่ เวลา วันนี้ พรุ่งนี้ เมื่อวาน จากเวลาปัจจุบันด้านบนนี้เท่านั้น ห้ามเดาเองเด็ดขาด
 
