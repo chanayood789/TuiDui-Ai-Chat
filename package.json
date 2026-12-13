@@ -11,7 +11,8 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "prebuild": "node scripts/sync-rich-menu.cjs"
   },
   "dependencies": {
     "@line/bot-sdk": "^11.5.0",
