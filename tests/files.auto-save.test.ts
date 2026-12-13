@@ -24,6 +24,7 @@ describe("LINE file confirmation flow", () => {
     expect(plain(response)).not.toContain("https://");
     const assets = await ctx.repo.listAssets("U1");
     expect(assets).toHaveLength(0);
+    expect((await ctx.repo.ensureUser("U1", { morningSummaryTime: "08:00" })).pendingAction?.type).toBe("media");
     const message = response[0];
     expect(message?.type).toBe("text");
     if (message?.type === "text") {
@@ -35,6 +36,19 @@ describe("LINE file confirmation flow", () => {
     const saved = await handlePostback("U1", "action=file_save", ctx.deps);
     expect(plain(saved)).toContain("เก็บไฟล์ test.txt เข้าคลังเรียบร้อย");
     expect(await ctx.repo.listAssets("U1")).toHaveLength(1);
+  });
+
+  it("does not add a vault record when the user chooses analyze", async () => {
+    const ctx = createTestDeps();
+    ctx.enableAi();
+    const text = "เนื้อหาตัวอย่างสำหรับการทดสอบวิเคราะห์ไฟล์ในระบบตุ๋ยดุ้ย โดยมีรายละเอียดมากพอให้ตัวอ่านเอกสารส่งต่อไปยัง AI เพื่อสรุป";
+    ctx.deps.files = { async save(input) { return { stored: true, url: null, pathname: `tuidui/U1/${input.filename}` }; } };
+    ctx.line.contents.set("file-analysis", { data: Buffer.from(text), contentType: "text/plain" });
+    ctx.deps.ai.summarizeDocument = async () => "สรุปเนื้อหาไฟล์ทดสอบ";
+    await handleFile("U1", { messageId: "file-analysis", filename: "notes.txt", bytes: Buffer.from(text), contentType: "text/plain" }, ctx.deps);
+    const analyzed = await handlePostback("U1", "action=file_analyze", ctx.deps);
+    expect(plain(analyzed)).toContain("สรุปเนื้อหาไฟล์ทดสอบ");
+    expect(await ctx.repo.listAssets("U1")).toHaveLength(0);
   });
 
   it("does not add a vault record or claim success when staging upload fails", async () => {
