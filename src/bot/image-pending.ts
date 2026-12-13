@@ -342,7 +342,14 @@ export async function runImageAction(input: {
         ),
       ];
     }
-    const summary = await describeFor(input.deps, loaded, analyzePrompt(input.instruction, tone), tone, "analyze");
+    const summary = await describeFor(
+      input.deps,
+      loaded,
+      analyzePrompt(input.instruction, tone),
+      tone,
+      "analyze",
+      shouldSearchImageFacts(input.instruction),
+    );
     if (!summary) {
       return [
         textWithPostbacks(
@@ -389,6 +396,7 @@ async function describeFor(
   prompt: string,
   tone: TalkTone,
   kind: "analyze" | "save" | "remind",
+  webSearch = false,
 ): Promise<string | null> {
   if (!deps.ai.enabled) {
     if (kind === "save") {
@@ -413,7 +421,6 @@ async function describeFor(
     return null;
   }
   try {
-    const webSearch = kind === "analyze" && shouldSearchImageFacts(prompt);
     return await deps.ai.describeImage({ mimeType: loaded.contentType || "image/jpeg", bytes: loaded.bytes, prompt, webSearch });
   } catch (error) {
     console.error("image describe failed", error instanceof Error ? error.message : error);
