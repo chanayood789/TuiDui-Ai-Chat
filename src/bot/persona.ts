@@ -147,6 +147,8 @@ ${nameLine}
 
 ${REMINDER_HONESTY_RULES}
 
+${STORAGE_AND_DATE_RULES}
+
 ความจำที่เกี่ยวข้อง:
 ${block(input.memories)}
 
