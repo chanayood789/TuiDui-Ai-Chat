@@ -26,13 +26,12 @@ function desiredBody(liffId) {
     name: "ตุ๋ยดุ้ย",
     chatBarText: "เมนูตุ๋ยดุ้ย",
     areas: [
-      { bounds: { x: 0, y: 0, width: 1250, height: 1120 }, action: appAction("ตั้งเตือน", "?add=1", liffId) },
-      { bounds: { x: 1250, y: 0, width: 1250, height: 560 }, action: appAction("ค้นหาเน็ตเรียลไทม์", "?tab=vault", liffId) },
-      { bounds: { x: 1250, y: 560, width: 1250, height: 560 }, action: appAction("โหมดคิดลึก Gemini 4", "?tab=settings", liffId) },
-      { bounds: { x: 0, y: 1120, width: 625, height: 566 }, action: appAction("วันนี้", "?tab=today", liffId) },
-      { bounds: { x: 625, y: 1120, width: 625, height: 566 }, action: appAction("โน้ต/ไฟล์", "?tab=vault", liffId) },
-      { bounds: { x: 1250, y: 1120, width: 625, height: 566 }, action: appAction("ตั้งค่า", "?tab=settings", liffId) },
-      { bounds: { x: 1875, y: 1120, width: 625, height: 566 }, action: appAction("วิธีใช้", "", liffId) },
+      { bounds: { x: 0, y: 0, width: 1385, height: 1035 }, action: appAction("ตุ๋ยดุ้ยช่วยได้", "", liffId) },
+      { bounds: { x: 1385, y: 0, width: 1115, height: 1035 }, action: appAction("ค้นหาเน็ตเรียลไทม์", "?tab=vault", liffId) },
+      { bounds: { x: 0, y: 1035, width: 625, height: 651 }, action: appAction("วันนี้", "?tab=today", liffId) },
+      { bounds: { x: 625, y: 1035, width: 625, height: 651 }, action: appAction("โน้ต/ไฟล์", "?tab=vault", liffId) },
+      { bounds: { x: 1250, y: 1035, width: 625, height: 651 }, action: appAction("ตั้งค่า", "?tab=settings", liffId) },
+      { bounds: { x: 1875, y: 1035, width: 625, height: 651 }, action: appAction("วิธีใช้", "", liffId) },
     ],
   };
 }
@@ -101,11 +100,11 @@ async function main() {
   if (!created.richMenuId) throw new Error("LINE did not return a rich menu id.");
 
   try {
-    const image = await fs.readFile("public/rich-menu.png");
-    const contentType = image[0] === 0x89 && image[1] === 0x50 ? "image/png" : "image/jpeg";
+    const image = await fs.readFile("public/rich-menu.jpg");
+    if (image.byteLength > 1_000_000) throw new Error("public/rich-menu.jpg exceeds LINE's 1 MB image limit.");
     await lineRequest(`https://api-data.line.me/v2/bot/richmenu/${created.richMenuId}/content`, token, {
       method: "POST",
-      headers: { "Content-Type": contentType },
+      headers: { "Content-Type": "image/jpeg" },
       body: image,
     });
     await lineRequest(`https://api.line.me/v2/bot/user/all/richmenu/${created.richMenuId}`, token, {
