@@ -1053,6 +1053,45 @@
   .td-cta:active { transform: none; }
 }
 
+.td-upload {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  margin: 0 0 12px;
+  min-height: 48px;
+  border: 0;
+  border-radius: 18px;
+  background: linear-gradient(180deg, #8fd0ff 0%, var(--sky) 55%, var(--sky-deep) 100%);
+  color: #ffffff;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 4px 0 #0d4e9e, inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+.td-upload:focus-within {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.td-upload:has(input:disabled) {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.td-upload input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 @media (max-width: 380px) {
   .td-user { display: none; }
   .td-tabs button { font-size: 0.66rem; }

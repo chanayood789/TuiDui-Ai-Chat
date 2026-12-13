@@ -258,6 +258,16 @@ export class MemoryRepository implements Repository {
       .slice(0, 200);
   }
 
+  async getAsset(lineUserId: string, assetId: string): Promise<AssetRecord | null> {
+    return this.assets.find((asset) => asset.id === assetId && asset.lineUserId === lineUserId) ?? null;
+  }
+
+  async listStoredFiles(lineUserId: string): Promise<Array<{ blobUrl: string | null; blobPathname: string | null }>> {
+    return this.assets
+      .filter((asset) => asset.lineUserId === lineUserId && (asset.blobUrl || asset.blobPathname))
+      .map((asset) => ({ blobUrl: asset.blobUrl, blobPathname: asset.blobPathname }));
+  }
+
   async deleteAsset(lineUserId: string, assetId: string): Promise<boolean> {
     const before = this.assets.length;
     this.assets = this.assets.filter((asset) => !(asset.id === assetId && asset.lineUserId === lineUserId));

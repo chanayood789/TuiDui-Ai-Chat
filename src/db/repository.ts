@@ -36,6 +36,9 @@ export interface Repository {
   addImageAsset(input: NewAsset): Promise<{ asset: AssetRecord; created: boolean }>;
   findImageAssetByMessage(lineUserId: string, lineMessageId: string): Promise<AssetRecord | null>;
   listAssets(lineUserId: string): Promise<AssetRecord[]>;
+  getAsset(lineUserId: string, id: string): Promise<AssetRecord | null>;
+  /** Every stored object for this user, including rows older than the vault list. */
+  listStoredFiles(lineUserId: string): Promise<Array<{ blobUrl: string | null; blobPathname: string | null }>>;
   deleteAsset(lineUserId: string, id: string): Promise<boolean>;
   upsertPendingImage(input: NewPendingImage): Promise<PendingImageRecord>;
   getPendingImage(lineUserId: string): Promise<PendingImageRecord | null>;

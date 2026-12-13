@@ -1,5 +1,7 @@
+import { healthBody } from "@/src/config";
+
 export const dynamic = "force-dynamic";
 
 export function GET(): Response {
-  return Response.json({ ok: true, service: "tuidui" });
+  return Response.json(healthBody());
 }

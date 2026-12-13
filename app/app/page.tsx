@@ -84,12 +84,30 @@ class ApiError extends Error {
   }
 }
 
+function storedFileHref(token: string, id: string, blobUrl: string | null): string | null {
+  if (!blobUrl) return null;
+  if (/^https?:\/\//i.test(blobUrl)) return blobUrl;
+  if (blobUrl.startsWith("r2://")) return `/api/app/vault/${encodeURIComponent(id)}/file?t=${encodeURIComponent(token)}`;
+  return null;
+}
+
+function OpenFileLink({ token, id, blobUrl }: { token: string; id: string; blobUrl: string | null }) {
+  const href = storedFileHref(token, id, blobUrl);
+  if (!href) return null;
+  return (
+    <a className="td-link-btn" href={href} target="_blank" rel="noreferrer" referrerPolicy="no-referrer">
+      เปิดไฟล์
+    </a>
+  );
+}
+
 async function api<T>(path: string, token: string, init?: RequestInit): Promise<T> {
+  const isForm = typeof FormData !== "undefined" && init?.body instanceof FormData;
   const response = await fetch(path, {
     ...init,
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(init?.body ? { "Content-Type": "application/json" } : {}),
+      ...(init?.body && !isForm ? { "Content-Type": "application/json" } : {}),
       ...(init?.headers ?? {}),
     },
   });
@@ -536,6 +554,7 @@ function Shell({
           {error ? <div className="td-banner" role="alert">{error}</div> : null}
           {tab === "today" ? (
             <TodayPane
+              token={token}
               data={todayForDate}
               date={date}
               now={now}
@@ -556,10 +575,21 @@ function Shell({
           ) : null}
           {tab === "vault" ? (
             <VaultPane
+              token={token}
               data={vault}
               busy={busy}
               pending={!vault && !error}
               failed={!vault && Boolean(error)}
+              onUpload={(file) =>
+                run(async () => {
+                  const body = new FormData();
+                  body.set("file", file);
+                  const result = await api<{ stored: boolean }>("/api/app/vault/upload", token, { method: "POST", body });
+                  await refreshVault();
+                  await refreshToday();
+                  if (!result.stored) throw new Error("บันทึกรายการแล้ว แต่ยังไม่ได้ตั้งที่เก็บไฟล์ค่ะ");
+                }, "เก็บไฟล์แล้วค่ะ")
+              }
               onDelete={(id, kind) =>
                 run(async () => {
                   await api(`/api/app/vault/${id}?kind=${kind}`, token, { method: "DELETE" });
@@ -633,6 +663,7 @@ function Shell({
 }
 
 function TodayPane({
+  token,
   data,
   date,
   now,
@@ -645,6 +676,7 @@ function TodayPane({
   onReminder,
   onAction,
 }: {
+  token: string;
   data: TodayData | null;
   date: string;
   now: Date;
@@ -769,7 +801,7 @@ function TodayPane({
               <h3>{asset.title}</h3>
               {asset.summary ? <p className="td-meta">{asset.summary}</p> : null}
               <p className="td-meta">{asset.when}</p>
-              {asset.blobUrl ? <a className="td-link-btn" href={asset.blobUrl} target="_blank" rel="noreferrer">เปิดไฟล์</a> : null}
+              <OpenFileLink token={token} id={asset.id} blobUrl={asset.blobUrl} />
             </article>
           ))}
         </details>
@@ -859,16 +891,20 @@ function assetKindLabel(asset: { kind: string; mimeType?: string | null; filenam
 }
 
 function VaultPane({
+  token,
   data,
   busy,
   pending,
   failed,
+  onUpload,
   onDelete,
 }: {
+  token: string;
   data: VaultData | null;
   busy: boolean;
   pending: boolean;
   failed: boolean;
+  onUpload: (file: File) => void;
   onDelete: (id: string, kind: "memory" | "asset") => void;
 }) {
   const [query, setQuery] = useState("");
@@ -925,6 +961,19 @@ function VaultPane({
 
   return (
     <>
+      <label className="td-upload">
+        อัปโหลดรูปหรือ PDF
+        <input
+          type="file"
+          accept="image/jpeg,image/png,image/webp,image/gif,application/pdf"
+          disabled={busy}
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.currentTarget.value = "";
+            if (file) onUpload(file);
+          }}
+        />
+      </label>
       <div className="td-search-wrap">
         <Icon name="search" size={18} />
         <input className="td-search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="ค้นในคลัง" aria-label="ค้นในคลัง" type="search" enterKeyHint="search" />
@@ -958,7 +1007,7 @@ function VaultPane({
           <h3>{item.kind === "memory" ? item.body : item.title}</h3>
           {item.kind !== "memory" && item.body ? <p className="td-meta">{item.body}</p> : null}
           <div className="td-actions">
-            {item.blobUrl ? <a className="td-link-btn" href={item.blobUrl} target="_blank" rel="noreferrer">เปิดไฟล์</a> : null}
+            <OpenFileLink token={token} id={item.id} blobUrl={item.blobUrl} />
             <button type="button" className="td-btn-delete" disabled={busy} onClick={() => onDelete(item.id, item.deleteKind)}>
               <Icon name="trash" size={16} />
               ลบ

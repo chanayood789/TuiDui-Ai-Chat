@@ -74,8 +74,13 @@ export function createTestDeps(now = NOW) {
     ai: disabledAi,
     line,
     files: {
+      provider: "none",
       async save() {
-        return { stored: false, url: null, pathname: null };
+        return { stored: false, url: null, pathname: null, provider: "none" };
+      },
+      async remove() {},
+      async open() {
+        return null;
       },
     },
     now: () => clock,

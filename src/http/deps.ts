@@ -16,7 +16,11 @@ export function getBotDeps(): BotDeps {
     repo: createPostgresRepository(config.databaseUrl),
     ai: createAiClient(config),
     line: createLineGateway(config.lineChannelAccessToken, { appBaseUrl: config.appBaseUrl }),
-    files: createFileStore(config.blobToken, config.blobAccess),
+    files: createFileStore({
+      blobToken: config.blobToken,
+      blobAccess: config.blobAccess,
+      r2: config.r2,
+    }),
     now: () => new Date(),
   };
   return cached;

@@ -1,5 +1,7 @@
 import type { BotDeps } from "@/src/bot/types";
 import type { PendingImageRecord, TalkTone } from "@/src/db/types";
+import { savedFileSuffix } from "@/src/files/names";
+import { removeStoredFiles } from "@/src/files/vault";
 import { textMessage, textWithPostbacks } from "@/src/line/messages";
 import type { LineMessage } from "@/src/line/types";
 import { voiced } from "@/src/bot/persona";
@@ -177,6 +179,7 @@ export async function stageIncomingImage(
   deps: BotDeps,
 ): Promise<LineMessage[]> {
   const user = await loadUser(deps, userId);
+  const previous = await deps.repo.getPendingImage(userId);
   const messageId = safeMessageId(input.messageId) ?? `staged-${deps.now().getTime()}`;
   const contentType = (input.contentType || "image/jpeg").split(";")[0]?.trim() || "image/jpeg";
   const stored = await deps.files.save({
@@ -193,24 +196,50 @@ export async function stageIncomingImage(
     blobPathname: stored.pathname,
     createdAt: deps.now(),
   });
+  if (previous && (previous.blobUrl !== stored.url || previous.blobPathname !== stored.pathname)) {
+    await removeStoredFiles(deps.files, [{ url: previous.blobUrl, pathname: previous.blobPathname }]);
+  }
   return [textWithPostbacks(askText(user.tone, user.nickname), imageChoices(messageId))];
+}
+
+async function bytesFromResponse(response: Response, fallbackType: string): Promise<{ bytes: Uint8Array; contentType: string } | null> {
+  if (!response.ok) return null;
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes.byteLength === 0) return null;
+  return { bytes, contentType: fallbackType || response.headers.get("content-type") || "image/jpeg" };
 }
 
 async function loadStagedBytes(
   deps: BotDeps,
   pending: PendingImageRecord,
 ): Promise<{ bytes: Uint8Array; contentType: string } | null> {
-  if (pending.blobUrl) {
+  if (pending.blobUrl && /^https?:\/\//i.test(pending.blobUrl)) {
     try {
-      const response = await fetch(pending.blobUrl);
-      if (response.ok) {
-        const bytes = new Uint8Array(await response.arrayBuffer());
-        if (bytes.byteLength > 0) {
-          return { bytes, contentType: pending.contentType || response.headers.get("content-type") || "image/jpeg" };
-        }
-      }
+      const loaded = await bytesFromResponse(await fetch(pending.blobUrl), pending.contentType || "");
+      if (loaded) return loaded;
     } catch (error) {
       console.error("pending image blob fetch failed", error instanceof Error ? error.message : error);
+    }
+  }
+  if (pending.blobUrl || pending.blobPathname) {
+    try {
+      const opened = await deps.files.open({
+        url: pending.blobUrl,
+        pathname: pending.blobPathname,
+        userId: pending.lineUserId,
+        filename: `image-${pending.lineMessageId}.jpg`,
+        contentType: pending.contentType,
+      });
+      if (opened?.kind === "stream") {
+        const bytes = new Uint8Array(await new Response(opened.stream).arrayBuffer());
+        if (bytes.byteLength > 0) return { bytes, contentType: opened.contentType || pending.contentType || "image/jpeg" };
+      }
+      if (opened?.kind === "redirect") {
+        const loaded = await bytesFromResponse(await fetch(opened.url), pending.contentType || "");
+        if (loaded) return loaded;
+      }
+    } catch (error) {
+      console.error("pending image storage read failed", error instanceof Error ? error.message : error);
     }
   }
   try {
@@ -300,6 +329,7 @@ export async function runImageAction(input: {
   const pending = resolved.pending;
 
   if (input.action === "img_dismiss") {
+    await removeStoredFiles(input.deps.files, [{ url: pending.blobUrl, pathname: pending.blobPathname }]);
     await input.deps.repo.clearPendingImage(input.userId, messageId);
     return [
       textMessage(
@@ -429,9 +459,11 @@ async function saveImage(
   });
   await deps.repo.clearPendingImage(userId, pending.lineMessageId);
   if (!created) return [textMessage(alreadySavedText(tone))];
-  const link = asset.blobUrl ? `\n${asset.blobUrl}` : "";
   const lead = voiced(tone, "เก็บรูปเข้าคลังแล้วค่ะ", "เก็บรูปเข้าคลังแล้วนะ", "จัดไป เก็บรูปเข้าคลังแล้วเว้ย");
-  return [textMessage(`${lead}\n${summary}${link}`)];
+  const hint = asset.blobUrl?.startsWith("r2://")
+    ? `\n${voiced(tone, "เปิดดูไฟล์ได้ในแอปค่ะ", "เปิดดูไฟล์ได้ในแอปนะ", "เปิดดูไฟล์ได้ในแอปเว้ย")}`
+    : savedFileSuffix(asset.blobUrl);
+  return [textMessage(`${lead}\n${summary}${hint}`)];
 }
 
 async function remindFromImage(

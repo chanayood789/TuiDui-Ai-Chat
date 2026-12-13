@@ -252,8 +252,13 @@ describe("ask before saving a LINE image", () => {
     const ctx = createTestDeps();
     ctx.enableAi();
     ctx.deps.files = {
+      provider: "vercel-blob",
       async save() {
-        return { stored: true, url: "https://blob.example/a.jpg", pathname: "tuidui/U1/a.jpg" };
+        return { stored: true, url: "https://blob.example/a.jpg", pathname: "tuidui/U1/a.jpg", provider: "vercel-blob" };
+      },
+      async remove() {},
+      async open() {
+        return null;
       },
     };
     ctx.line.getMessageContent = async () => {
