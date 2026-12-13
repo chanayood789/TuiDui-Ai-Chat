@@ -230,6 +230,23 @@ export function createPostgresRepository(databaseUrl: string): Repository {
       await ensure();
     },
 
+    async withStorageLock<T>(operation: () => Promise<T>): Promise<T> {
+      await ensure();
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        await client.query("SELECT pg_advisory_xact_lock($1)", [84216422]);
+        const result = await operation();
+        await client.query("COMMIT");
+        return result;
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      } finally {
+        client.release();
+      }
+    },
+
     async ensureUser(lineUserId, defaults) {
       await ensure();
       await pool.query(
