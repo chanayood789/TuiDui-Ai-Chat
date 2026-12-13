@@ -19,7 +19,8 @@ describe("bestie tone", () => {
     expect(toneLabel("friendly")).toBe("สุภาพเป็นกันเอง");
 
     const friendly = buildSystemPrompt({ memories: [], reminders: [], notes: [], now: NOW });
-    expect(friendly).toContain("สไตล์การคุย: สุภาพเป็นกันเอง ใช้ค่ะ/คะ นุ่มนวล");
+    expect(friendly).toContain("สไตล์การคุย: ผู้ชาย สุภาพเป็นกันเอง ใช้ครับ/นะครับ");
+    expect(friendly).toContain("ห้ามใช้ \"ค่ะ\" \"คะ\" \"นะคะ\"");
     expect(friendly).not.toContain("มึง-กู");
     expect(friendly).toContain(REMINDER_HONESTY_RULES);
 
@@ -72,7 +73,7 @@ describe("bestie tone", () => {
     for (const phrase of politePhrases) {
       await handleText("U1", "/mode bestie", ctx.deps);
       const reply = await handleText("U1", phrase, ctx.deps);
-      expect(plain(reply), phrase).toContain("ค่ะ");
+      expect(plain(reply), phrase).toContain("ครับ");
       expect(plain(reply), phrase).not.toContain("มึง-กู");
       expect((await ctx.repo.ensureUser("U1", { morningSummaryTime: "08:00" })).tone, phrase).toBe("friendly");
     }
