@@ -26,7 +26,7 @@ function appUrls(messages: LineMessage[]): URL[] {
 }
 
 describe("rich menu triggers", () => {
-  it("opens the app directly and keeps search as the only chat action", () => {
+  it("uses personalized chat links when LIFF is not configured and LIFF links when it is", () => {
     expect(RICH_MENU_SIZE).toEqual({ width: 2500, height: 1686 });
     expect(buildAppUri(`${BASE}/`, "", "?tab=today&add=1")).toBe(`${BASE}/app?tab=today&add=1`);
     expect(buildAppUri(BASE, ` ${LIFF_ID} `, "?tab=vault")).toBe(`https://liff.line.me/${LIFF_ID}?tab=vault`);
@@ -34,13 +34,15 @@ describe("rich menu triggers", () => {
     const web = richMenuAreas(BASE, "");
     expect(web.map((area) => area.bounds)).toEqual(BOUNDS);
     expect(web.map((area) => area.action)).toEqual([
-      { type: "uri", label: "ตุ๋ยดุ้ย ช่วยได้", uri: `${BASE}/app?tab=today` },
+      { type: "message", label: "ตุ๋ยดุ้ย ช่วยได้", text: "เปิดหน้าวันนี้" },
       { type: "message", label: "ค้นหาเน็ตเรียลไทม์", text: "ค้นหา" },
-      { type: "uri", label: "วันนี้", uri: `${BASE}/app?tab=today` },
-      { type: "uri", label: "โน้ต/ไฟล์", uri: `${BASE}/app?tab=vault` },
-      { type: "uri", label: "ตั้งค่า", uri: `${BASE}/app?tab=settings` },
+      { type: "message", label: "วันนี้", text: "เปิดหน้าวันนี้" },
+      { type: "message", label: "โน้ต/ไฟล์", text: "เปิดคลังโน้ต" },
+      { type: "message", label: "ตั้งค่า", text: "เปิดตั้งค่า" },
       { type: "uri", label: "วิธีใช้", uri: `${BASE}/` },
     ]);
+    expect(web.slice(0, 1)[0]?.action).toEqual({ type: "message", label: "ตุ๋ยดุ้ย ช่วยได้", text: "เปิดหน้าวันนี้" });
+    expect(JSON.stringify(web)).not.toContain("/app?tab=");
     expect(JSON.stringify(web)).not.toContain("/pro");
     expect(JSON.stringify(web)).not.toContain("โหมดคิดลึก");
 
@@ -54,6 +56,7 @@ describe("rich menu triggers", () => {
       { type: "uri", label: "ตั้งค่า", uri: `https://liff.line.me/${LIFF_ID}?tab=settings` },
       { type: "uri", label: "วิธีใช้", uri: `${BASE}/` },
     ]);
+    expect(liff.slice(0, 5).map((area) => area.action.type)).toEqual(["uri", "message", "uri", "uri", "uri"]);
     expect(liff.some((area) => area.action.type === "message" && area.action.text === "/pro")).toBe(false);
   });
 
