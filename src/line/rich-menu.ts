@@ -30,13 +30,12 @@ export function richMenuAreas(baseUrl: string, liffId = ""): RichMenuArea[] {
     uri: app(query),
   });
   return [
-    { bounds: { x: 0, y: 0, width: 1250, height: 1120 }, action: appAction("ตั้งเตือน", "?add=1") },
-    { bounds: { x: 1250, y: 0, width: 1250, height: 560 }, action: appAction("ค้นหาเน็ตเรียลไทม์", "?tab=vault") },
-    { bounds: { x: 1250, y: 560, width: 1250, height: 560 }, action: appAction("โหมดคิดลึก Gemini 4", "?tab=settings") },
-    { bounds: { x: 0, y: 1120, width: 625, height: 566 }, action: appAction("วันนี้", "?tab=today") },
-    { bounds: { x: 625, y: 1120, width: 625, height: 566 }, action: appAction("โน้ต/ไฟล์", "?tab=vault") },
-    { bounds: { x: 1250, y: 1120, width: 625, height: 566 }, action: appAction("ตั้งค่า", "?tab=settings") },
-    { bounds: { x: 1875, y: 1120, width: 625, height: 566 }, action: appAction("วิธีใช้", "") },
+    { bounds: { x: 0, y: 0, width: 1385, height: 1035 }, action: appAction("ตุ๋ยดุ้ยช่วยได้", "") },
+    { bounds: { x: 1385, y: 0, width: 1115, height: 1035 }, action: appAction("ค้นหาเน็ตเรียลไทม์", "?tab=vault") },
+    { bounds: { x: 0, y: 1035, width: 625, height: 651 }, action: appAction("วันนี้", "?tab=today") },
+    { bounds: { x: 625, y: 1035, width: 625, height: 651 }, action: appAction("โน้ต/ไฟล์", "?tab=vault") },
+    { bounds: { x: 1250, y: 1035, width: 625, height: 651 }, action: appAction("ตั้งค่า", "?tab=settings") },
+    { bounds: { x: 1875, y: 1035, width: 625, height: 651 }, action: appAction("วิธีใช้", "") },
   ];
 }
 
