@@ -19,11 +19,11 @@ async function stage(ctx: ReturnType<typeof createTestDeps>, messageId: string, 
 }
 
 describe("automatic LINE image archive", () => {
-  it("archives the image immediately and keeps it available for follow-up", async () => {
+  it("stages the image and asks before adding it to the vault", async () => {
     const ctx = createTestDeps();
     const asked = await stage(ctx, "img1");
     const assets = await ctx.repo.listAssets("U1");
-    expect(assets).toHaveLength(1);
+    expect(assets).toHaveLength(0);
     expect(assets[0]).toMatchObject({
       kind: "image",
       title: "รูปภาพจาก LINE",
@@ -32,7 +32,7 @@ describe("automatic LINE image archive", () => {
       lineMessageId: "img1",
     });
     expect((await ctx.repo.getPendingImage("U1"))?.lineMessageId).toBe("img1");
-    expect(plain(asked)).toContain("เก็บไว้ในคลังแล้ว");
+    expect(plain(asked)).toContain("ได้รับรูปแล้ว");
     expect(plain(asked)).not.toContain("https://");
     expect(plain(asked)).toContain("ต้องการให้ทำอะไรกับรูปนี้");
     const message = asked[0];
@@ -54,23 +54,23 @@ describe("automatic LINE image archive", () => {
     expect(await ctx.repo.getPendingImage("U1")).toBeNull();
   });
 
-  it("does not duplicate an automatically archived image when the user asks to save it again", async () => {
+  it("adds an image to the vault only after the user chooses save", async () => {
     const ctx = createTestDeps();
     await stage(ctx, "img1");
     const saved = await handleText("U1", "เก็บไว้ในคลัง", ctx.deps);
-    expect(plain(saved)).toContain("ไม่ได้บันทึกซ้ำ");
-    expect(await ctx.repo.listAssets("U1")).toHaveLength(1);
+    expect(plain(saved)).toContain("เก็บรูปเข้าคลังเรียบร้อย");
+    expect(await ctx.repo.listAssets("U1")).toHaveLength(0);
   });
 
-  it("analyzes the image without removing its automatic vault record", async () => {
+  it("analyzes the image without adding it to the vault", async () => {
     const ctx = createTestDeps();
     ctx.enableAi();
     ctx.deps.ai.describeImage = async () => "นี่คือใบเสร็จค่าไฟ";
     await stage(ctx, "img1");
     const analyzed = await handlePostback("U1", "action=img_analyze&mid=img1", ctx.deps);
-    expect(plain(analyzed)).toContain("เก็บอยู่ในคลังเรียบร้อยแล้ว");
+    expect(plain(analyzed)).toContain("วิเคราะห์รูปให้แล้ว");
     expect(plain(analyzed)).toContain("ใบเสร็จค่าไฟ");
-    expect(await ctx.repo.listAssets("U1")).toHaveLength(1);
+    expect(await ctx.repo.listAssets("U1")).toHaveLength(0);
   });
 
   it("creates a reminder from the image while retaining the image in the vault", async () => {
@@ -83,15 +83,15 @@ describe("automatic LINE image archive", () => {
     await stage(ctx, "img1");
     const reminded = await handlePostback("U1", "action=img_remind&mid=img1", ctx.deps);
     expect(plain(reminded)).toContain("ไปหาหมอ");
-    expect(await ctx.repo.listAssets("U1")).toHaveLength(1);
+    expect(await ctx.repo.listAssets("U1")).toHaveLength(0);
     expect((await ctx.repo.listReminders("U1"))[0]?.text).toBe("ไปหาหมอ");
   });
 
-  it("clears the follow-up without pretending the automatically saved image was deleted", async () => {
+  it("clears the staged image without creating a vault record", async () => {
     const ctx = createTestDeps();
     await stage(ctx, "img1");
     const dismissed = await handlePostback("U1", "action=img_dismiss&mid=img1", ctx.deps);
-    expect(plain(dismissed)).toContain("ยังอยู่ในคลัง");
+    expect(plain(dismissed)).toContain("ยังไม่ได้ถูกเก็บเข้าคลัง");
     expect(await ctx.repo.getPendingImage("U1")).toBeNull();
     expect(await ctx.repo.listAssets("U1")).toHaveLength(1);
   });
