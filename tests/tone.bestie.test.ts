@@ -21,12 +21,12 @@ describe("bestie tone", () => {
     const friendly = buildSystemPrompt({ memories: [], reminders: [], notes: [], now: NOW });
     expect(friendly).toContain("สไตล์การคุย: ผู้ชาย สุภาพเป็นกันเอง ใช้ครับ/นะครับ");
     expect(friendly).toContain("ห้ามใช้ \"ค่ะ\" \"คะ\" \"นะคะ\"");
-    expect(friendly).not.toContain("มึง-กู");
+    expect(friendly).not.toContain(BESTIE_TONE_RULES);
     expect(friendly).toContain(REMINDER_HONESTY_RULES);
 
     const close = buildSystemPrompt({ memories: [], reminders: [], notes: [], tone: "close", now: NOW });
     expect(close).toContain("ผู้ชายแบบเพื่อนสนิท");
-    expect(close).not.toContain("มึง-กู");
+    expect(close).not.toContain(BESTIE_TONE_RULES);
 
     const bestie = buildSystemPrompt({
       memories: [],
