@@ -13,8 +13,8 @@ Last updated: 2026-12-13
 - R2 objects remain private. App download URLs use HMAC-SHA256 and expire after 7 days.
 - Incoming LINE images and files are staged temporarily in private Cloudflare R2 so they can survive serverless webhook requests. Staging is not a vault save.
 - Do not create an `assets` vault record when media first arrives. Ask the user to choose เก็บเข้าคลัง or วิเคราะห์ first.
-- Only เก็บเข้าคลัง creates a permanent vault record. วิเคราะห์ processes the staged media without adding it to the vault, then removes the temporary R2 object. Expired or replaced staged uploads are cleaned up where possible.
-- Never claim a save succeeded if R2 staging or the later vault action failed.
+- Only เก็บเข้าคลัง creates a permanent vault record. When the user explicitly chooses or types เก็บเข้าคลัง / เก็บไว้ / บันทึก / เซฟ while media is pending, the bot must execute the save workflow itself; never tell the user to manually save or manage it in the app. วิเคราะห์ processes the staged media without adding it to the vault, then removes the temporary R2 object. Expired or replaced staged uploads are cleaned up where possible.
+- Never claim a save succeeded if R2 staging or the later vault action failed. Do not volunteer the current weekday, date, or time; mention them only when asked or directly relevant.
 - LINE replies must not include direct signed download URLs. Users open stored media from the app's คลัง (Vault).
 - LINE replies contain no direct signed download URLs. Users open successfully saved media from the app's คลัง (Vault).
 - The assistant's voice is male in every tone. Friendly/close use ครับ/นะครับ; bestie may use informal male slang but must not switch into feminine particles or mix tones in one response.
