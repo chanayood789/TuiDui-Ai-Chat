@@ -119,6 +119,7 @@ export function classifyImageFollowUp(raw: string): ImageFollowUp | null {
   if (REMIND.has(key)) return "remind";
   if (SAVE.has(key)) return "save";
   if (BARE_ANALYZE.has(key)) return "analyze";
+  if (key.length <= 160 && IMAGE_FACT_LOOKUP_PATTERN.test(key)) return "analyze";
   if (key.length <= 160 && /รูปนี้|ภาพนี้|ในรูป|ในภาพ|ข้อความในรูป|ข้อความในภาพ/.test(key)) return "analyze";
   return null;
 }
