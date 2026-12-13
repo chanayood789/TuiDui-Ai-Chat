@@ -30,7 +30,7 @@ function desiredBody(liffId) {
       { bounds: { x: 0, y: 1043, width: 638, height: 643 }, action: appAction("วันนี้", "today", liffId) },
       { bounds: { x: 638, y: 1043, width: 615, height: 643 }, action: appAction("โน้ต/ไฟล์", "vault", liffId) },
       { bounds: { x: 1253, y: 1043, width: 618, height: 643 }, action: appAction("ตั้งค่า", "settings", liffId) },
-      { bounds: { x: 1871, y: 1043, width: 629, height: 643 }, action: { type: "uri", label: "วิธีใช้", uri: BASE_URL.replace(/\\/$/, "") + "/" } },
+      { bounds: { x: 1871, y: 1043, width: 629, height: 643 }, action: { type: "uri", label: "วิธีใช้", uri: new URL("/", BASE_URL).toString() } },
     ],
   };
 }
