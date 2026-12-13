@@ -3,6 +3,8 @@ import { verifyLineIdToken } from "@/src/auth/liff";
 import { liffChannelId, magicLinkSecret, type AppConfig } from "@/src/config";
 import type { Repository } from "@/src/db/repository";
 import type { AiMode, AssetKind, TalkTone, UserRecord } from "@/src/db/types";
+import type { FileStore } from "@/src/files/store";
+import { discardAsset } from "@/src/files/vault";
 import { markDone, snoozeReminder } from "@/src/reminders/engine";
 import { describeReminder } from "@/src/reminders/format";
 import { reminderOccursOn } from "@/src/reminders/match";
@@ -259,12 +261,18 @@ export async function createNote(repo: Repository, userId: string, content: stri
   return { id: asset.id };
 }
 
-export async function removeVaultItem(repo: Repository, userId: string, id: string, kind: string) {
+export async function removeVaultItem(
+  repo: Repository,
+  userId: string,
+  id: string,
+  kind: string,
+  files?: Pick<FileStore, "remove">,
+) {
   if (kind === "memory") {
     const ok = await repo.deleteMemory(userId, id);
     return ok ? { ok: true as const } : { error: "ไม่เจอรายการนี้แล้วค่ะ" };
   }
-  const ok = await repo.deleteAsset(userId, id);
+  const ok = files ? await discardAsset(repo, files, userId, id) : await repo.deleteAsset(userId, id);
   return ok ? { ok: true as const } : { error: "ไม่เจอรายการนี้แล้วค่ะ" };
 }
 

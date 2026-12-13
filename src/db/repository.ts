@@ -32,6 +32,9 @@ export interface Repository {
   listDueReminders(now: Date): Promise<ReminderRecord[]>;
   addAsset(input: NewAsset): Promise<AssetRecord>;
   listAssets(lineUserId: string): Promise<AssetRecord[]>;
+  getAsset(lineUserId: string, id: string): Promise<AssetRecord | null>;
+  /** Every stored object for this user, including rows older than the vault list. */
+  listStoredFiles(lineUserId: string): Promise<Array<{ blobUrl: string | null; blobPathname: string | null }>>;
   deleteAsset(lineUserId: string, id: string): Promise<boolean>;
   claimDelivery(key: string, reminderId: string): Promise<boolean>;
   releaseDelivery(key: string): Promise<void>;

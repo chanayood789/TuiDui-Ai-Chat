@@ -2,6 +2,7 @@ import { isAmbiguous, rankByQuery } from "@/src/search/thai";
 import type { AssetKind, AssetRecord, MemoryRecord, PendingAction } from "@/src/db/types";
 import { MIN_EXTRACTED_TEXT } from "@/src/ai/client";
 import { readDocument } from "@/src/files/extract";
+import { discardAsset, removeStoredFiles } from "@/src/files/vault";
 import { messagePlainText, textMessage, wipeConfirmMessage } from "@/src/line/messages";
 import type { LineMessage } from "@/src/line/types";
 import { detectIntent, type Intent } from "@/src/bot/intent";
@@ -39,10 +40,21 @@ function formatHits(title: string, lines: string[]): string {
   return `${title}\n${lines.map((line, index) => `${index + 1}. ${line}`).join("\n")}`;
 }
 
+function publicFileLink(url: string | null, indent = ""): string {
+  if (!url || !/^https?:\/\//i.test(url)) return "";
+  return `\n${indent}${url}`;
+}
+
+function savedFileSuffix(url: string | null): string {
+  const link = publicFileLink(url);
+  if (link) return link;
+  if (url?.startsWith("r2://")) return "\nเปิดดูไฟล์ได้ในแอปค่ะ";
+  return "";
+}
+
 function snippet(asset: AssetRecord): string {
   const body = (asset.summary || asset.extractedText || asset.filename || "ไม่มีคำอธิบาย").replace(/\s+/g, " ").slice(0, 180);
-  const link = asset.blobUrl ? `\n   ${asset.blobUrl}` : "";
-  return `${asset.title || asset.filename || asset.kind}: ${body}${link}`;
+  return `${asset.title || asset.filename || asset.kind}: ${body}${publicFileLink(asset.blobUrl, "   ")}`;
 }
 
 async function replyDone(deps: BotDeps, userId: string, now: Date): Promise<LineMessage[]> {
@@ -253,13 +265,13 @@ async function searchAssets(deps: BotDeps, userId: string, query: string, kind: 
 async function deleteAssets(deps: BotDeps, userId: string, now: Date, query: string, kind: AssetKind): Promise<LineMessage[]> {
   const assets = (await deps.repo.listAssets(userId)).filter((asset) => asset.kind === kind);
   if (!query || query === "ทั้งหมด") {
-    for (const asset of assets) await deps.repo.deleteAsset(userId, asset.id);
+    for (const asset of assets) await discardAsset(deps.repo, deps.files, userId, asset.id);
     return [textMessage(assets.length ? `ลบ${kind === "note" ? "โน้ต" : "รายการ"} ${assets.length} รายการแล้วค่ะ` : "ไม่มีรายการให้ลบค่ะ")];
   }
   const ranked = rankByQuery(assets, query, assetText, 5);
   const picked = await pickOne(deps, userId, now, "delete_asset", ranked, snippet, "ไม่เจอรายการนั้นค่ะ");
   if (!picked.chosen) return picked.messages;
-  await deps.repo.deleteAsset(userId, picked.chosen.id);
+  await discardAsset(deps.repo, deps.files, userId, picked.chosen.id);
   return [textMessage(`ลบ "${picked.chosen.title || picked.chosen.filename || "รายการ"}" แล้วค่ะ`)];
 }
 
@@ -323,8 +335,8 @@ async function applyPick(deps: BotDeps, userId: string, pending: Extract<Pending
     await deps.repo.deleteMemory(userId, id);
     return [textMessage(memory ? `ลบความจำ "${memory.content}" แล้วค่ะ` : "ลบความจำแล้วค่ะ")];
   }
-  const asset = (await deps.repo.listAssets(userId)).find((item) => item.id === id);
-  await deps.repo.deleteAsset(userId, id);
+  const asset = await deps.repo.getAsset(userId, id);
+  await discardAsset(deps.repo, deps.files, userId, id);
   return [textMessage(asset ? `ลบ "${asset.title || asset.filename || "รายการ"}" แล้วค่ะ` : "ลบรายการแล้วค่ะ")];
 }
 
@@ -359,8 +371,13 @@ export async function handleText(userId: string, rawText: string, deps: BotDeps)
 }
 
 async function wipeUserData(deps: BotDeps, userId: string): Promise<LineMessage[]> {
+  const stored = await deps.repo.listStoredFiles(userId);
   await deps.repo.wipeUser(userId);
   await deps.repo.ensureUser(userId, { morningSummaryTime: deps.config.morningSummaryDefault });
+  await removeStoredFiles(
+    deps.files,
+    stored.map((item) => ({ url: item.blobUrl, pathname: item.blobPathname })),
+  );
   return [textMessage("ลบข้อมูลทั้งหมดแล้วค่ะ ตุ๋ยดุ้ยเริ่มใหม่กับคุณได้เลย")];
 }
 
@@ -440,8 +457,7 @@ export async function handleImage(
     blobPathname: stored.pathname,
     lineMessageId: input.messageId ?? null,
   });
-  const link = asset.blobUrl ? `\n${asset.blobUrl}` : "";
-  const messages = [textMessage(`เก็บรูปให้แล้วค่ะ\n${summary}${link}`)];
+  const messages = [textMessage(`เก็บรูปให้แล้วค่ะ\n${summary}${savedFileSuffix(asset.blobUrl)}`)];
   await remember(deps, userId, "[รูป]", messages);
   return messages;
 }
@@ -490,8 +506,7 @@ export async function handleFile(
     blobPathname: stored.pathname,
     lineMessageId: input.messageId ?? null,
   });
-  const link = asset.blobUrl ? `\n${asset.blobUrl}` : "";
-  const messages = [textMessage(`เก็บไฟล์ ${input.filename} แล้วค่ะ\n${summary}${link}`)];
+  const messages = [textMessage(`เก็บไฟล์ ${input.filename} แล้วค่ะ\n${summary}${savedFileSuffix(asset.blobUrl)}`)];
   await remember(deps, userId, `[ไฟล์] ${input.filename}`, messages);
   return messages;
 }

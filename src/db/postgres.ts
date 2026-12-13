@@ -449,6 +449,25 @@ export function createPostgresRepository(databaseUrl: string): Repository {
       return result.rows.map(mapAsset);
     },
 
+    async getAsset(lineUserId, assetId) {
+      await ensure();
+      const result = await pool.query("SELECT * FROM assets WHERE id = $1 AND line_user_id = $2", [assetId, lineUserId]);
+      return result.rows[0] ? mapAsset(result.rows[0]) : null;
+    },
+
+    async listStoredFiles(lineUserId) {
+      await ensure();
+      const result = await pool.query(
+        `SELECT blob_url, blob_pathname FROM assets
+         WHERE line_user_id = $1 AND (blob_url IS NOT NULL OR blob_pathname IS NOT NULL)`,
+        [lineUserId],
+      );
+      return result.rows.map((row) => ({
+        blobUrl: (row.blob_url as string | null) ?? null,
+        blobPathname: (row.blob_pathname as string | null) ?? null,
+      }));
+    },
+
     async deleteAsset(lineUserId, assetId) {
       await ensure();
       const result = await pool.query("DELETE FROM assets WHERE id = $1 AND line_user_id = $2", [assetId, lineUserId]);
