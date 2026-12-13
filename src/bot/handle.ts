@@ -2,7 +2,7 @@ import { isAmbiguous, rankByQuery } from "@/src/search/thai";
 import type { AssetKind, AssetRecord, MemoryRecord, PendingAction } from "@/src/db/types";
 import { MIN_EXTRACTED_TEXT } from "@/src/ai/client";
 import { readDocument } from "@/src/files/extract";
-import { messagePlainText, textMessage, wipeConfirmMessage } from "@/src/line/messages";
+import { messagePlainText, textMessage, textWithPostbacks, wipeConfirmMessage } from "@/src/line/messages";
 import type { LineMessage } from "@/src/line/types";
 import { consumePendingImageText, isImageAction, runImageAction, stageIncomingImage } from "@/src/bot/image-pending";
 import { detectIntent, type Intent } from "@/src/bot/intent";
@@ -42,8 +42,7 @@ function formatHits(title: string, lines: string[]): string {
 
 function snippet(asset: AssetRecord): string {
   const body = (asset.summary || asset.extractedText || asset.filename || "ไม่มีคำอธิบาย").replace(/\s+/g, " ").slice(0, 180);
-  const link = asset.blobUrl ? `\n   ${asset.blobUrl}` : "";
-  return `${asset.title || asset.filename || asset.kind}: ${body}${link}`;
+  return `${asset.title || asset.filename || asset.kind}: ${body}`;
 }
 
 async function replyDone(deps: BotDeps, userId: string, now: Date): Promise<LineMessage[]> {
@@ -386,6 +385,11 @@ export async function handlePostback(userId: string, data: string, deps: BotDeps
 
   if (isImageAction(action)) {
     messages = await runImageAction({ userId, deps, action, messageId: mid });
+  } else if (action === "file_save" && id) {
+    const asset = (await deps.repo.listAssets(userId)).find((item) => item.id === id && item.kind === "file");
+    messages = [textMessage(asset ? `เก็บไฟล์ ${asset.filename || asset.title || "นี้"} ไว้ในคลังเรียบร้อยแล้วค่ะ เปิดดูได้จากเมนูคลัง` : "ไม่พบไฟล์นี้ในคลังแล้วค่ะ")];
+  } else if (action === "file_analyze" && id) {
+    messages = await analyzeStoredFile(deps, userId, id);
   } else if (action === "done" && id) {
     const result = await markDone(deps.repo, id, userId, now);
     messages = [textMessage(doneReply(result))];
@@ -427,6 +431,33 @@ export async function handleImage(
   return messages;
 }
 
+async function analyzeStoredFile(deps: BotDeps, userId: string, assetId: string): Promise<LineMessage[]> {
+  const asset = (await deps.repo.listAssets(userId)).find((item) => item.id === assetId && item.kind === "file");
+  if (!asset?.blobUrl) return [textMessage("ไม่พบไฟล์หรือไม่สามารถเปิดไฟล์จากคลังได้ค่ะ")];
+  if (!deps.ai.enabled) return [textMessage("ไฟล์เก็บอยู่ในคลังแล้วค่ะ แต่ยังวิเคราะห์ไม่ได้เพราะยังไม่ได้ตั้งค่า AI")];
+  try {
+    const response = await fetch(asset.blobUrl);
+    if (!response.ok) return [textMessage("เปิดไฟล์จากคลังไม่สำเร็จค่ะ ลองส่งไฟล์นี้ใหม่อีกครั้งนะคะ")];
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    const contentType = asset.mimeType || response.headers.get("content-type") || "application/octet-stream";
+    const filename = asset.filename || asset.title || "file";
+    const read = await readDocument(filename, bytes, contentType);
+    if (read.text.trim().length < MIN_EXTRACTED_TEXT && !(read.kind === "pdf" && bytes.byteLength <= 7_000_000)) {
+      const fallback = read.text.trim().slice(0, 1200);
+      return [textMessage(fallback ? `อ่านข้อความจากไฟล์ได้บางส่วนค่ะ\n${fallback}` : "อ่านเนื้อหาไฟล์นี้ไม่ได้ค่ะ รองรับข้อความ PDF และ Word")];
+    }
+    const summary = await deps.ai.summarizeDocument({
+      filename,
+      text: read.text,
+      pdfBytes: read.kind === "pdf" && read.text.trim().length < MIN_EXTRACTED_TEXT ? bytes : undefined,
+    });
+    return [textMessage(`วิเคราะห์ไฟล์ ${filename} เรียบร้อยค่ะ\n${summary}`)];
+  } catch (error) {
+    console.error("stored file analysis failed", error instanceof Error ? error.message : error);
+    return [textMessage("วิเคราะห์ไฟล์ไม่สำเร็จค่ะ ลองอีกครั้งภายหลังนะคะ")];
+  }
+}
+
 export async function handleFile(
   userId: string,
   input: { messageId?: string; filename: string; bytes: Uint8Array; contentType: string },
@@ -442,28 +473,8 @@ export async function handleFile(
   if (!stored.stored || !stored.pathname) {
     console.error("file was not archived: Cloudflare R2 storage is unavailable");
     return [textMessage(
-      `ยังเก็บไฟล์ ${input.filename} เข้าคลังไม่สำเร็จค่ะ ระบบ Cloudflare R2 ยังไม่พร้อม กรุณาตรวจสอบ R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY และ R2_BUCKET_NAME ใน Vercel แล้วลองส่งใหม่อีกครั้ง`,
+      `ยังเก็บไฟล์ ${input.filename} เข้าคลังไม่สำเร็จค่ะ ระบบ Cloudflare R2 ยังไม่พร้อม กรุณาลองส่งใหม่อีกครั้งภายหลัง`,
     )];
-  }
-  const read = await readDocument(input.filename, input.bytes, input.contentType || "");
-  let summary: string;
-  if (deps.ai.enabled && (read.text.trim().length >= MIN_EXTRACTED_TEXT || (read.kind === "pdf" && input.bytes.byteLength <= 7_000_000))) {
-    try {
-      summary = await deps.ai.summarizeDocument({
-        filename: input.filename,
-        text: read.text,
-        pdfBytes: read.kind === "pdf" && read.text.trim().length < MIN_EXTRACTED_TEXT ? input.bytes : undefined,
-      });
-    } catch (error) {
-      console.error("document summary failed", error instanceof Error ? error.message : error);
-      summary = read.text.trim()
-        ? `เก็บไฟล์ไว้แล้วค่ะ อ่านได้บางส่วนแต่สรุปไม่สำเร็จ\n${read.text.trim().slice(0, 400)}`
-        : "เก็บไฟล์ไว้แล้วค่ะ แต่ยังอ่านเนื้อหาไม่ได้";
-    }
-  } else if (read.text.trim()) {
-    summary = read.text.trim().slice(0, 500);
-  } else {
-    summary = "เก็บไฟล์ไว้แล้วค่ะ แต่ยังอ่านเนื้อหาไม่ได้ (รองรับข้อความ, PDF และ Word)";
   }
   const asset = await deps.repo.addAsset({
     lineUserId: userId,
@@ -471,16 +482,19 @@ export async function handleFile(
     title: input.filename,
     filename: input.filename,
     mimeType: input.contentType,
-    summary,
-    extractedText: read.text || null,
+    summary: "ไฟล์ที่ส่งเข้ามาทาง LINE",
+    extractedText: null,
     blobUrl: stored.url,
     blobPathname: stored.pathname,
     lineMessageId: input.messageId ?? null,
   });
-  const link = asset.blobUrl
-    ? `\nเปิดไฟล์: ${asset.blobUrl}`
-    : "\nไฟล์ถูกเก็บใน R2 แล้ว แต่ยังสร้างลิงก์เปิดไม่ได้ กรุณาตรวจ APP_BASE_URL และ LINE_CHANNEL_SECRET หรือ CRON_SECRET ใน Vercel";
-  const messages = [textMessage(`เก็บไฟล์ ${input.filename} เข้าคลังแล้วค่ะ\n${summary}${link}`)];
+  const messages = [textWithPostbacks(
+    `ได้รับไฟล์ ${input.filename} และเก็บไว้ในคลังแล้วค่ะ ต้องการให้ทำอะไรกับไฟล์นี้คะ?`,
+    [
+      { label: "เก็บเข้าคลัง", data: `action=file_save&id=${encodeURIComponent(asset.id)}`, displayText: "เก็บเข้าคลัง" },
+      { label: "วิเคราะห์ไฟล์", data: `action=file_analyze&id=${encodeURIComponent(asset.id)}`, displayText: "วิเคราะห์ไฟล์" },
+    ],
+  )];
   await remember(deps, userId, `[ไฟล์] ${input.filename}`, messages);
   return messages;
 }
