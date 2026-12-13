@@ -484,7 +484,7 @@ function fileChoices() {
 }
 
 function classifyFileChoice(raw: string): "save" | "analyze" | null {
-  const key = raw.toLowerCase().replace(/[\\s.!?？。]+/gu, "");
+  const key = raw.toLowerCase().replace(/[\s.!?？。]+/gu, "");
   if (["เก็บเข้าคลัง", "เก็บไฟล์", "เก็บ", "บันทึก", "เซฟ", "save"].includes(key)) return "save";
   if (["วิเคราะห์ไฟล์", "วิเคราะห์", "อ่านไฟล์", "สรุปไฟล์", "อ่าน", "วิเคราะห์เอกสาร", "analyze"].includes(key)) return "analyze";
   return null;
@@ -534,7 +534,7 @@ async function analyzePendingFile(
     if (read.text.trim().length < MIN_EXTRACTED_TEXT && !(read.kind === "pdf" && bytes.byteLength <= 7_000_000)) {
       const fallback = read.text.trim().slice(0, 1200);
       return {
-        messages: [textMessage(fallback ? `อ่านข้อความจากไฟล์ได้บางส่วนครับ\\n${fallback}` : "อ่านไฟล์นี้ไม่ได้ครับ รองรับข้อความ PDF และ Word")],
+        messages: [textMessage(fallback ? `อ่านข้อความจากไฟล์ได้บางส่วนครับ\n${fallback}` : "อ่านไฟล์นี้ไม่ได้ครับ รองรับข้อความ PDF และ Word")],
         completed: false,
       };
     }
@@ -544,7 +544,7 @@ async function analyzePendingFile(
       pdfBytes: read.kind === "pdf" && read.text.trim().length < MIN_EXTRACTED_TEXT ? bytes : undefined,
     });
     if (pending.blobPathname) await deps.files.remove?.(pending.blobPathname);
-    return { messages: [textMessage(`วิเคราะห์ไฟล์ ${pending.filename} เรียบร้อยครับ\\n${summary}`)], completed: true };
+    return { messages: [textMessage(`วิเคราะห์ไฟล์ ${pending.filename} เรียบร้อยครับ\n${summary}`)], completed: true };
   } catch (error) {
     console.error("pending file analysis failed", error instanceof Error ? error.message : error);
     return { messages: [textMessage("วิเคราะห์ไฟล์ไม่สำเร็จครับ ลองอีกครั้งภายหลังนะครับ")], completed: false };
