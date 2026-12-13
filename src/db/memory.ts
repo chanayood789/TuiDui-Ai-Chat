@@ -37,6 +37,19 @@ export class MemoryRepository implements Repository {
   pendingImages = new Map<string, PendingImageRecord>();
   deliveries = new Set<string>();
   events = new Set<string>();
+  private storageLock: Promise<void> = Promise.resolve();
+
+  async withStorageLock<T>(operation: () => Promise<T>): Promise<T> {
+    let release!: () => void;
+    const previous = this.storageLock;
+    this.storageLock = new Promise<void>((resolve) => { release = resolve; });
+    await previous;
+    try {
+      return await operation();
+    } finally {
+      release();
+    }
+  }
 
   async ensureSchema(): Promise<void> {}
 
