@@ -9,13 +9,14 @@ const BASE_URL =
       ? `https://${process.env.VERCEL_URL}`
       : "https://tuidui-ai-chat.vercel.app");
 
-function appAction(label, tab, liffId) {
-  if (liffId) return { type: "uri", label, uri: `https://liff.line.me/${liffId}?tab=${tab}` };
-  return {
-    type: "message",
-    label,
-    text: tab === "today" ? "เปิดหน้าวันนี้" : tab === "vault" ? "เปิดคลังโน้ต" : "เปิดตั้งค่า",
-  };
+function appUri(query, liffId) {
+  const id = (liffId || "").trim();
+  if (id) return `https://liff.line.me/${id}${query}`;
+  return new URL(`/app${query}`, BASE_URL).toString();
+}
+
+function appAction(label, query, liffId) {
+  return { type: "uri", label, uri: appUri(query, liffId) };
 }
 
 function desiredBody(liffId) {
@@ -25,13 +26,13 @@ function desiredBody(liffId) {
     name: "ตุ๋ยดุ้ย",
     chatBarText: "เมนูตุ๋ยดุ้ย",
     areas: [
-      { bounds: { x: 0, y: 0, width: 1250, height: 1120 }, action: { type: "message", label: "ตั้งเตือน", text: "ตั้งเตือน" } },
-      { bounds: { x: 1250, y: 0, width: 1250, height: 560 }, action: { type: "message", label: "ค้นหาเน็ตเรียลไทม์", text: "ค้นหา" } },
-      { bounds: { x: 1250, y: 560, width: 1250, height: 560 }, action: { type: "message", label: "โหมดคิดลึก Gemini 4", text: "/pro" } },
-      { bounds: { x: 0, y: 1120, width: 625, height: 566 }, action: appAction("วันนี้", "today", liffId) },
-      { bounds: { x: 625, y: 1120, width: 625, height: 566 }, action: appAction("โน้ต/ไฟล์", "vault", liffId) },
-      { bounds: { x: 1250, y: 1120, width: 625, height: 566 }, action: appAction("ตั้งค่า", "settings", liffId) },
-      { bounds: { x: 1875, y: 1120, width: 625, height: 566 }, action: { type: "uri", label: "วิธีใช้", uri: new URL("/", BASE_URL).toString() } },
+      { bounds: { x: 0, y: 0, width: 1250, height: 1120 }, action: appAction("ตั้งเตือน", "?add=1", liffId) },
+      { bounds: { x: 1250, y: 0, width: 1250, height: 560 }, action: appAction("ค้นหาเน็ตเรียลไทม์", "?tab=vault", liffId) },
+      { bounds: { x: 1250, y: 560, width: 1250, height: 560 }, action: appAction("โหมดคิดลึก Gemini 4", "?tab=settings", liffId) },
+      { bounds: { x: 0, y: 1120, width: 625, height: 566 }, action: appAction("วันนี้", "?tab=today", liffId) },
+      { bounds: { x: 625, y: 1120, width: 625, height: 566 }, action: appAction("โน้ต/ไฟล์", "?tab=vault", liffId) },
+      { bounds: { x: 1250, y: 1120, width: 625, height: 566 }, action: appAction("ตั้งค่า", "?tab=settings", liffId) },
+      { bounds: { x: 1875, y: 1120, width: 625, height: 566 }, action: appAction("วิธีใช้", "", liffId) },
     ],
   };
 }
@@ -130,7 +131,7 @@ async function main() {
     });
   }
 
-  console.log(`LINE rich menu updated successfully (LIFF ${liffId ? "enabled" : "not configured; using signed chat links"}).`);
+  console.log(`LINE rich menu updated successfully (LIFF ${liffId ? "enabled" : "not configured; direct app URLs used"}).`);
 }
 
 main().catch((error) => {
