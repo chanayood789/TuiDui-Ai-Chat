@@ -171,10 +171,10 @@ export async function createAppReminder(
   now: Date,
 ) {
   const text = input.text?.trim() ?? "";
-  if (text.length < 1 || text.length > 200) return { error: "ใส่ข้อความเตือนสั้นๆ ก่อนนะคะ" };
-  if (!input.date || !DATE_RE.test(input.date)) return { error: "เลือกวันที่ให้ครบค่ะ" };
+  if (text.length < 1 || text.length > 200) return { error: "ใส่ข้อความเตือนสั้นๆ ก่อนนะครับ" };
+  if (!input.date || !DATE_RE.test(input.date)) return { error: "เลือกวันที่ให้ครบครับ" };
   const clock = parseHm(input.time ?? "");
-  if (!clock) return { error: "เลือกเวลาให้ครบค่ะ" };
+  if (!clock) return { error: "เลือกเวลาให้ครบครับ" };
   const repeat = input.repeat ?? "once";
   if (!["once", "daily", "weekly", "monthly"].includes(repeat)) return { error: "รูปแบบเตือนซ้ำไม่ถูกต้อง" };
   const [year, month, day] = input.date.split("-").map(Number);
@@ -204,7 +204,7 @@ export async function createAppReminder(
       now,
     );
   } else if (!recurrence && nextFireAt.getTime() <= now.getTime()) {
-    return { error: "เวลานี้ผ่านมาแล้วค่ะ เลือกเวลาถัดไปนะคะ" };
+    return { error: "เวลานี้ผ่านมาแล้วครับ เลือกเวลาถัดไปนะครับ" };
   }
   const reminder = await repo.addReminder({
     lineUserId: userId,
@@ -229,18 +229,18 @@ export async function actOnReminder(
 ): Promise<{ ok: true } | { error: string }> {
   if (action === "delete") {
     const reminder = await repo.getReminder(id);
-    if (!reminder || reminder.lineUserId !== userId) return { error: "ไม่เจอเตือนนี้แล้วค่ะ" };
+    if (!reminder || reminder.lineUserId !== userId) return { error: "ไม่เจอเตือนนี้แล้วครับ" };
     await repo.updateReminder(id, { status: "cancelled", nextFireAt: null, snoozed: false });
     return { ok: true };
   }
   if (action === "done") {
     const result = await markDone(repo, id, userId, now);
-    if (!result.ok) return { error: "ปิดเตือนนี้ไม่ได้แล้วค่ะ" };
+    if (!result.ok) return { error: "ปิดเตือนนี้ไม่ได้แล้วครับ" };
     return { ok: true };
   }
   if (action === "snooze") {
     const result = await snoozeReminder(repo, id, userId, now);
-    if (!result.ok) return { error: "เลื่อนเตือนนี้ไม่ได้ค่ะ" };
+    if (!result.ok) return { error: "เลื่อนเตือนนี้ไม่ได้ครับ" };
     return { ok: true };
   }
   return { error: "ไม่รู้จักคำสั่งนี้" };
@@ -248,7 +248,7 @@ export async function actOnReminder(
 
 export async function createNote(repo: Repository, userId: string, content: string) {
   const text = content.trim();
-  if (text.length < 1 || text.length > 2000) return { error: "เขียนโน้ตสักนิดก่อนนะคะ" };
+  if (text.length < 1 || text.length > 2000) return { error: "เขียนโน้ตสักนิดก่อนนะครับ" };
   const asset = await repo.addAsset({
     lineUserId: userId,
     kind: "note",
@@ -262,10 +262,10 @@ export async function createNote(repo: Repository, userId: string, content: stri
 export async function removeVaultItem(repo: Repository, userId: string, id: string, kind: string) {
   if (kind === "memory") {
     const ok = await repo.deleteMemory(userId, id);
-    return ok ? { ok: true as const } : { error: "ไม่เจอรายการนี้แล้วค่ะ" };
+    return ok ? { ok: true as const } : { error: "ไม่เจอรายการนี้แล้วครับ" };
   }
   const ok = await repo.deleteAsset(userId, id);
-  return ok ? { ok: true as const } : { error: "ไม่เจอรายการนี้แล้วค่ะ" };
+  return ok ? { ok: true as const } : { error: "ไม่เจอรายการนี้แล้วครับ" };
 }
 
 export async function saveSettings(
