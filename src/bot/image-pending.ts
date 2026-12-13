@@ -198,8 +198,8 @@ export async function stageIncomingImage(
   });
   const confirmation = created ? receivedImageText(user.tone, user.nickname) : alreadySavedText(user.tone);
   const link = stored.url
-    ? `\\nเปิดรูป: ${stored.url}`
-    : "\\nไฟล์ถูกเก็บใน R2 แล้ว แต่ยังสร้างลิงก์เปิดไม่ได้ กรุณาตรวจ APP_BASE_URL และ LINE_CHANNEL_SECRET หรือ CRON_SECRET ใน Vercel";
+    ? `\nเปิดรูป: ${stored.url}`
+    : "\nไฟล์ถูกเก็บใน R2 แล้ว แต่ยังสร้างลิงก์เปิดไม่ได้ กรุณาตรวจ APP_BASE_URL และ LINE_CHANNEL_SECRET หรือ CRON_SECRET ใน Vercel";
   return [textWithPostbacks(`${confirmation}${link}`, imageChoices(messageId))];
 }
 
