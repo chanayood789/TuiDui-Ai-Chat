@@ -103,7 +103,7 @@ export function dateTimeText(now: Date, nickname?: string | null, tone?: TalkTon
 }
 
 export function enforceMaleVoice(text: string, tone: TalkTone): string {
-  return text.replace(/นะคะ|ค่ะ|คะ(?=$|[\\s,.!?！？。…"'”）)])/gu, (particle) => {
+  return text.replace(/นะคะ|ค่ะ|คะ(?=$|[\s,.!?！？。…"'”）)])/gu, (particle) => {
     if (tone === "bestie") return particle === "นะคะ" ? "นะเว้ย" : "ว่ะ";
     return particle === "นะคะ" ? "นะครับ" : "ครับ";
   });
