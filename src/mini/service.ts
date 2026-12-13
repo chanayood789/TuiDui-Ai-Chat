@@ -270,8 +270,15 @@ export async function removeVaultItem(repo: Repository, userId: string, id: stri
   // so the user can retry and the vault never silently loses track of an orphaned object.
   if (asset.blobPathname) {
     if (!files?.remove) return { error: "ระบบจัดเก็บไฟล์ยังไม่พร้อม รายการยังอยู่ในคลังครับ" };
-    const removed = await files.remove(asset.blobPathname);
-    if (!removed) return { error: "ลบไฟล์จากคลาวด์ไม่สำเร็จ รายการยังอยู่ในคลัง ลองใหม่อีกครั้งครับ" };
+    // Wait for R2 to confirm deletion before removing the vault record.
+    // A failed/throwing storage request must leave the database row intact for retry.
+    try {
+      const removed = await files.remove(asset.blobPathname);
+      if (!removed) return { error: "ลบไฟล์จากคลาวด์ไม่สำเร็จ รายการยังอยู่ในคลัง ลองใหม่อีกครั้งครับ" };
+    } catch (error) {
+      console.error("Vault R2 deletion failed", error instanceof Error ? error.message : error);
+      return { error: "ติดต่อคลาวด์เพื่อลบไฟล์ไม่สำเร็จ รายการยังอยู่ในคลัง ลองใหม่อีกครั้งครับ" };
+    }
   }
   const ok = await repo.deleteAsset(userId, id);
   return ok ? { ok: true as const } : { error: "ลบไฟล์ออกจากคลังไม่สำเร็จ ลองรีเฟรชแล้วตรวจสอบอีกครั้งครับ" };
