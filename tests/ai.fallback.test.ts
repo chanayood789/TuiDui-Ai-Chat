@@ -481,6 +481,33 @@ describe("gemini fallback and search", () => {
     ).resolves.toBe("รูปใบเสร็จค่ะ");
   });
 
+  it("grounds image place and brand identification and attaches verified sources", async () => {
+    const fetchImpl = vi.fn(async (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as {
+        tools?: unknown;
+        systemInstruction?: { parts?: Array<{ text?: string }> };
+        contents?: Array<{ parts?: Array<{ text?: string; inlineData?: { mimeType?: string } }> }>;
+      };
+      expect(body.tools).toEqual([{ google_search: {} }]);
+      expect(body.systemInstruction?.parts?.[0]?.text).toContain("ตรวจสอบด้วย Google Search");
+      expect(body.contents?.[0]?.parts?.some((part) => part.inlineData?.mimeType === "image/jpeg")).toBe(true);
+      expect(body.contents?.[0]?.parts?.[0]?.text).toContain("ห้ามเดาประเทศ");
+      return ok("ยังยืนยันประเทศจากภาพไม่ได้", [
+        { uri: "https://brand.example/locations", title: "Official store locator" },
+      ]);
+    });
+    const ai = createAiClient(geminiConfig(), fetchImpl as typeof fetch);
+    const answer = await ai.describeImage({
+      mimeType: "image/jpeg",
+      bytes: new Uint8Array([1, 2, 3]),
+      prompt: "ตรวจสอบว่าร้านในภาพอยู่ประเทศอะไร",
+      webSearch: true,
+    });
+    expect(answer).toContain("ยังยืนยันประเทศจากภาพไม่ได้");
+    expect(answer).toContain("แหล่งอ้างอิง:");
+    expect(answer).toContain("https://brand.example/locations");
+  });
+
   it("logs model, status, webSearch and a body snippet without the API key", async () => {
     const secret = "gemini-test-key";
     const tail = "TAIL_MARKER_PAST_SNIPPET";
