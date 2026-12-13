@@ -94,7 +94,7 @@ async function api<T>(path: string, token: string, init?: RequestInit): Promise<
     },
   });
   const body = (await response.json().catch(() => ({}))) as { error?: string };
-  if (!response.ok) throw new ApiError(response.status, body.error || "ไม่สำเร็จค่ะ");
+  if (!response.ok) throw new ApiError(response.status, body.error || "ไม่สำเร็จครับ");
   return body as T;
 }
 
@@ -475,7 +475,7 @@ function Shell({
     } catch (reason) {
       setToast(null);
       if (reason instanceof ApiError && reason.status === 401) onSignOut();
-      else setError(reason instanceof Error ? reason.message : "ไม่สำเร็จค่ะ");
+      else setError(reason instanceof Error ? reason.message : "ไม่สำเร็จครับ");
       return false;
     } finally {
       setBusy(false);
@@ -711,11 +711,11 @@ function TodayPane({
         {date === formatBkkDateKey(now) ? "แจ้งเตือนวันนี้" : `แจ้งเตือน ${formatThaiDay(bkkDateTimeFromKey(date))}`}
       </h2>
       {pending ? <InlineStatus label="กำลังโหลดรายการ…" /> : null}
-      {failed ? <p className="td-meta">โหลดรายการไม่สำเร็จ ลองกดรีเฟรชอีกครั้งค่ะ</p> : null}
+      {failed ? <p className="td-meta">โหลดรายการไม่สำเร็จ ลองกดรีเฟรชอีกครั้งครับ</p> : null}
       {data && reminders.length === 0 ? (
         <section className="td-card td-empty">
           <div className="td-empty-art"><Mascot size={112} cheer /></div>
-          <p>{date === formatBkkDateKey(now) ? "วันนี้ยังว่างอยู่ค่ะ ตั้งเตือนแล้วตุ๋ยดุ้ยจะช่วยจำให้" : "วันที่เลือกยังไม่มีเตือนค่ะ ตั้งเตือนแล้วตุ๋ยดุ้ยจะช่วยจำให้"}</p>
+          <p>{date === formatBkkDateKey(now) ? "วันนี้ยังว่างอยู่ครับ ตั้งเตือนแล้วตุ๋ยดุ้ยจะช่วยจำให้" : "วันที่เลือกยังไม่มีเตือนครับ ตั้งเตือนแล้วตุ๋ยดุ้ยจะช่วยจำให้"}</p>
           <button type="button" className="td-cta" onClick={onAdd}>ตั้งเตือน</button>
         </section>
       ) : null}
@@ -762,7 +762,7 @@ function TodayPane({
       {data ? (
         <details className="td-drawer">
           <summary>{date === formatBkkDateKey(now) ? "โน้ตและไฟล์วันนี้" : `โน้ตและไฟล์ ${formatThaiDay(bkkDateTimeFromKey(date))}`}</summary>
-          {data.assets.length === 0 ? <p className="td-meta">ยังไม่มีโน้ตหรือไฟล์ของวันนี้ค่ะ</p> : null}
+          {data.assets.length === 0 ? <p className="td-meta">ยังไม่มีโน้ตหรือไฟล์ของวันนี้ครับ</p> : null}
           {data.assets.map((asset) => (
             <article key={asset.id} className={`td-card td-vault-item is-${tagTone(asset)}`}>
               <span className={`td-tag is-${tagTone(asset)}`}>{assetKindLabel(asset)}</span>
@@ -804,7 +804,7 @@ function QuickAdd({
         event.preventDefault();
         const cleaned = text.trim();
         if (!cleaned) {
-          setFormError("ใส่ข้อความเตือนสั้นๆ ก่อนนะคะ");
+          setFormError("ใส่ข้อความเตือนสั้นๆ ก่อนนะครับ");
           return;
         }
         setFormError(null);
@@ -835,7 +835,7 @@ function QuickAdd({
         ด่วน
       </label>
       {formError ? <p className="td-hint">{formError}</p> : null}
-      {past ? <p className="td-hint">เวลานี้ผ่านมาแล้วค่ะ เลือกเวลาถัดไปนะคะ</p> : null}
+      {past ? <p className="td-hint">เวลานี้ผ่านมาแล้วครับ เลือกเวลาถัดไปนะครับ</p> : null}
       <button className="td-cta" type="submit" disabled={busy}>ตั้งเตือน</button>
     </form>
   );
@@ -919,7 +919,7 @@ function VaultPane({
 
   if (!data) {
     if (pending) return <InlineStatus label="กำลังโหลดคลัง…" />;
-    if (failed) return <p className="td-meta">โหลดคลังไม่สำเร็จ ลองกดรีเฟรชอีกครั้งค่ะ</p>;
+    if (failed) return <p className="td-meta">โหลดคลังไม่สำเร็จ ลองกดรีเฟรชอีกครั้งครับ</p>;
     return null;
   }
 
@@ -940,12 +940,12 @@ function VaultPane({
         filtering ? (
           <section className="td-card td-empty">
             <div className="td-empty-art"><StickerSearch size={88} /></div>
-            <p>ไม่พบรายการที่ตรงกับคำค้นหรือตัวกรองนี้ค่ะ</p>
+            <p>ไม่พบรายการที่ตรงกับคำค้นหรือตัวกรองนี้ครับ</p>
           </section>
         ) : (
           <section className="td-card td-empty">
             <div className="td-empty-art"><StickerPhoto size={96} /></div>
-            <p>คลังยังว่างอยู่ค่ะ จดโน้ตหรือฝากความจำจากปุ่มบวกได้เลย</p>
+            <p>คลังยังว่างอยู่ครับ จดโน้ตหรือฝากความจำจากปุ่มบวกได้เลย</p>
           </section>
         )
       ) : null}
@@ -1000,7 +1000,7 @@ function SettingsPane({
       <section className="td-group is-violet">
         <h2 className="td-group-label">สไตล์การคุย</h2>
         <div className="td-group-card" role="group" aria-label="สไตล์การคุย">
-          <Choice on={draft.tone === "friendly"} onClick={() => setDraft({ ...draft, tone: "friendly" })} title="สุภาพเป็นกันเอง" detail="นุ่มนวล ใช้ค่ะ/คะ" />
+          <Choice on={draft.tone === "friendly"} onClick={() => setDraft({ ...draft, tone: "friendly" })} title="สุภาพเป็นกันเอง" detail="นุ่มนวล ใช้ครับ/ครับ" />
           <Choice on={draft.tone === "close"} onClick={() => setDraft({ ...draft, tone: "close" })} title="เพื่อนสนิทแบบเป็นกันเอง" detail="อบอุ่น เป็นธรรมชาติ" />
           <Choice on={draft.tone === "bestie"} onClick={() => setDraft({ ...draft, tone: "bestie" })} title="สนิทที่สุด (มึง-กู)" detail="เพื่อนสนิท พูดมึงกูได้" />
         </div>
@@ -1119,7 +1119,7 @@ function Composer({
               event.preventDefault();
               const cleaned = text.trim();
               if (!cleaned) {
-                setFormError("ใส่ข้อความเตือนสั้นๆ ก่อนนะคะ");
+                setFormError("ใส่ข้อความเตือนสั้นๆ ก่อนนะครับ");
                 return;
               }
               setFormError(null);
@@ -1154,7 +1154,7 @@ function Composer({
               ด่วน
             </label>
             {formError ? <p className="td-hint">{formError}</p> : null}
-            {past ? <p className="td-hint">เวลานี้ผ่านมาแล้วค่ะ เลือกเวลาถัดไปนะคะ</p> : null}
+            {past ? <p className="td-hint">เวลานี้ผ่านมาแล้วครับ เลือกเวลาถัดไปนะครับ</p> : null}
             <button className="td-cta" type="submit" disabled={busy}>บันทึกเตือน</button>
           </form>
         ) : (
@@ -1163,7 +1163,7 @@ function Composer({
               event.preventDefault();
               const cleaned = note.trim();
               if (!cleaned) {
-                setFormError("เขียนโน้ตสักนิดก่อนนะคะ");
+                setFormError("เขียนโน้ตสักนิดก่อนนะครับ");
                 return;
               }
               setFormError(null);
