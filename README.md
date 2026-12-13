@@ -2,7 +2,7 @@
 
 ผู้ช่วยส่วนตัวภาษาไทยใน LINE สำหรับใช้เอง ครอบครัว และเพื่อน คุยได้เป็นธรรมชาติ จำเรื่องสำคัญ ตั้งเตือนตามเวลาไทย อ่านรูปกับไฟล์ และลบข้อมูลเองได้
 
-โปรเจกต์นี้เป็น Phase 1 ที่พร้อม deploy บน Vercel (serverless) ใช้ PostgreSQL เป็นที่เก็บข้อมูล และใช้ Vercel Blob เมื่อต้องการเก็บไฟล์จริง
+โปรเจกต์นี้เป็น Phase 1 ที่พร้อม deploy บน Vercel (serverless) ใช้ PostgreSQL เป็นที่เก็บข้อมูล และใช้ Cloudflare R2 แบบ private เมื่อต้องการเก็บไฟล์จริง
 
 ## สิ่งที่ทำให้ได้
 
@@ -24,6 +24,7 @@
 | GET | `/app` | แอปมือถือ วันนี้ / คลัง / ตั้งค่า เข้าด้วยลิงก์เซ็นหรือ LINE LIFF |
 | GET | `/api/health` | `{"ok":true,"service":"tuidui"}` |
 | POST | `/api/webhook` | LINE webhook ตรวจลายเซ็น `x-line-signature` |
+| GET | `/api/files/[...path]` | ดาวน์โหลดไฟล์ private ด้วย signed URL อายุ 7 วัน |
 | GET, POST | `/api/cron/reminders` | ส่งเตือนที่ถึงเวลา ต้องมี `CRON_SECRET` |
 | GET, POST | `/api/cron/morning-summary` | ส่งสรุปเช้า ต้องมี `CRON_SECRET` |
 | POST | `/api/admin/rich-menu` | สร้าง Rich Menu แล้วตั้งเป็นค่าเริ่มต้น ต้องมี `CRON_SECRET` |
@@ -58,13 +59,15 @@ Cron รับอย่างใดอย่างหนึ่ง:
 | `LINE_LIFF_CHANNEL_ID` | ไม่ | channel id สำหรับตรวจ LIFF ID token ถ้าไม่ใส่จะใช้ส่วนหน้าของ `NEXT_PUBLIC_LIFF_ID` |
 | `OPENAI_API_KEY` | เมื่อใช้ OpenAI | |
 | `OPENROUTER_API_KEY` | เมื่อใช้ OpenRouter | อย่าลืมตั้ง `AI_MODEL` ให้เป็นโมเดลของค่ายนั้น |
-| `BLOB_READ_WRITE_TOKEN` | ไม่ | ถ้าไม่ใส่ บอทยังทำงานได้ และเก็บคำสรุปไว้ใน Postgres |
-| `BLOB_ACCESS` | ไม่ | `public` (ค่าเริ่มต้นของ token แบบ read-write) หรือ `private` |
+| `R2_ACCOUNT_ID` | ไม่ | Cloudflare Account ID สำหรับ R2 |
+| `R2_ACCESS_KEY_ID` | ไม่ | Access Key ID ของ R2 API Token |
+| `R2_SECRET_ACCESS_KEY` | ไม่ | Secret Access Key ของ R2 API Token |
+| `R2_BUCKET_NAME` | ไม่ | ชื่อ bucket เช่น `tuidui-files`; bucket ต้องเป็น private |
 | `MORNING_SUMMARY_DEFAULT` | ไม่ | ค่าเริ่มต้น `08:00` |
 
 ตารางถูกสร้างอัตโนมัติตอนคำขอแรก (`CREATE TABLE IF NOT EXISTS`) ไม่ต้องรัน migration เอง
 
-ถ้ายังไม่มี `BLOB_READ_WRITE_TOKEN` รูปและไฟล์จะไม่ถูกอัปโหลด แต่ข้อความที่อ่านได้กับคำสรุปยังถูกบันทึก และค้นหาได้
+ถ้ายังไม่ได้ตั้งค่า R2 ครบ รูปและไฟล์จะไม่ถูกอัปโหลด แต่ข้อความที่อ่านได้กับคำสรุปยังถูกบันทึก และค้นหาได้
 
 การใช้ AI ถูกคุมให้ประหยัดโควต้าฟรี: โหมดอัตโนมัติใช้ `gemini-3.1-flash-lite` สำหรับแชททั่วไป และสลับไป `gemini-4-hydrogen` เมื่อคำถามซับซ้อนหรือขึ้นต้นด้วย `/pro` ถ้ามีหลายคีย์ ระบบสลับคีย์เมื่อเจอ 429, 401 หรือ 403 ก่อนเปลี่ยนโมเดล และพักคีย์ที่โดน 429 ประมาณ 60 วินาที ถ้าเจอ 403, 404, 429, 503, 504 หรือหมดเวลา ระบบลองโมเดลถัดไปใน `AI_FALLBACK_MODELS` แล้วจึงค่อยใช้ OpenRouter หรือ OpenAI ถ้าตั้งคีย์ไว้ คำถามที่ต้องใช้ข้อมูลสดจะเปิด Google Search ของ Gemini ถ้าโมเดลนั้นไม่รองรับการค้น หรือตอบ 403, 404, 429 ระบบลองโมเดลถัดไปแบบค้นต่อ และถ้าทุกโมเดลปฏิเสธการค้น จะตอบโดยไม่ค้นเน็ต แล้วแนบแหล่งอ้างอิงไม่เกิน 2 แหล่งท้ายคำตอบเมื่อค้นได้
 

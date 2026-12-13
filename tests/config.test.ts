@@ -108,4 +108,6 @@ describe("gemini api keys", () => {
       "third",
     ]);
   });
+
+  it("loads Cloudflare R2 settings", () => { const c=loadConfig({R2_ACCOUNT_ID:"acct",R2_ACCESS_KEY_ID:"access",R2_SECRET_ACCESS_KEY:"secret",R2_BUCKET_NAME:"tuidui-files"}); expect(c.r2AccountId).toBe("acct"); expect(c.r2BucketName).toBe("tuidui-files"); });
 });
