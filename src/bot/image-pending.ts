@@ -170,6 +170,22 @@ export async function stageIncomingImage(
   const filename = `image-${messageId}.${extension}`;
   const stored = await deps.files.save({ userId, filename, bytes: input.bytes, contentType });
   if (!stored.stored || !stored.pathname) {
+    if (stored.reason === "storage_full") {
+      return [textMessage(voiced(
+        user.tone,
+        "พื้นที่จัดเก็บเต็มแล้วครับ (9.5 GB) ไม่สามารถรับรูปเพิ่มได้ กรุณาลบไฟล์เก่าก่อนแล้วลองใหม่ครับ",
+        "พื้นที่จัดเก็บเต็มแล้วครับ (9.5 GB) ลบไฟล์เก่าก่อนแล้วค่อยส่งรูปใหม่นะครับ",
+        "พื้นที่เต็ม 9.5 GB แล้วเว้ย ต้องลบไฟล์เก่าก่อนถึงจะส่งรูปเพิ่มได้",
+      ))];
+    }
+    if (stored.reason === "storage_check_failed") {
+      return [textMessage(voiced(
+        user.tone,
+        "ตอนนี้ตรวจสอบพื้นที่จัดเก็บไม่ได้ครับ เพื่อป้องกันค่าใช้จ่าย ระบบจึงระงับการอัปโหลดชั่วคราว ลองใหม่ภายหลังครับ",
+        "ตอนนี้เช็กพื้นที่จัดเก็บไม่ได้ครับ เลยพักการอัปโหลดไว้ก่อนเพื่อป้องกันค่าใช้จ่าย ลองใหม่ภายหลังนะครับ",
+        "ตอนนี้เช็กพื้นที่ไม่ได้ว่ะ กูเลยปิดอัปโหลดไว้ก่อน กันมึงโดนเก็บตัง ลองใหม่ทีหลัง",
+      ))];
+    }
     console.error("image staging upload failed: Cloudflare R2 storage is unavailable");
     return [textMessage(voiced(
       user.tone,
