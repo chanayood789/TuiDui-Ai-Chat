@@ -478,9 +478,9 @@ export async function handleFile(
     lineMessageId: input.messageId ?? null,
   });
   const link = asset.blobUrl
-    ? `\\nเปิดไฟล์: ${asset.blobUrl}`
-    : "\\nไฟล์ถูกเก็บใน R2 แล้ว แต่ยังสร้างลิงก์เปิดไม่ได้ กรุณาตรวจ APP_BASE_URL และ LINE_CHANNEL_SECRET หรือ CRON_SECRET ใน Vercel";
-  const messages = [textMessage(`เก็บไฟล์ ${input.filename} เข้าคลังแล้วค่ะ\\n${summary}${link}`)];
+    ? `\nเปิดไฟล์: ${asset.blobUrl}`
+    : "\nไฟล์ถูกเก็บใน R2 แล้ว แต่ยังสร้างลิงก์เปิดไม่ได้ กรุณาตรวจ APP_BASE_URL และ LINE_CHANNEL_SECRET หรือ CRON_SECRET ใน Vercel";
+  const messages = [textMessage(`เก็บไฟล์ ${input.filename} เข้าคลังแล้วค่ะ\n${summary}${link}`)];
   await remember(deps, userId, `[ไฟล์] ${input.filename}`, messages);
   return messages;
 }
