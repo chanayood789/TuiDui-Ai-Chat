@@ -9,7 +9,7 @@ export interface RichMenuArea {
   action: RichMenuAction;
 }
 
-/** LIFF link when an id is set, otherwise the public `/app` URL. */
+/** Always open the web app; prefer LIFF so every LINE user gets their own session. */
 export function buildAppUri(baseUrl: string, liffId: string, query: string): string {
   const id = liffId.trim();
   if (id) return `https://liff.line.me/${id}${query}`;
@@ -23,23 +23,20 @@ export function richMenuImageType(bytes: Uint8Array): "image/jpeg" | "image/png"
 }
 
 export function richMenuAreas(baseUrl: string, liffId = ""): RichMenuArea[] {
-  const base = baseUrl.trim().replace(/\/$/, "");
-  const appAction = (label: string, tab: "today" | "vault" | "settings"): RichMenuAction =>
-    liffId.trim()
-      ? { type: "uri", label, uri: buildAppUri(base, liffId, `?tab=${tab}`) }
-      : {
-          type: "message",
-          label,
-          text: tab === "today" ? "เปิดหน้าวันนี้" : tab === "vault" ? "เปิดคลังโน้ต" : "เปิดตั้งค่า",
-        };
+  const app = (query = ""): string => buildAppUri(baseUrl, liffId, query);
+  const appAction = (label: string, query: string): RichMenuAction => ({
+    type: "uri",
+    label,
+    uri: app(query),
+  });
   return [
-    { bounds: { x: 0, y: 0, width: 1250, height: 1120 }, action: { type: "message", label: "ตั้งเตือน", text: "ตั้งเตือน" } },
-    { bounds: { x: 1250, y: 0, width: 1250, height: 560 }, action: { type: "message", label: "ค้นหาเน็ตเรียลไทม์", text: "ค้นหา" } },
-    { bounds: { x: 1250, y: 560, width: 1250, height: 560 }, action: { type: "message", label: "โหมดคิดลึก Gemini 4", text: "/pro" } },
-    { bounds: { x: 0, y: 1120, width: 625, height: 566 }, action: appAction("วันนี้", "today") },
-    { bounds: { x: 625, y: 1120, width: 625, height: 566 }, action: appAction("โน้ต/ไฟล์", "vault") },
-    { bounds: { x: 1250, y: 1120, width: 625, height: 566 }, action: appAction("ตั้งค่า", "settings") },
-    { bounds: { x: 1875, y: 1120, width: 625, height: 566 }, action: { type: "uri", label: "วิธีใช้", uri: `${base}/` } },
+    { bounds: { x: 0, y: 0, width: 1250, height: 1120 }, action: appAction("ตั้งเตือน", "?add=1") },
+    { bounds: { x: 1250, y: 0, width: 1250, height: 560 }, action: appAction("ค้นหาเน็ตเรียลไทม์", "?tab=vault") },
+    { bounds: { x: 1250, y: 560, width: 1250, height: 560 }, action: appAction("โหมดคิดลึก Gemini 4", "?tab=settings") },
+    { bounds: { x: 0, y: 1120, width: 625, height: 566 }, action: appAction("วันนี้", "?tab=today") },
+    { bounds: { x: 625, y: 1120, width: 625, height: 566 }, action: appAction("โน้ต/ไฟล์", "?tab=vault") },
+    { bounds: { x: 1250, y: 1120, width: 625, height: 566 }, action: appAction("ตั้งค่า", "?tab=settings") },
+    { bounds: { x: 1875, y: 1120, width: 625, height: 566 }, action: appAction("วิธีใช้", "") },
   ];
 }
 
