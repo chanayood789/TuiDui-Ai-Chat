@@ -205,9 +205,10 @@ describe("webhook chat signals", () => {
     expect(reply?.type).toBe("text");
     if (reply?.type === "text") {
       expect(reply.text).toContain("คลัง");
+      expect(reply.text).not.toContain("https://");
       expect(reply.quickReply?.items.map((item) => (item.action.type === "postback" ? item.action.data : item.action.type))).toEqual([
+        "action=img_save&mid=img-1",
         "action=img_analyze&mid=img-1",
-        "action=img_remind&mid=img-1",
       ]);
     }
   });
