@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LIVE_SEARCH_UNAVAILABLE, createAiClient, resetGeminiKeyCooldowns, setGeminiKeyClock } from "@/src/ai/client";
 import { GEMINI_KEY_COOLDOWN_MS } from "@/src/ai/routing";
+import { SEARCH_REPLY_RULES } from "@/src/ai/web-search";
 import { loadConfig } from "@/src/config";
 
 function geminiConfig(extra: Record<string, string> = {}) {
@@ -129,14 +130,22 @@ describe("gemini fallback and search", () => {
 
   it("grounds live questions and does not invent an answer when the tool is rejected", async () => {
     const groundedFetch = vi.fn(async (_url: string, init?: RequestInit) => {
-      const body = JSON.parse(String(init?.body)) as { tools?: unknown };
+      const body = JSON.parse(String(init?.body)) as {
+        tools?: unknown;
+        systemInstruction?: { parts?: Array<{ text?: string }> };
+        generationConfig?: { maxOutputTokens?: number };
+      };
       expect(body.tools).toEqual([{ google_search: {} }]);
+      expect(body.systemInstruction?.parts?.[0]?.text).toContain(SEARCH_REPLY_RULES);
+      expect(body.systemInstruction?.parts?.[0]?.text?.startsWith("sys\n")).toBe(true);
+      expect(body.generationConfig?.maxOutputTokens).toBe(1024);
       return ok("ข่าวเช้านี้ค่ะ", [
-        { uri: "https://news.example/a", title: "ข่าวหนึ่ง" },
-        { uri: "https://news.example/a", title: "ซ้ำ" },
-        { uri: "https://news.example/b", title: "ข่าวสอง" },
-        { uri: "https://news.example/c", title: "ข่าวสาม" },
-        { uri: "https://news.example/d", title: "เกิน" },
+        { uri: "https://thairath.example/a", title: "ข่าวหนึ่ง" },
+        { uri: "https://thairath.example/a", title: "ซ้ำ" },
+        { uri: "https://thairath.example/later", title: "ข่าวไทยรัฐอีกชิ้น" },
+        { uri: "https://sanook.example/b", title: "ข่าวสอง" },
+        { uri: "https://matichon.example/c", title: "ข่าวสาม" },
+        { uri: "https://khaosod.example/d", title: "เกิน" },
       ]);
     });
     const groundedAi = createAiClient(geminiConfig(), groundedFetch as typeof fetch);
@@ -148,9 +157,12 @@ describe("gemini fallback and search", () => {
       webSearchEnabled: true,
     });
     expect(grounded).toContain("แหล่งอ้างอิง:");
-    expect(grounded).toContain("https://news.example/a");
-    expect(grounded).toContain("https://news.example/c");
-    expect(grounded).not.toContain("news.example/d");
+    expect(grounded).toContain("https://thairath.example/a");
+    expect(grounded).toContain("https://sanook.example/b");
+    expect(grounded).not.toContain("thairath.example/later");
+    expect(grounded).not.toContain("matichon.example");
+    expect(grounded).not.toContain("khaosod.example");
+    expect(grounded.match(/^\d+\. /gm)).toHaveLength(2);
 
     const calls: Array<{ model: string; tools: unknown }> = [];
     const rejected = vi.fn(async (url: string, init?: RequestInit) => {
@@ -349,8 +361,12 @@ describe("gemini fallback and search", () => {
     expect(systems[0]).toContain("ทองคำวันนี้ 42,000 บาท");
     expect(systems[0]).toContain("ไทยรัฐ");
     expect(systems[0]).toContain("ห้ามแต่งคะแนน ราคา วันที่");
+    expect(systems[0]).toContain(SEARCH_REPLY_RULES);
+    expect(systems[0]).not.toContain("แหล่งอ้างอิง:");
+    expect(systems[0]).not.toContain("ไม่เกิน 3");
     expect(answer).toContain("42,000");
     expect(answer).toContain("https://news.example/gold");
+    expect(answer.match(/^\d+\. /gm)).toHaveLength(1);
     const urls = fetchImpl.mock.calls.map((call) => String(call[0]));
     expect(urls.some((url) => url.includes("news.google.com"))).toBe(true);
     expect(urls.some((url) => url.includes("bing.com"))).toBe(false);
@@ -359,6 +375,110 @@ describe("gemini fallback and search", () => {
     expect(logs).not.toContain('"searchSource":"grounding"');
     info.mockRestore();
     errors.mockRestore();
+  });
+
+  it("drops the model's own citation list and keeps two rss sources", async () => {
+    const items = [
+      ["ไทยรัฐ", "https://www.thairath.co.th", "https://news.google.com/rss/articles/ONE"],
+      ["Sanook", "https://www.sanook.com", "https://news.google.com/rss/articles/TWO"],
+      ["มติชน", "https://www.matichon.co.th", "https://news.google.com/rss/articles/THREE"],
+      ["ข่าวสด", "https://www.khaosod.co.th", "https://news.google.com/rss/articles/FOUR"],
+      ["The Standard", "https://thestandard.co", "https://news.google.com/rss/articles/FIVE"],
+    ];
+    const rss = `<?xml version="1.0"?><rss><channel>${items
+      .map(
+        ([source, sourceUrl, link], index) => `<item>
+          <title>ข่าว ${index}</title>
+          <link>${link}</link>
+          <pubDate>Sat, 12 Dec 2026 19:41:00 GMT</pubDate>
+          <source url="${sourceUrl}">${source}</source>
+        </item>`,
+      )
+      .join("")}</channel></rss>`;
+    const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+      const href = String(url);
+      if (href.includes("news.google.com")) return new Response(rss, { status: 200 });
+      if (href.includes("bing.com")) return new Response("unused", { status: 500 });
+      const body = JSON.parse(String(init?.body)) as { tools?: unknown };
+      if (body.tools) return jsonResponse({ error: { status: "RESOURCE_EXHAUSTED" } }, 429);
+      return ok(
+        [
+          "สวัสดีค่ะคุณเทอร์โบ สำหรับงาน Tomorrowland Thailand 2026 จัดขึ้นที่ Wisdom Valley จ.ชลบุรีค่ะ",
+          "มีกำหนดช่วงปลายปี รายละเอียดวันและไฮไลต์อยู่ในข่าวที่ค้นได้ค่ะ",
+          "",
+          "อ้างอิง: 6. Facebook (NationPhoto) https://www.facebook.com/NationPhoto/posts/123",
+        ].join("\n"),
+      );
+    });
+    const logs = silenceLogs();
+    const ai = createAiClient(geminiConfig(), fetchImpl as typeof fetch);
+    const answer = await ai.chat({
+      system: "sys",
+      history: [],
+      user: "คอนเสิร์ต ทูมอโรว์แลนด์ที่ประเทศไทยจัดที่ไหน",
+      aiMode: "fast",
+      webSearchEnabled: true,
+    });
+    expect(answer).toContain("Wisdom Valley");
+    expect(answer).toContain("ช่วงปลายปี");
+    expect(answer).not.toContain("facebook.com");
+    expect(answer).not.toContain("NationPhoto");
+    expect(answer).toContain("แหล่งอ้างอิง:\n1. ไทยรัฐ\nhttps://news.google.com/rss/articles/ONE");
+    expect(answer).toContain("2. Sanook\nhttps://news.google.com/rss/articles/TWO");
+    expect(answer).not.toContain("THREE");
+    expect(answer).not.toContain("FOUR");
+    expect(answer).not.toContain("FIVE");
+    expect(answer.match(/^\d+\. /gm)).toHaveLength(2);
+    logs.restore();
+  });
+
+  it("keeps a url the user asked for when the turn is not a web search", async () => {
+    const fetchImpl = vi.fn(async (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as {
+        tools?: unknown;
+        systemInstruction?: { parts?: Array<{ text?: string }> };
+        generationConfig?: { maxOutputTokens?: number };
+      };
+      expect(body.tools).toBeUndefined();
+      expect(body.systemInstruction?.parts?.[0]?.text).toBe("sys");
+      expect(body.generationConfig?.maxOutputTokens).toBe(1024);
+      return ok("ได้ลิงก์ตามที่ขอค่ะ\n\nอ้างอิง: https://example.com/wanted");
+    });
+    const ai = createAiClient(geminiConfig(), fetchImpl as typeof fetch);
+    const answer = await ai.chat({
+      system: "sys",
+      history: [],
+      user: "ส่งลิงก์ตัวอย่างให้หน่อย",
+      aiMode: "fast",
+    });
+    expect(answer).toBe("ได้ลิงก์ตามที่ขอค่ะ\n\nอ้างอิง: https://example.com/wanted");
+  });
+
+  it("gives a deep fallback model the higher token cap and leaves image calls at the configured cap", async () => {
+    const chatTokens: number[] = [];
+    const chatFetch = vi.fn(async (url: string, init?: RequestInit) => {
+      const model = modelOf(String(url));
+      const body = JSON.parse(String(init?.body)) as { generationConfig?: { maxOutputTokens?: number } };
+      chatTokens.push(body.generationConfig?.maxOutputTokens ?? 0);
+      if (model === "gemini-4-hydrogen") return jsonResponse({ error: { status: "RESOURCE_EXHAUSTED" } }, 429);
+      return ok("วิเคราะห์ยาวขึ้นได้ค่ะ");
+    });
+    const chatAi = createAiClient(geminiConfig(), chatFetch as typeof fetch);
+    await expect(
+      chatAi.chat({ system: "sys", history: [], user: "/pro วิเคราะห์สัญญา", aiMode: "fast" }),
+    ).resolves.toContain("วิเคราะห์ยาวขึ้นได้ค่ะ");
+    expect(chatTokens[0]).toBe(2048);
+    expect(chatTokens[1]).toBe(2048);
+
+    const imageFetch = vi.fn(async (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { generationConfig?: { maxOutputTokens?: number } };
+      expect(body.generationConfig?.maxOutputTokens).toBe(700);
+      return ok("รูปใบเสร็จค่ะ");
+    });
+    const imageAi = createAiClient(geminiConfig(), imageFetch as typeof fetch);
+    await expect(
+      imageAi.describeImage({ mimeType: "image/jpeg", bytes: new Uint8Array([1, 2, 3]) }),
+    ).resolves.toBe("รูปใบเสร็จค่ะ");
   });
 
   it("logs model, status, webSearch and a body snippet without the API key", async () => {

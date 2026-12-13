@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { categoriesForQuery, matchThaiSource, THAI_SOURCES } from "@/src/ai/thai-sources";
 import {
+  SEARCH_REPLY_RULES,
   citationLabel,
   citationUrl,
   fetchLiveWebResults,
   formatLiveSearchContext,
+  liveCitationSources,
   parseNewsRss,
   rankNewsItems,
   type NewsItem,
@@ -344,8 +346,12 @@ describe("reference formatting", () => {
     expect(citationUrl(gold)).toBe("https://www.thairath.co.th/gold");
 
     const text = formatLiveSearchContext([gold, sport], NOW);
-    expect(text).toContain("แหล่งอ้างอิง:\n1. ไทยรัฐออนไลน์\nhttps://www.thairath.co.th/gold\n2. Siamsport\nhttps://news.google.com/rss/articles/CBMiSiamsport");
     expect(text).toContain("[1] ทองคำวันนี้ — ไทยรัฐออนไลน์");
+    expect(text).toContain("[2] ลิเวอร์พูลชนะ — Siamsport");
+    expect(text).toContain(SEARCH_REPLY_RULES);
+    expect(text).not.toContain("แหล่งอ้างอิง:");
+    expect(text).not.toContain("ไม่เกิน 3");
+    expect(text).not.toContain(GOOGLE_ARTICLE);
   });
 
   it("falls back to the canonical name and the source url when the feed is incomplete", () => {
@@ -369,9 +375,10 @@ describe("reference formatting", () => {
     }))).toBe("https://www.sanook.com/news/2");
 
     const text = formatLiveSearchContext([homepageOnly, noUrl], NOW);
-    expect(text).toContain("แหล่งอ้างอิง:\n1. Sanook\nhttps://www.sanook.com/news/1");
-    expect(text).not.toContain("2. The Standard");
+    expect(text).toContain("[1] สำนักไม่มีชื่อในฟีด — Sanook");
     expect(text).toContain("[2] ไม่มีลิงก์ — The Standard");
+    expect(text).not.toContain("แหล่งอ้างอิง:");
+    expect(text).not.toContain("https://www.sanook.com/news/1");
   });
 
   it("parses quoted, unquoted, and entity-encoded source urls", () => {
@@ -407,10 +414,48 @@ describe("reference formatting", () => {
     expect(matchThaiSource(parsed[3] ?? {})?.id).toBe("blognone");
   });
 
-  it("omits the reference block when nothing was found", () => {
+  it("omits a copy-paste reference block when nothing was found", () => {
     const text = formatLiveSearchContext([], NOW);
     expect(text).toContain("ผลการค้นหา");
+    expect(text).toContain("ห้ามเขียนส่วนอ้างอิงท้ายคำตอบ");
     expect(text).not.toContain("แหล่งอ้างอิง:");
+    expect(text).not.toContain("ต่อท้ายคำตอบด้วยแหล่งอ้างอิง");
+  });
+
+  it("keeps at most two unique publishers even when many stories match", () => {
+    const publishers = [
+      ["ไทยรัฐ", "https://www.thairath.co.th/a", "https://www.thairath.co.th"],
+      ["ไทยรัฐ", "https://news.thairath.co.th/b", "https://www.thairath.co.th"],
+      ["Sanook", "https://www.sanook.com/news/1", "https://www.sanook.com"],
+      ["Sanook", "https://www.sanook.com/news/1?utm_source=rss", "https://www.sanook.com"],
+      ["The Standard", "https://thestandard.co/story", "https://thestandard.co"],
+      ["มติชน", "https://www.matichon.co.th/news/1", "https://www.matichon.co.th"],
+      ["ข่าวสด", "https://www.khaosod.co.th/news/1", "https://www.khaosod.co.th"],
+      ["PPTV HD 36", "https://www.pptvhd36.com/news/1", "https://www.pptvhd36.com"],
+      ["Thai PBS", "https://www.thaipbs.or.th/news/1", "https://www.thaipbs.or.th"],
+      ["Workpoint Today", "https://workpointtoday.com/news/1", "https://workpointtoday.com"],
+    ] as const;
+    const items = publishers.map(([source, link, sourceUrl], index) =>
+      article({ title: `ข่าว ${index} ${source}`, link, source, sourceUrl }),
+    );
+    const sources = liveCitationSources(items);
+    expect(sources).toHaveLength(2);
+    expect(sources.map((source) => source.title)).toEqual(["ไทยรัฐ", "Sanook"]);
+    expect(sources.map((source) => source.url)).toEqual([
+      "https://www.thairath.co.th/a",
+      "https://www.sanook.com/news/1",
+    ]);
+
+    const google = [0, 1, 2, 3, 4].map((index) =>
+      article({
+        title: `กูเกิล ${index}`,
+        link: `https://news.google.com/rss/articles/STORY${index}`,
+        source: index % 2 === 0 ? "ไทยรัฐ" : "Sanook",
+        sourceUrl: index % 2 === 0 ? "https://www.thairath.co.th" : "https://www.sanook.com",
+      }),
+    );
+    expect(liveCitationSources(google).map((source) => source.title)).toEqual(["ไทยรัฐ", "Sanook"]);
+    expect(liveCitationSources([])).toEqual([]);
   });
 });
 

@@ -2,6 +2,16 @@ import { describe, expect, it } from "vitest";
 import { loadConfig, resolveGeminiApiKeys } from "@/src/config";
 import { postgresPoolConfig } from "@/src/db/postgres";
 
+describe("output token configuration", () => {
+  it("defaults chat length to 1024 and still accepts an explicit lower setting", () => {
+    expect(loadConfig({}).aiMaxOutputTokens).toBe(1024);
+    expect(loadConfig({ AI_MAX_OUTPUT_TOKENS: "700" }).aiMaxOutputTokens).toBe(700);
+    expect(loadConfig({ AI_MAX_OUTPUT_TOKENS: "3000" }).aiMaxOutputTokens).toBe(3000);
+    expect(loadConfig({ AI_MAX_OUTPUT_TOKENS: "99999" }).aiMaxOutputTokens).toBe(4096);
+    expect(loadConfig({ AI_MAX_OUTPUT_TOKENS: "nope" }).aiMaxOutputTokens).toBe(1024);
+  });
+});
+
 describe("database configuration", () => {
   it("prefers DATABASE_URL, then POSTGRES_URL and the other Vercel names", () => {
     expect(loadConfig({ POSTGRES_URL: "postgres://supabase/pool" }).databaseUrl).toBe("postgres://supabase/pool");

@@ -20,8 +20,10 @@ import {
   type WebSource,
 } from "@/src/ai/routing";
 import {
+  SEARCH_REPLY_RULES,
   fetchLiveWebResults,
   formatLiveSearchContext,
+  liveCitationSources,
   type LiveSearchSource,
   type NewsItem,
 } from "@/src/ai/web-search";
@@ -174,10 +176,15 @@ function geminiBody(input: {
   temperature: number;
   thinking: boolean;
   search: boolean;
+  deep?: boolean;
+  chat?: boolean;
 }): Record<string, unknown> {
   const hydrogen = isHydrogenModel(input.model, input.smartModel);
   const generationConfig: Record<string, unknown> = {
-    maxOutputTokens: outputTokenCap(input.model, input.maxOutputTokens, input.smartModel),
+    maxOutputTokens: outputTokenCap(input.model, input.maxOutputTokens, input.smartModel, {
+      deep: input.deep,
+      chat: input.chat,
+    }),
   };
   if (!hydrogen) {
     generationConfig.temperature = input.temperature;
@@ -201,6 +208,8 @@ async function geminiOnce(input: {
   maxOutputTokens: number;
   temperature: number;
   search: boolean;
+  deep?: boolean;
+  chat?: boolean;
   fetchImpl: typeof fetch;
 }): Promise<{ text: string; raw: unknown; search: boolean }> {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(input.model)}:generateContent`;
@@ -230,6 +239,8 @@ async function geminiOnce(input: {
           temperature: input.temperature,
           thinking: variant.thinking,
           search: variant.search,
+          deep: input.deep,
+          chat: input.chat,
         }),
       ),
       signal: AbortSignal.timeout(timeout),
@@ -378,6 +389,8 @@ async function geminiWithFallback(input: {
   parts: unknown[];
   temperature: number;
   search: boolean;
+  deep?: boolean;
+  chat?: boolean;
   fetchImpl: typeof fetch;
 }): Promise<{ text: string; raw: unknown; model: string; fallback: boolean; search: boolean; keyIndex: number }> {
   const keys = resolveGeminiApiKeys(input.config);
@@ -401,6 +414,8 @@ async function geminiWithFallback(input: {
           maxOutputTokens: input.config.aiMaxOutputTokens,
           temperature: input.temperature,
           search: input.search,
+          deep: input.deep,
+          chat: input.chat,
           fetchImpl: input.fetchImpl,
         });
         return { ...result, model, fallback: modelIndex > 0, keyIndex: index + 1 };
@@ -420,15 +435,7 @@ async function geminiWithFallback(input: {
 }
 
 function ensureLiveCitations(answer: string, items: NewsItem[]): string {
-  const trimmed = answer.trim();
-  if (trimmed.includes("แหล่งอ้างอิง")) return trimmed;
-  return withCitations(
-    trimmed,
-    items
-      .filter((item) => item.link)
-      .slice(0, 3)
-      .map((item) => ({ title: item.title, url: item.link })),
-  );
+  return withCitations(answer, liveCitationSources(items));
 }
 
 function headlineFallback(items: NewsItem[]): string {
@@ -468,6 +475,11 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
     });
     const userText = decision.cleanedText || input.user.trim();
     const search = provider === "gemini" && shouldGroundSearch(userText, input.webSearchEnabled !== false);
+    const deep =
+      decision.explicit === "pro" ||
+      decision.reason === "preference-deep" ||
+      decision.reason === "auto-complex";
+    const chatTokens = outputTokenCap(decision.model, cap, config.aiSmartModel, { chat: true, deep });
     const parts = historyParts(input.history, userText);
     const runGemini = (system: string, useSearch: boolean) =>
       geminiWithFallback({
@@ -477,12 +489,14 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
         parts,
         temperature: 0.7,
         search: useSearch,
+        deep,
+        chat: true,
         fetchImpl,
       });
 
     if (provider === "gemini" && search) {
       try {
-        const result = await runGemini(input.system, true);
+        const result = await runGemini(`${input.system}\n\n${SEARCH_REPLY_RULES}`, true);
         logAi({
           provider: "gemini",
           model: result.model,
@@ -536,7 +550,7 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
                   provider: backup.provider,
                   apiKey: backup.apiKey,
                   model: backup.model,
-                  maxOutputTokens: cap,
+                  maxOutputTokens: chatTokens,
                   temperature: 0.4,
                   fetchImpl,
                   messages: [
@@ -595,7 +609,7 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
           provider: backup.provider,
           apiKey: backup.apiKey,
           model: backup.model,
-          maxOutputTokens: cap,
+          maxOutputTokens: chatTokens,
           temperature: 0.7,
           fetchImpl,
           messages: [
@@ -613,7 +627,7 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
       provider,
       apiKey: key,
       model: config.aiModel,
-      maxOutputTokens: cap,
+      maxOutputTokens: chatTokens,
       temperature: 0.7,
       fetchImpl,
       messages: [
