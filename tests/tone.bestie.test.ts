@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { handleText } from "@/src/bot/handle";
 import { detectIntent } from "@/src/bot/intent";
-import { BESTIE_TONE_RULES, REMINDER_HONESTY_RULES, buildSystemPrompt, toneLabel } from "@/src/bot/persona";
+import { BESTIE_TONE_RULES, REMINDER_HONESTY_RULES, buildSystemPrompt, enforceMaleVoice, toneLabel } from "@/src/bot/persona";
 import { coerceTalkTone, parseTalkTone } from "@/src/db/types";
 import { saveSettings } from "@/src/mini/service";
 import { createTestDeps, plain } from "./helpers";
@@ -52,6 +52,13 @@ describe("bestie tone", () => {
 
     const unnamed = buildSystemPrompt({ memories: [], reminders: [], notes: [], tone: "bestie", now: NOW });
     expect(unnamed).toContain("ให้เรียกผู้ใช้ว่ามึง");
+  });
+
+  it("normalizes feminine sentence endings to the selected male voice", () => {
+    expect(enforceMaleVoice("ได้แล้วค่ะ ต้องการอะไรคะ", "friendly")).toBe("ได้แล้วครับ ต้องการอะไรครับ");
+    expect(enforceMaleVoice("ได้รับแล้วนะคะ", "close")).toBe("ได้รับแล้วนะครับ");
+    expect(enforceMaleVoice("ได้แล้วค่ะ มึงเอาไงต่อ", "bestie")).toBe("ได้แล้วว่ะ มึงเอาไงต่อ");
+    expect(enforceMaleVoice("ชอบกินคะน้า", "friendly")).toBe("ชอบกินคะน้า");
   });
 
   it("switches to bestie from slash commands and natural phrases, then back to polite", async () => {
