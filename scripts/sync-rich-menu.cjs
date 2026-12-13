@@ -13,7 +13,7 @@ function appUri(query, liffId) {
   const id = (liffId || "").trim();
   // LIFF requires a slash after the LIFF ID before additional query data.
   // Without it, LINE may drop the extra query and open only the endpoint page.
-  if (id) return `https://liff.line.me/${id}/${query}`;
+  if (id) return `https://liff.line.me/${id}/app${query}`;
   return new URL(`/app${query}`, BASE_URL).toString();
 }
 
