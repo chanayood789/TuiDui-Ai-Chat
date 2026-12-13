@@ -15,6 +15,7 @@ import type {
 
 export interface Repository {
   ensureSchema(): Promise<void>;
+  withStorageLock<T>(operation: () => Promise<T>): Promise<T>;
   ensureUser(lineUserId: string, defaults: { morningSummaryTime: string }): Promise<UserRecord>;
   setPending(lineUserId: string, pending: PendingAction | null): Promise<void>;
   setMorning(lineUserId: string, patch: { time?: string; enabled?: boolean }): Promise<UserRecord>;
