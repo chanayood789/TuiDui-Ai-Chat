@@ -44,15 +44,15 @@ async function bucketBytes(c:R2Config):Promise<number>{
   if(!response.ok)throw new Error("R2 bucket listing failed: "+response.status+" "+(await response.text()).slice(0,200));
   const xml=await response.text();
   if(!xml.includes("<ListBucketResult"))throw new Error("R2 bucket listing returned an unexpected response");
-  for(const match of xml.matchAll(/<Contents>([\\s\\S]*?)<\\/Contents>/g)){
-   const raw=/<Size>(\\d+)<\\/Size>/.exec(match[1]??"")?.[1];
+  for(const match of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)){
+   const raw=/<Size>(\d+)<\/Size>/.exec(match[1]??"")?.[1];
    const size=raw===undefined?NaN:Number(raw);
    if(!Number.isSafeInteger(size)||size<0)throw new Error("R2 bucket listing returned an invalid object size");
    total+=size;
    if(!Number.isSafeInteger(total))throw new Error("R2 bucket size exceeds safe integer range");
   }
-  if(!/<IsTruncated>\\s*true\\s*<\\/IsTruncated>/i.test(xml))return total;
-  const next=/<NextContinuationToken>([\\s\\S]*?)<\\/NextContinuationToken>/.exec(xml)?.[1];
+  if(!/<IsTruncated>\s*true\s*<\/IsTruncated>/i.test(xml))return total;
+  const next=/<NextContinuationToken>([\s\S]*?)<\/NextContinuationToken>/.exec(xml)?.[1];
   if(!next)throw new Error("R2 bucket listing omitted its continuation token");
   token=decodeXml(next);
  }
