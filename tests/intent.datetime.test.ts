@@ -38,7 +38,7 @@ describe("deterministic date and time intent", () => {
     const text = plain(messages);
     expect(text).toContain(formatBkkFullThai(NOW));
     expect(text).toContain("แป้ง");
-    expect(text).toContain("ค่ะ");
+    expect(text).toContain("ครับ");
     expect(text).not.toContain("2024");
   });
 });
