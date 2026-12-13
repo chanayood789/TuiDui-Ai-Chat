@@ -3,7 +3,7 @@ import { handleFile, handleImage, handlePostback, handleText } from "@/src/bot/h
 import type { BotDeps } from "@/src/bot/types";
 import { textMessage } from "@/src/line/messages";
 import { isValidLineSignature } from "@/src/line/signature";
-import type { IncomingEvent, LineMessage } from "@/src/line/types";
+import type { IncomingEvent, LineGateway, LineMessage } from "@/src/line/types";
 
 export interface WebhookResult {
   status: number;
@@ -45,7 +45,43 @@ async function messagesFor(event: IncomingEvent, deps: BotDeps): Promise<LineMes
   return null;
 }
 
+function oneToOneUserId(event: IncomingEvent): string | null {
+  if (event.source?.type !== "user") return null;
+  const userId = event.source.userId;
+  if (typeof userId !== "string") return null;
+  const trimmed = userId.trim();
+  return trimmed || null;
+}
+
+function readToken(event: IncomingEvent): string | null {
+  if (event.type !== "message") return null;
+  const token = event.message?.markAsReadToken;
+  if (typeof token !== "string") return null;
+  const trimmed = token.trim();
+  return trimmed || null;
+}
+
+/** Read receipt and typing bubble, before database or model work. Failures stay local. */
+async function runChatSignals(event: IncomingEvent, line: LineGateway): Promise<void> {
+  if (event.type !== "message" && event.type !== "postback") return;
+  const userId = oneToOneUserId(event);
+  if (!userId) return;
+  const tasks: Array<Promise<void>> = [];
+  const token = readToken(event);
+  // Promise.resolve().then starts both calls even if one throws before returning a promise.
+  if (token) tasks.push(Promise.resolve().then(() => line.markAsRead(token)));
+  tasks.push(Promise.resolve().then(() => line.startLoadingAnimation(userId)));
+  const results = await Promise.allSettled(tasks);
+  for (const result of results) {
+    if (result.status === "rejected") {
+      const reason = result.reason as unknown;
+      console.warn("LINE chat signal failed", reason instanceof Error ? reason.message : reason);
+    }
+  }
+}
+
 async function processEvent(event: IncomingEvent, deps: BotDeps): Promise<void> {
+  await runChatSignals(event, deps.line);
   const userId = event.source?.userId;
   const messages = await messagesFor(event, deps);
   if (!messages?.length || !userId) return;
@@ -82,6 +118,7 @@ export async function handleWebhookRequest(input: {
     try {
       claimed = await input.deps.repo.claimEvent(key);
       if (!claimed) continue;
+      // Claim before the read receipt so a retry after a reply does not flash typing again.
       await processEvent(event, input.deps);
     } catch (error) {
       console.error("webhook event failed", error instanceof Error ? error.message : error);
