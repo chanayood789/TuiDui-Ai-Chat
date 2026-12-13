@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { handleText } from "@/src/bot/handle";
 import { detectIntent } from "@/src/bot/intent";
-import { BESTIE_TONE_RULES, REMINDER_HONESTY_RULES, buildSystemPrompt, enforceMaleVoice, toneLabel } from "@/src/bot/persona";
+import { BESTIE_TONE_RULES, REMINDER_HONESTY_RULES, STORAGE_AND_DATE_RULES, buildSystemPrompt, enforceMaleVoice, toneLabel } from "@/src/bot/persona";
 import { coerceTalkTone, parseTalkTone } from "@/src/db/types";
 import { saveSettings } from "@/src/mini/service";
 import { createTestDeps, plain } from "./helpers";
@@ -22,7 +22,7 @@ describe("bestie tone", () => {
     expect(friendly).toContain("สไตล์การคุย: ผู้ชาย สุภาพเป็นกันเอง ใช้ครับ/นะครับ");
     expect(friendly).toContain("ห้ามใช้ \"ค่ะ\" \"คะ\" \"นะคะ\"");
     expect(friendly).not.toContain(BESTIE_TONE_RULES);
-    expect(friendly).toContain(REMINDER_HONESTY_RULES);
+    expect(friendly).toContain(REMINDER_HONESTY_RULES);\n    expect(friendly).toContain(STORAGE_AND_DATE_RULES);\n    expect(friendly).toContain("อย่าพูดวันในสัปดาห์ วันที่ หรือเวลาปัจจุบันเองโดยไม่จำเป็น");\n    expect(friendly).toContain("ให้ดำเนินการผ่านขั้นตอนจัดเก็บของระบบทันที");
 
     const close = buildSystemPrompt({ memories: [], reminders: [], notes: [], tone: "close", now: NOW });
     expect(close).toContain("ผู้ชายแบบเพื่อนสนิท");
@@ -37,7 +37,7 @@ describe("bestie tone", () => {
       now: NOW,
     });
     expect(bestie).toContain(BESTIE_TONE_RULES);
-    expect(bestie).toContain(REMINDER_HONESTY_RULES);
+    expect(bestie).toContain(REMINDER_HONESTY_RULES);\n    expect(bestie).toContain(STORAGE_AND_DATE_RULES);
     expect(bestie).toContain("ชื่อเล่นที่ให้เรียกผู้ใช้: แป้ง");
     for (const word of ["ว่ะ", "เว้ย", "มึง", "กู", "เห้ย", "เชี่ย", "โคตร", "เออ", "จัดไป"]) {
       expect(bestie).toContain(word);
