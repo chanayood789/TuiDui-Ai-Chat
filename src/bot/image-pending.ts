@@ -123,34 +123,20 @@ export function imageAnalyzeInstruction(raw: string | undefined): string | undef
   return raw.trim().slice(0, 500);
 }
 
-function imageChoices(messageId: string, saveOnly = false) {
-  const save = {
-    label: "เก็บไว้ในคลัง",
-    data: imagePostbackData("img_save", messageId),
-    displayText: "เก็บไว้ในคลัง",
-  };
-  if (saveOnly) {
-    return [
-      save,
-      { label: "ไม่เก็บ / แค่ส่งดู", data: imagePostbackData("img_dismiss", messageId), displayText: "ไม่เก็บ" },
-    ];
-  }
+function imageChoices(messageId: string, _saveOnly = false) {
   return [
-    save,
     { label: "วิเคราะห์รูปนี้", data: imagePostbackData("img_analyze", messageId), displayText: "วิเคราะห์รูปนี้" },
     { label: "ตั้งเตือนจากรูป", data: imagePostbackData("img_remind", messageId), displayText: "ตั้งเตือนจากรูป" },
-    { label: "ไม่เก็บ / แค่ส่งดู", data: imagePostbackData("img_dismiss", messageId), displayText: "ไม่เก็บ" },
   ];
 }
 
-function askText(tone: TalkTone, nickname?: string | null): string {
-  const name = nickname?.trim();
-  const who = name ? `${name} ` : "";
+function receivedImageText(tone: TalkTone, nickname?: string | null): string {
+  const who = nickname?.trim() ? `${nickname.trim()} ` : "";
   return voiced(
     tone,
-    `ได้รับรูปแล้วค่ะ ${who}จะให้เก็บไว้ในคลัง วิเคราะห์รูป ตั้งเตือนจากรูป หรือแค่ส่งมาให้ดูคะ`,
-    `ได้รูปแล้วนะ ${who}จะให้เก็บไว้ในคลัง วิเคราะห์ ตั้งเตือนจากรูป หรือแค่ส่งมาให้ดู`,
-    `เห้ย ${who}ส่งรูปมาแล้วเว้ย จะให้กูเก็บไว้ในคลัง วิเคราะห์รูปนี้ ตั้งเตือนจากรูป หรือมึงแค่ส่งมาให้ดูก็ได้`,
+    `เก็บรูปเข้าคลังให้แล้วค่ะ ${who}ต้องการให้ช่วยวิเคราะห์รูปหรือตั้งเตือนจากรูปไหมคะ`,
+    `เก็บรูปเข้าคลังให้แล้วนะ ${who}อยากให้ช่วยวิเคราะห์หรือตั้งเตือนจากรูปไหม`,
+    `เก็บรูปเข้าคลังให้แล้วเว้ย ${who}จะให้กูวิเคราะห์หรือตั้งเตือนจากรูปต่อไหม`,
   );
 }
 
@@ -179,11 +165,28 @@ export async function stageIncomingImage(
   const user = await loadUser(deps, userId);
   const messageId = safeMessageId(input.messageId) ?? `staged-${deps.now().getTime()}`;
   const contentType = (input.contentType || "image/jpeg").split(";")[0]?.trim() || "image/jpeg";
-  const stored = await deps.files.save({
-    userId,
-    filename: `image-${messageId}.jpg`,
-    bytes: input.bytes,
-    contentType,
+  const extension = contentType === "image/png" ? "png" : contentType === "image/webp" ? "webp" : contentType === "image/gif" ? "gif" : "jpg";
+  const filename = `image-${messageId}.${extension}`;
+  const stored = await deps.files.save({ userId, filename, bytes: input.bytes, contentType });
+  if (!stored.stored || !stored.pathname) {
+    console.error("image was not archived: Cloudflare R2 storage is unavailable");
+    return [textMessage(voiced(
+      user.tone,
+      "ยังเก็บรูปเข้าคลังไม่สำเร็จค่ะ ระบบจัดเก็บไฟล์ Cloudflare R2 ยังไม่พร้อม กรุณาลองส่งรูปอีกครั้งภายหลังนะคะ",
+      "ยังเก็บรูปเข้าคลังไม่สำเร็จนะ ระบบ Cloudflare R2 ยังไม่พร้อม ลองส่งใหม่อีกครั้งภายหลัง",
+      "รูปยังไม่เข้าคลังเว้ย ระบบ R2 ยังไม่พร้อม ลองส่งใหม่ทีหลังนะ",
+    ))];
+  }
+  const { created } = await deps.repo.addImageAsset({
+    lineUserId: userId,
+    kind: "image",
+    title: "รูปภาพจาก LINE",
+    filename,
+    mimeType: contentType,
+    summary: "รูปภาพที่ส่งเข้ามาทาง LINE",
+    blobUrl: stored.url,
+    blobPathname: stored.pathname,
+    lineMessageId: messageId,
   });
   await deps.repo.upsertPendingImage({
     lineUserId: userId,
@@ -193,7 +196,11 @@ export async function stageIncomingImage(
     blobPathname: stored.pathname,
     createdAt: deps.now(),
   });
-  return [textWithPostbacks(askText(user.tone, user.nickname), imageChoices(messageId))];
+  const confirmation = created ? receivedImageText(user.tone, user.nickname) : alreadySavedText(user.tone);
+  const link = stored.url
+    ? `\\nเปิดรูป: ${stored.url}`
+    : "\\nไฟล์ถูกเก็บใน R2 แล้ว แต่ยังสร้างลิงก์เปิดไม่ได้ กรุณาตรวจ APP_BASE_URL และ LINE_CHANNEL_SECRET หรือ CRON_SECRET ใน Vercel";
+  return [textWithPostbacks(`${confirmation}${link}`, imageChoices(messageId))];
 }
 
 async function loadStagedBytes(
@@ -303,7 +310,7 @@ export async function runImageAction(input: {
     await input.deps.repo.clearPendingImage(input.userId, messageId);
     return [
       textMessage(
-        voiced(tone, "ได้ค่ะ ไม่เก็บรูปนี้แล้วนะคะ", "ได้เลยนะ ไม่เก็บรูปนี้แล้ว", "โอเค ไม่เก็บแล้วเว้ย ส่งมาให้กูดูเฉยๆ"),
+        voiced(tone, "รับทราบค่ะ จะไม่วิเคราะห์หรือตั้งเตือนจากรูปนี้ แต่รูปยังอยู่ในคลังตามการบันทึกอัตโนมัตินะคะ", "รับทราบนะ จะไม่ทำอะไรกับรูปนี้ต่อ แต่รูปยังอยู่ในคลังแล้ว", "โอเค ไม่ทำอะไรกับรูปนี้ต่อ แต่รูปมันเข้าคลังอัตโนมัติไปแล้วนะเว้ย"),
       ),
     ];
   }
@@ -321,7 +328,7 @@ export async function runImageAction(input: {
             "ยังอ่านรูปนี้ไม่ได้นะ เพราะยังไม่ได้ตั้งค่า AI",
             "กูยังอ่านรูปนี้ไม่ได้เว้ย เพราะยังไม่ได้ตั้ง AI",
           ),
-          imageChoices(messageId, true),
+          imageChoices(messageId),
         ),
       ];
     }
@@ -330,17 +337,17 @@ export async function runImageAction(input: {
       return [
         textWithPostbacks(
           voiced(tone, "อ่านรูปไม่สำเร็จค่ะ ลองใหม่อีกครั้งนะคะ", "อ่านรูปไม่สำเร็จนะ ลองใหม่อีกที", "กูอ่านรูปไม่สำเร็จเว้ย ลองใหม่อีกทีดิ"),
-          imageChoices(messageId, true),
+          imageChoices(messageId),
         ),
       ];
     }
     const lead = voiced(
       tone,
-      "ดูรูปให้แล้วค่ะ ยังไม่ได้เก็บเข้าคลังนะคะ",
-      "ดูรูปให้แล้วนะ ยังไม่ได้เก็บเข้าคลัง",
-      "กูดูรูปให้แล้วนะเว้ย ยังไม่ได้เก็บเข้าคลัง",
+      "ดูรูปให้แล้วค่ะ รูปนี้เก็บอยู่ในคลังเรียบร้อยแล้ว",
+      "ดูรูปให้แล้วนะ รูปนี้อยู่ในคลังแล้ว",
+      "วิเคราะห์ให้แล้วเว้ย รูปนี้เข้าคลังเรียบร้อย",
     );
-    return [textWithPostbacks(`${lead}\n${summary}`, imageChoices(messageId, true))];
+    return [textWithPostbacks(`${lead}\n${summary}`, imageChoices(messageId))];
   }
 
   if (input.action === "img_remind") {
@@ -441,7 +448,7 @@ async function remindFromImage(
   loaded: { bytes: Uint8Array; contentType: string },
   tone: TalkTone,
 ): Promise<LineMessage[]> {
-  const follow = imageChoices(messageId, true);
+  const follow = imageChoices(messageId);
   if (!deps.ai.enabled || loaded.bytes.byteLength > MAX_IMAGE_BYTES) {
     return [
       textWithPostbacks(
