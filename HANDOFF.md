@@ -6,7 +6,7 @@ Last updated: 2026-12-13
 - GitHub: https://github.com/chanayood789/TuiDui-Ai-Chat
 - Branch: main
 - Vercel project: tuidui-ai-chat (Hobby)
-- Project ID: prj_C6I7IjvLMFthebSni20XP8GNDI3
+- Project ID: prj_C6I7IjvLMFthebSni20XP8GNDI3M
 
 ## Storage architecture
 - Replaces application use of Vercel Blob with Cloudflare R2 S3-compatible uploads signed with AWS Signature V4.
