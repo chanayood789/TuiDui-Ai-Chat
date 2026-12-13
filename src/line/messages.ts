@@ -8,6 +8,7 @@ import type {
   LinePostbackAction,
   LineTextMessage,
 } from "@/src/line/types";
+import { classifyReminderUrgency } from "@/src/reminders/tone";
 import { addBkkDays, bkkParts, formatBkk, formatBkkDateKey, formatHm } from "@/src/time/bangkok";
 
 export function textMessage(text: string, quickReplies?: Array<{ label: string; text: string }>): LineTextMessage {
@@ -85,16 +86,13 @@ const CRITICAL = tone("#DC2626", "#FEF2F2", "#FCA5A5", "🚨 ด่วน ห้
 const IMPORTANT = tone("#EA580C", "#FFF7ED", "#FDBA74", "⚡ สำคัญ");
 const NORMAL = tone("#0284C7", "#F0F9FF", "#7DD3FC", "🔔 แจ้งเตือน");
 
-const CRITICAL_TEXT =
-  /(?<!ไม่)(?:ด่วนที่สุด|ด่วนมาก|ด่วน|ห้ามพลาด|ต้องไม่พลาด|สำคัญมาก)|\b(?:critical|urgent)\b/i;
-const IMPORTANT_TEXT = /(?<!ไม่)(?:สำคัญ|ปานกลาง)|\b(?:important|medium|high)\b/i;
-
 export type ReminderNoticeInput = Pick<ReminderRecord, "id" | "text" | "urgent"> &
   Partial<Pick<ReminderRecord, "nextFireAt" | "hour" | "minute">>;
 
 function reminderTone(reminder: Pick<ReminderNoticeInput, "urgent" | "text">): ReminderTone {
-  if (reminder.urgent || CRITICAL_TEXT.test(reminder.text ?? "")) return CRITICAL;
-  if (IMPORTANT_TEXT.test(reminder.text ?? "")) return IMPORTANT;
+  const urgency = classifyReminderUrgency(reminder);
+  if (urgency === "urgent") return CRITICAL;
+  if (urgency === "important") return IMPORTANT;
   return NORMAL;
 }
 
