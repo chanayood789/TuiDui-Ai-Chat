@@ -62,7 +62,7 @@ describe("Bangkok date and time", () => {
     };
     const messages = await handleText("U1", "กินข้าวยัง", ctx.deps);
     expect(system).toContain("เวลาปัจจุบัน (เวลาประเทศไทย): วันอาทิตย์ที่ 13 ธันวาคม 2569 (ค.ศ. 2026) เวลา 02:41 น.");
-    expect(plain(messages)).toContain("ได้ค่ะ");
+    expect(plain(messages)).toContain("ได้ครับ");
   });
 
   it("tells general chat it cannot save reminders or invent a confirmation", () => {
