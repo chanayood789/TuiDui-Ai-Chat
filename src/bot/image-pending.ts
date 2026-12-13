@@ -73,6 +73,12 @@ const BARE_ANALYZE = new Set([
 export const IMAGE_ANALYZE_PROMPT =
   "วิเคราะห์ภาพนี้แล้วตอบเป็นภาษาไทยแบบคนคุยกันจริง ๆ ไม่ต้องขึ้นต้นว่า ตุ๋ยดุ้ยมาแล้วครับ หรือทวนคำสั่งผู้ใช้ ไม่ต้องบรรยายเกินจำเป็น บอกสิ่งที่เห็นอย่างตรงไปตรงมา อ่านข้อความ วันที่ และตัวเลขเท่าที่เห็นจริง ถ้าไม่มีข้อความให้บอกสั้น ๆ เฉพาะเมื่อเกี่ยวข้อง ห้ามเดารายละเอียดที่มองไม่ชัด ห้ามใส่คำลงท้ายหรือสรรพนามที่ขัดกับสไตล์การคุยของผู้ใช้ และห้ามบอกว่าเก็บเข้าคลังหรือจดโน้ตแล้ว";
 
+const IMAGE_FACT_LOOKUP_PATTERN = /(ที่ไหน|ประเทศ|เมือง|จังหวัด|สถานที่|ถ่ายที่|ถ่ายจาก|สาขา|ร้าน|แบรนด์|ยี่ห้อ|บริษัท|โรงแรม|ห้าง|อาคาร|ตึก|ป้ายร้าน|ชื่อร้าน|ระบุพิกัด|ประเทศอะไร|สาขาไหน|where|which country|location|branch|store|brand|company|hotel|mall)/i;
+
+export function shouldSearchImageFacts(instruction: string | undefined): boolean {
+  return Boolean(instruction?.trim() && IMAGE_FACT_LOOKUP_PATTERN.test(instruction));
+}
+
 export const IMAGE_REMIND_PROMPT =
   'อ่านภาพนี้เป็นภาษาไทย ถ้ามีนัดหมาย บิล วันครบกำหนด หรือเวลาที่ควรเตือน ให้ตอบบรรทัดเดียวขึ้นต้นด้วย "เตือน" ตามด้วยเรื่องและวันเวลาที่อ่านได้ เช่น "เตือนจ่ายค่าไฟ พรุ่งนี้เช้า" ถ้ามีแค่วันที่ไม่มีเวลา ให้ตอบ "เตือน <เรื่อง> <วันที่>" ถ้าไม่มีวันนัดหรือกำหนดเลย ให้ตอบว่า "ไม่มีนัด"';
 
@@ -374,7 +380,7 @@ function analyzePrompt(instruction: string | undefined, tone: TalkTone): string 
       ? "ใช้สไตล์เพื่อนสนิท อบอุ่น เป็นธรรมชาติ ไม่เป็นทางการเกินไป"
       : "ใช้สไตล์สุภาพเป็นกันเอง ลงท้ายครับ/นะครับอย่างเป็นธรรมชาติ";
   const extra = imageAnalyzeInstruction(instruction);
-  return `${IMAGE_ANALYZE_PROMPT}\\nสไตล์คำตอบ: ${style}${extra ? `\\nคำถามจากผู้ใช้: ${extra}\\nตอบคำถามนี้จากภาพโดยตรง` : ""}`;
+  return `${IMAGE_ANALYZE_PROMPT}\\nกฎความถูกต้อง: ห้ามเดาประเทศ เมือง สถานที่ หรือสาขาจากโลโก้ แบรนด์ สถาปัตยกรรม หรือบรรยากาศเพียงอย่างเดียว ต้องแยกสิ่งที่เห็นจริงออกจากข้อสันนิษฐาน หากไม่มีหลักฐานเพียงพอให้บอกว่ายังระบุไม่ได้อย่างแน่ชัด\\nสไตล์คำตอบ: ${style}${extra ? `\\nคำถามจากผู้ใช้: ${extra}\\nตอบคำถามนี้จากภาพโดยตรง` : ""}`;
 }
 
 async function describeFor(
@@ -407,7 +413,8 @@ async function describeFor(
     return null;
   }
   try {
-    return await deps.ai.describeImage({ mimeType: loaded.contentType || "image/jpeg", bytes: loaded.bytes, prompt });
+    const webSearch = kind === "analyze" && shouldSearchImageFacts(prompt);
+    return await deps.ai.describeImage({ mimeType: loaded.contentType || "image/jpeg", bytes: loaded.bytes, prompt, webSearch });
   } catch (error) {
     console.error("image describe failed", error instanceof Error ? error.message : error);
     if (kind === "save") {
