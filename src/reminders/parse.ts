@@ -123,11 +123,24 @@ export interface ParsedSchedule {
   spans: Span[];
 }
 
+/**
+ * Kedmanee typos for เตือน (ย/บ/ม sit next to น, plus vowel-order slips).
+ * Every alternative starts with เต, so เดือน / เดือนหน้า / เงินเดือน are never rewritten.
+ * Optional mai ek / mai tho may sit on the consonant, the vowels, or the final consonant.
+ */
+function normalizeReminderTypos(text: string): string {
+  return text.replace(
+    /เต[่้]?(?:อ[่้]?ื[่้]?น[่้]?|ื[่้]?อ[่้]?[ยบม][่้]?|ี[่้]?อ[่้]?น[่้]?|ื[่้]?อ[่้]?น[่้]?|ื[่้]?น[่้]?)/g,
+    "เตือน",
+  );
+}
+
 export function normalizeUtterance(input: string): string {
   let text = input.normalize("NFC").replace(/\u00a0/g, " ");
   for (let i = 0; i < THAI_DIGITS.length; i += 1) {
     text = text.replaceAll(THAI_DIGITS[i]!, String(i));
   }
+  text = normalizeReminderTypos(text);
   return text.replace(/[ \t]+/g, " ").trim();
 }
 
@@ -415,6 +428,92 @@ function cutSpans(text: string, spans: Span[]): string {
   return out;
 }
 
+interface RelativeHit extends Span {
+  raw: string;
+  minutes: number;
+}
+
+function pushRelative(hits: RelativeHit[], match: RegExpMatchArray, minutes: number): void {
+  if (!Number.isInteger(minutes) || minutes <= 0 || minutes > 7 * 24 * 60) return;
+  const start = match.index ?? 0;
+  hits.push({ start, end: start + match[0].length, raw: match[0], minutes });
+}
+
+/** `ในอีก 2 นาที` / `อีก 1 ชั่วโมง` / `อีก 2 ชม.` / `อีกครึ่งชั่วโมง`, counted from now. */
+function collectRelative(text: string): RelativeHit[] {
+  const hits: RelativeHit[] = [];
+  const lead = "(?:ภายใน\\s*|ใน\\s*)?อีก\\s*";
+  for (const match of matchAll(text, `${lead}ครึ่ง\\s*(?:ชั่วโมง|ชม\\.?)`)) {
+    pushRelative(hits, match, 30);
+  }
+  for (const match of matchAll(text, `${lead}(${NUM_SRC})\\s*ชั่วโมง(?:\\s*ครึ่ง)?`)) {
+    const n = parseThaiNumber(match[1] ?? "");
+    if (n == null || n <= 0) continue;
+    pushRelative(hits, match, n * 60 + (/ครึ่ง/.test(match[0]) ? 30 : 0));
+  }
+  for (const match of matchAll(text, `${lead}(${NUM_SRC})\\s*ชม\\.?(?:\\s*ครึ่ง)?`)) {
+    const n = parseThaiNumber(match[1] ?? "");
+    if (n == null || n <= 0) continue;
+    pushRelative(hits, match, n * 60 + (/ครึ่ง/.test(match[0]) ? 30 : 0));
+  }
+  for (const match of matchAll(text, `${lead}(${NUM_SRC})\\s*นาที`)) {
+    const n = parseThaiNumber(match[1] ?? "");
+    if (n == null || n <= 0) continue;
+    pushRelative(hits, match, n);
+  }
+  return hits.sort((a, b) => b.raw.length - a.raw.length || a.start - b.start);
+}
+
+function bestRelative(hits: RelativeHit[]): RelativeHit | null {
+  const kept: RelativeHit[] = [];
+  for (const hit of hits) {
+    if (kept.some((item) => overlaps(hit, item))) continue;
+    kept.push(hit);
+  }
+  return kept[0] ?? null;
+}
+
+/** Pull a dangling ตอน/เวลา into the schedule span it introduced, leaving ตอนจบ intact. */
+function withTimePreps(text: string, spans: Span[]): Span[] {
+  return spans.map((span) => {
+    let start = span.start;
+    for (let i = 0; i < 3; i += 1) {
+      const match = /(?:ตอน|เวลา)\s*$/.exec(text.slice(0, start));
+      if (!match || match.index == null || match.index === start) break;
+      start = match.index;
+    }
+    return { start, end: span.end };
+  });
+}
+
+const NON_CREATE_REMINDER: RegExp[] = [
+  /ไม่เห็น(?:\s*(?:มี|การ|ว่า))?\s*(?:แจ้ง\s*)?เตือน/,
+  /ไม่ได้\s*(?:รับ\s*การ\s*)?(?:แจ้ง\s*|ตั้ง\s*)?เตือน/,
+  /ยัง\s*ไม่\s*(?:ได้\s*)?(?:ตั้ง\s*|แจ้ง\s*)?เตือน/,
+  /ทำไม\s*(?:ถึง\s*|ยัง\s*)?(?:ไม่เห็น|ไม่ได้|ไม่)\s*(?:แจ้ง\s*)?เตือน/,
+  /ไม่\s*เตือน(?:\s*เลย)?/,
+  /ไม่\s*(?:ได้\s*)?เด้ง\s*(?:การ\s*)?เตือน/,
+  /เตือน(?:\s*ความจำ)?\s*ไม่\s*(?:ได้\s*)?เด้ง/,
+  /เตือน(?:\s*ความจำ)?\s*ไม่\s*(?:ได้\s*)?ขึ้น/,
+  /เตือน(?:\s*ความจำ)?\s*ไม่\s*(?:ได้\s*)?มา(?=$|\s|เลย|แล้ว|สัก|นะ|ค่ะ|คะ|ครับ|หรอ|เหรอ|หรือ|ๆ)/,
+  /(?<!(?:อย่า|อย่าให้|ไม่ให้|ห้าม)\s*)ลืม\s*(?:ตั้ง\s*)?(?:การ\s*)?เตือน/,
+  /ไม่\s*ต้อง\s*(?:ให้\s*)?เตือน/,
+  /ไม่\s*ให้\s*เตือน/,
+  /วิธี\s*(?:การ\s*)?ตั้ง\s*เตือน/,
+  /ทำ\s*(?:ยังไง|อย่างไร)\s*(?:ให้\s*)?(?:ตั้ง\s*)?เตือน/,
+  /(?:ตั้ง\s*)?เตือน\s*(?:ความจำ\s*)?(?:กัน\s*)?(?:ได้\s*)?(?:ยังไง|อย่างไร)/,
+  /เตือน\s*ความจำ\s*คือ\s*(?:อะไร|ไร)/,
+];
+
+/** Complaints, negations, and how-to questions that mention เตือน but must not create one. */
+export function isNonCreateReminderMention(text: string): boolean {
+  const normalized = normalizeUtterance(text);
+  return NON_CREATE_REMINDER.some((pattern) => pattern.test(normalized));
+}
+
+const EDIT_OR_CANCEL_PREFIX =
+  /^(?:ช่วย)?(?:แก้ไข|แก้|เลื่อน|เปลี่ยน|ยกเลิก|ลบ|เลิก)(?:การเตือน|เตือนความจำ|เตือน|นัด)/;
+
 function cleanTask(text: string): string {
   let value = text.replace(/\s+/g, " ").trim();
   const leading = /^(?:ช่วย|ขอ|รบกวน|หน่อย|ที|ว่า|ให้|เรื่อง|ตอน|เวลา|ด้วย|นะคะ|นะครับ|นะ|ค่ะ|คะ|ครับ)\s+/;
@@ -429,9 +528,29 @@ function cleanTask(text: string): string {
 
 export function parseSchedule(text: string, now: Date): ParsedSchedule | null {
   const normalized = normalizeUtterance(text);
+  const relative = bestRelative(collectRelative(normalized));
   const recurrence = bestRecurrence(collectRecurrence(normalized));
   const time = bestTime(collectTimes(normalized));
   const date = bestDate(collectDates(normalized), recurrence ? [recurrence] : []);
+  const todayOnly = date?.kind === "offset" && (date.days ?? 0) === 0;
+  // Bare period words (เช้า, สาย, …) score 40 and also fire inside words like สายตา.
+  // An explicit offset wins over those, but not over a real clock, another day, or a recurrence.
+  const explicitClock = time != null && time.score >= 70;
+  if (relative && !recurrence && !explicitClock && (!date || todayOnly)) {
+    const nextFireAt = new Date(now.getTime() + relative.minutes * 60_000);
+    const parts = bkkParts(nextFireAt);
+    const spans: Span[] = [relative];
+    if (todayOnly && date) spans.push(date);
+    return {
+      nextFireAt,
+      recurrence: null,
+      hour: parts.hour,
+      minute: parts.minute,
+      weekday: null,
+      dayOfMonth: null,
+      spans: withTimePreps(normalized, spans),
+    };
+  }
   if (!recurrence && !time && !date) return null;
 
   const hour = time?.hour ?? 9;
@@ -477,7 +596,7 @@ export function parseSchedule(text: string, now: Date): ParsedSchedule | null {
     minute,
     weekday: recurrence ? weekday : null,
     dayOfMonth: recurrence?.recurrence === "monthly" ? dayOfMonth : null,
-    spans,
+    spans: withTimePreps(normalized, spans),
   };
 }
 
@@ -487,6 +606,7 @@ export function cleanTaskFromSchedule(text: string, spans: Span[]): string {
 
 export function parseReminder(text: string, now: Date): ParseReminderResult {
   const normalized = normalizeUtterance(text);
+  if (isNonCreateReminderMention(normalized) || EDIT_OR_CANCEL_PREFIX.test(normalized)) return { kind: "none" };
   const cued = hasCue(normalized);
   const schedule = parseSchedule(normalized, now);
   if (!cued && !schedule?.recurrence) return { kind: "none" };

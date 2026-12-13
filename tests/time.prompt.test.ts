@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { handleText } from "@/src/bot/handle";
-import { buildSystemPrompt } from "@/src/bot/persona";
+import { REMINDER_HONESTY_RULES, buildSystemPrompt } from "@/src/bot/persona";
 import { bkkDateTime, formatBkkFullThai } from "@/src/time/bangkok";
 import { createTestDeps, plain } from "./helpers";
 
@@ -54,5 +54,34 @@ describe("Bangkok date and time", () => {
     const messages = await handleText("U1", "กินข้าวยัง", ctx.deps);
     expect(system).toContain("เวลาปัจจุบัน (เวลาประเทศไทย): วันอาทิตย์ที่ 13 ธันวาคม 2569 (ค.ศ. 2026) เวลา 02:41 น.");
     expect(plain(messages)).toContain("ได้ค่ะ");
+  });
+
+  it("tells general chat it cannot save reminders or invent a confirmation", () => {
+    const prompt = buildSystemPrompt({
+      memories: [],
+      reminders: [],
+      notes: [],
+      now: SUNDAY_MORNING,
+    });
+    expect(prompt).toContain(REMINDER_HONESTY_RULES);
+    expect(prompt.indexOf("เวลาปัจจุบัน")).toBeLessThan(prompt.indexOf(REMINDER_HONESTY_RULES));
+    expect(prompt.lastIndexOf("เตือนที่ยังเปิดอยู่")).toBeGreaterThan(prompt.indexOf(REMINDER_HONESTY_RULES) + REMINDER_HONESTY_RULES.length);
+    for (const phrase of [
+      "ตั้งเตือนให้แล้ว",
+      "ตั้งเตือนให้เรียบร้อยแล้ว",
+      "บันทึกเตือนเรียบร้อยแล้ว",
+      "จดโน้ตให้แล้ว",
+      "ลบเตือนให้แล้ว",
+      "เตือน <เรื่อง> <เวลา>",
+      "ไม่เห็นเตือน",
+      "ทำไมไม่เตือน",
+      "มีเตือนอะไรบ้าง",
+      "/app",
+      'แท็บ "วันนี้"',
+      "snooze",
+      "ฐานข้อมูล",
+    ]) {
+      expect(REMINDER_HONESTY_RULES, phrase).toContain(phrase);
+    }
   });
 });
