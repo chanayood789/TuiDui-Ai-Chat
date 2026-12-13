@@ -15,6 +15,7 @@ export type ImageFollowUp = "save" | "analyze" | "remind" | "dismiss";
 
 const SAVE = new Set([
   "เก็บไว้ในคลัง",
+  "เก็บเข้าคลัง",
   "เก็บไว้",
   "เก็บเลย",
   "เก็บ",
@@ -506,6 +507,7 @@ export async function consumePendingImageText(userId: string, text: string, deps
   if (!pending) return null;
   if (now.getTime() - pending.createdAt.getTime() > IMAGE_FOLLOWUP_MS) {
     await deps.repo.clearPendingImage(userId);
+    if (pending.blobPathname) await deps.files.remove?.(pending.blobPathname);
     return null;
   }
   const follow = classifyImageFollowUp(text);
