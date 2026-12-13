@@ -125,8 +125,8 @@ export function imageAnalyzeInstruction(raw: string | undefined): string | undef
 
 function imageChoices(messageId: string, _saveOnly = false) {
   return [
-    { label: "วิเคราะห์รูปนี้", data: imagePostbackData("img_analyze", messageId), displayText: "วิเคราะห์รูปนี้" },
-    { label: "ตั้งเตือนจากรูป", data: imagePostbackData("img_remind", messageId), displayText: "ตั้งเตือนจากรูป" },
+    { label: "เก็บเข้าคลัง", data: imagePostbackData("img_save", messageId), displayText: "เก็บเข้าคลัง" },
+    { label: "วิเคราะห์รูป", data: imagePostbackData("img_analyze", messageId), displayText: "วิเคราะห์รูป" },
   ];
 }
 
@@ -134,9 +134,9 @@ function receivedImageText(tone: TalkTone, nickname?: string | null): string {
   const who = nickname?.trim() ? `${nickname.trim()} ` : "";
   return voiced(
     tone,
-    `เก็บรูปเข้าคลังให้แล้วค่ะ ${who}ต้องการให้ช่วยวิเคราะห์รูปหรือตั้งเตือนจากรูปไหมคะ`,
-    `เก็บรูปเข้าคลังให้แล้วนะ ${who}อยากให้ช่วยวิเคราะห์หรือตั้งเตือนจากรูปไหม`,
-    `เก็บรูปเข้าคลังให้แล้วเว้ย ${who}จะให้กูวิเคราะห์หรือตั้งเตือนจากรูปต่อไหม`,
+    `ได้รับรูปและเก็บไว้ในคลังแล้วค่ะ ${who}ต้องการให้ทำอะไรกับรูปนี้คะ เลือกเก็บเข้าคลังหรือวิเคราะห์รูปได้เลย`,
+    `ได้รับรูปและเก็บไว้ในคลังแล้วนะ ${who}จะให้ทำอะไรกับรูปนี้ เลือกเก็บเข้าคลังหรือวิเคราะห์ได้เลย`,
+    `รูปเข้าคลังแล้วเว้ย ${who}จะให้ทำอะไรต่อ เลือกเก็บเข้าคลังหรือวิเคราะห์รูป`,
   );
 }
 
@@ -197,10 +197,7 @@ export async function stageIncomingImage(
     createdAt: deps.now(),
   });
   const confirmation = created ? receivedImageText(user.tone, user.nickname) : alreadySavedText(user.tone);
-  const link = stored.url
-    ? `\nเปิดรูป: ${stored.url}`
-    : "\nไฟล์ถูกเก็บใน R2 แล้ว แต่ยังสร้างลิงก์เปิดไม่ได้ กรุณาตรวจ APP_BASE_URL และ LINE_CHANNEL_SECRET หรือ CRON_SECRET ใน Vercel";
-  return [textWithPostbacks(`${confirmation}${link}`, imageChoices(messageId))];
+  return [textWithPostbacks(confirmation, imageChoices(messageId))];
 }
 
 async function loadStagedBytes(
