@@ -33,30 +33,13 @@ export function richMenuAreas(baseUrl: string, liffId = ""): RichMenuArea[] {
           text: tab === "today" ? "เปิดหน้าวันนี้" : tab === "vault" ? "เปิดคลังโน้ต" : "เปิดตั้งค่า",
         };
   return [
-    {
-      bounds: { x: 0, y: 0, width: 1415, height: 1043 },
-      action: appAction("ตุ๋ยดุ้ย ช่วยได้", "today"),
-    },
-    {
-      bounds: { x: 1415, y: 0, width: 1085, height: 1043 },
-      action: { type: "message", label: "ค้นหาเน็ตเรียลไทม์", text: "ค้นหา" },
-    },
-    {
-      bounds: { x: 0, y: 1043, width: 638, height: 643 },
-      action: appAction("วันนี้", "today"),
-    },
-    {
-      bounds: { x: 638, y: 1043, width: 615, height: 643 },
-      action: appAction("โน้ต/ไฟล์", "vault"),
-    },
-    {
-      bounds: { x: 1253, y: 1043, width: 618, height: 643 },
-      action: appAction("ตั้งค่า", "settings"),
-    },
-    {
-      bounds: { x: 1871, y: 1043, width: 629, height: 643 },
-      action: { type: "uri", label: "วิธีใช้", uri: `${base}/` },
-    },
+    { bounds: { x: 0, y: 0, width: 1250, height: 1120 }, action: { type: "message", label: "ตั้งเตือน", text: "ตั้งเตือน" } },
+    { bounds: { x: 1250, y: 0, width: 1250, height: 560 }, action: { type: "message", label: "ค้นหาเน็ตเรียลไทม์", text: "ค้นหา" } },
+    { bounds: { x: 1250, y: 560, width: 1250, height: 560 }, action: { type: "message", label: "โหมดคิดลึก Gemini 4", text: "/pro" } },
+    { bounds: { x: 0, y: 1120, width: 625, height: 566 }, action: appAction("วันนี้", "today") },
+    { bounds: { x: 625, y: 1120, width: 625, height: 566 }, action: appAction("โน้ต/ไฟล์", "vault") },
+    { bounds: { x: 1250, y: 1120, width: 625, height: 566 }, action: appAction("ตั้งค่า", "settings") },
+    { bounds: { x: 1875, y: 1120, width: 625, height: 566 }, action: { type: "uri", label: "วิธีใช้", uri: `${base}/` } },
   ];
 }
 

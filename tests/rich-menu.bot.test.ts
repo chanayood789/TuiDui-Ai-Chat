@@ -12,12 +12,13 @@ const BASE = "https://tuidui-ai-chat.vercel.app";
 const LIFF_ID = "1234567890-Abcd";
 
 const BOUNDS = [
-  { x: 0, y: 0, width: 1415, height: 1043 },
-  { x: 1415, y: 0, width: 1085, height: 1043 },
-  { x: 0, y: 1043, width: 638, height: 643 },
-  { x: 638, y: 1043, width: 615, height: 643 },
-  { x: 1253, y: 1043, width: 618, height: 643 },
-  { x: 1871, y: 1043, width: 629, height: 643 },
+  { x: 0, y: 0, width: 1250, height: 1120 },
+  { x: 1250, y: 0, width: 1250, height: 560 },
+  { x: 1250, y: 560, width: 1250, height: 560 },
+  { x: 0, y: 1120, width: 625, height: 566 },
+  { x: 625, y: 1120, width: 625, height: 566 },
+  { x: 1250, y: 1120, width: 625, height: 566 },
+  { x: 1875, y: 1120, width: 625, height: 566 },
 ];
 
 function appUrls(messages: LineMessage[]): URL[] {
@@ -34,30 +35,31 @@ describe("rich menu triggers", () => {
     const web = richMenuAreas(BASE, "");
     expect(web.map((area) => area.bounds)).toEqual(BOUNDS);
     expect(web.map((area) => area.action)).toEqual([
-      { type: "message", label: "ตุ๋ยดุ้ย ช่วยได้", text: "เปิดหน้าวันนี้" },
+      { type: "message", label: "ตั้งเตือน", text: "ตั้งเตือน" },
       { type: "message", label: "ค้นหาเน็ตเรียลไทม์", text: "ค้นหา" },
+      { type: "message", label: "โหมดคิดลึก Gemini 4", text: "/pro" },
       { type: "message", label: "วันนี้", text: "เปิดหน้าวันนี้" },
       { type: "message", label: "โน้ต/ไฟล์", text: "เปิดคลังโน้ต" },
       { type: "message", label: "ตั้งค่า", text: "เปิดตั้งค่า" },
       { type: "uri", label: "วิธีใช้", uri: `${BASE}/` },
     ]);
-    expect(web.slice(0, 1)[0]?.action).toEqual({ type: "message", label: "ตุ๋ยดุ้ย ช่วยได้", text: "เปิดหน้าวันนี้" });
     expect(JSON.stringify(web)).not.toContain("/app?tab=");
-    expect(JSON.stringify(web)).not.toContain("/pro");
-    expect(JSON.stringify(web)).not.toContain("โหมดคิดลึก");
+    expect(JSON.stringify(web)).toContain("/pro");
+    expect(JSON.stringify(web)).toContain("โหมดคิดลึก");
 
     const liff = richMenuAreas(BASE, LIFF_ID);
     expect(liff.map((area) => area.bounds)).toEqual(BOUNDS);
     expect(liff.map((area) => area.action)).toEqual([
-      { type: "uri", label: "ตุ๋ยดุ้ย ช่วยได้", uri: `https://liff.line.me/${LIFF_ID}?tab=today` },
+      { type: "message", label: "ตั้งเตือน", text: "ตั้งเตือน" },
       { type: "message", label: "ค้นหาเน็ตเรียลไทม์", text: "ค้นหา" },
+      { type: "message", label: "โหมดคิดลึก Gemini 4", text: "/pro" },
       { type: "uri", label: "วันนี้", uri: `https://liff.line.me/${LIFF_ID}?tab=today` },
       { type: "uri", label: "โน้ต/ไฟล์", uri: `https://liff.line.me/${LIFF_ID}?tab=vault` },
       { type: "uri", label: "ตั้งค่า", uri: `https://liff.line.me/${LIFF_ID}?tab=settings` },
       { type: "uri", label: "วิธีใช้", uri: `${BASE}/` },
     ]);
-    expect(liff.slice(0, 5).map((area) => area.action.type)).toEqual(["uri", "message", "uri", "uri", "uri"]);
-    expect(liff.some((area) => area.action.type === "message" && area.action.text === "/pro")).toBe(false);
+    expect(liff.slice(0, 7).map((area) => area.action.type)).toEqual(["message", "message", "message", "uri", "uri", "uri", "uri"]);
+    expect(liff.some((area) => area.action.type === "message" && area.action.text === "/pro")).toBe(true);
   });
 
   it("replies to every rich menu message with a signed app link", async () => {
@@ -163,10 +165,10 @@ describe("rich menu provisioning", () => {
       fetchImpl: lineFetch(bodies) as unknown as typeof fetch,
     });
     const created = JSON.parse(bodies[0] ?? "{}") as { areas: Array<{ action: { type: string; text?: string; uri?: string } }> };
-    expect(created.areas).toHaveLength(6);
-    expect(created.areas.map((area) => area.action.type)).toEqual(["uri", "message", "uri", "uri", "uri", "uri"]);
-    expect(created.areas[0]?.action.uri).toBe(`https://liff.line.me/${LIFF_ID}?tab=today`);
-    expect(created.areas.some((area) => area.action.text === "/pro")).toBe(false);
+    expect(created.areas).toHaveLength(7);
+    expect(created.areas.map((area) => area.action.type)).toEqual(["message", "message", "message", "uri", "uri", "uri", "uri"]);
+    expect(created.areas[3]?.action.uri).toBe(`https://liff.line.me/${LIFF_ID}?tab=today`);
+    expect(created.areas.some((area) => area.action.text === "/pro")).toBe(true);
   });
 
   it("uses NEXT_PUBLIC_LIFF_ID when set and the request origin otherwise", async () => {
@@ -186,9 +188,10 @@ describe("rich menu provisioning", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true, richMenuId: "richmenu-1" });
     const created = JSON.parse(bodies[0] ?? "{}") as { areas: Array<{ action: { uri?: string; text?: string } }> };
-    expect(created.areas[0]?.action.uri).toBe(`https://liff.line.me/${LIFF_ID}?tab=today`);
-    expect(created.areas[2]?.action.uri).toBe(`https://liff.line.me/${LIFF_ID}?tab=today`);
-    expect(created.areas[5]?.action.uri).toBe(`${BASE}/`);
+    expect(created.areas[0]?.action.text).toBe("ตั้งเตือน");
+    expect(created.areas[2]?.action.text).toBe("/pro");
+    expect(created.areas[3]?.action.uri).toBe(`https://liff.line.me/${LIFF_ID}?tab=today`);
+    expect(created.areas[6]?.action.uri).toBe(`${BASE}/`);
     expect(created.areas[1]?.action.text).toBe("ค้นหา");
 
     bodies.length = 0;
@@ -202,11 +205,12 @@ describe("rich menu provisioning", () => {
     );
     expect(again.status).toBe(200);
     const fallback = JSON.parse(bodies[0] ?? "{}") as { areas: Array<{ action: { type: string; uri?: string; text?: string } }> };
-    expect(fallback.areas[0]?.action).toEqual({ type: "message", label: "ตุ๋ยดุ้ย ช่วยได้", text: "เปิดหน้าวันนี้" });
-    expect(fallback.areas[2]?.action).toEqual({ type: "message", label: "วันนี้", text: "เปิดหน้าวันนี้" });
-    expect(fallback.areas[3]?.action).toEqual({ type: "message", label: "โน้ต/ไฟล์", text: "เปิดคลังโน้ต" });
-    expect(fallback.areas[4]?.action).toEqual({ type: "message", label: "ตั้งค่า", text: "เปิดตั้งค่า" });
-    expect(fallback.areas[5]?.action.uri).toBe(`${BASE}/`);
+    expect(fallback.areas[0]?.action).toEqual({ type: "message", label: "ตั้งเตือน", text: "ตั้งเตือน" });
+    expect(fallback.areas[2]?.action).toEqual({ type: "message", label: "โหมดคิดลึก Gemini 4", text: "/pro" });
+    expect(fallback.areas[3]?.action).toEqual({ type: "message", label: "วันนี้", text: "เปิดหน้าวันนี้" });
+    expect(fallback.areas[4]?.action).toEqual({ type: "message", label: "โน้ต/ไฟล์", text: "เปิดคลังโน้ต" });
+    expect(fallback.areas[5]?.action).toEqual({ type: "message", label: "ตั้งค่า", text: "เปิดตั้งค่า" });
+    expect(fallback.areas[6]?.action.uri).toBe(`${BASE}/`);
   });
 
   it("uploads a raw JPEG and replaces the previous menu", async () => {
