@@ -425,6 +425,14 @@ async function describeFor(
     return await deps.ai.describeImage({ mimeType: loaded.contentType || "image/jpeg", bytes: loaded.bytes, prompt, webSearch });
   } catch (error) {
     console.error("image describe failed", error instanceof Error ? error.message : error);
+    if (webSearch) {
+      return voiced(
+        tone,
+        "ตอนนี้ค้นเว็บเพื่อตรวจสอบข้อมูลจากภาพไม่ได้ครับ จึงยังยืนยันสถานที่หรือแบรนด์ไม่ได้ และจะไม่ฟันธงจากโลโก้หรือบรรยากาศเพียงอย่างเดียว",
+        "ตอนนี้ค้นเว็บยืนยันข้อมูลจากภาพไม่ได้ครับ เลยยังบอกสถานที่หรือแบรนด์แบบชัวร์ ๆ ไม่ได้ ไม่ขอเดาจากโลโก้หรือบรรยากาศนะครับ",
+        "ตอนนี้ค้นเว็บเช็กให้ไม่ได้ว่ะ กูเลยยังฟันธงสถานที่หรือแบรนด์ไม่ได้ ไม่เดาจากโลโก้หรือบรรยากาศให้มึงมั่ว ๆ แน่นอน",
+      );
+    }
     if (kind === "save") {
       return voiced(tone, "เก็บรูปไว้แล้วครับ แต่สรุปไม่สำเร็จ", "เก็บรูปไว้แล้วนะ แต่สรุปไม่สำเร็จ", "เก็บรูปไว้แล้วนะเว้ย แต่สรุปไม่สำเร็จ");
     }
