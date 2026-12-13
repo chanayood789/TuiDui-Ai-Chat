@@ -268,7 +268,8 @@ export async function removeVaultItem(repo: Repository, userId: string, id: stri
   if (!asset) return { error: "ไม่เจอรายการนี้แล้วครับ" };
   // Delete the private R2 object first. Keep the database row if storage deletion fails,
   // so the user can retry and the vault never silently loses track of an orphaned object.
-  if (asset.blobPathname && files?.remove) {
+  if (asset.blobPathname) {
+    if (!files?.remove) return { error: "ระบบจัดเก็บไฟล์ยังไม่พร้อม รายการยังอยู่ในคลังครับ" };
     const removed = await files.remove(asset.blobPathname);
     if (!removed) return { error: "ลบไฟล์จากคลาวด์ไม่สำเร็จ รายการยังอยู่ในคลัง ลองใหม่อีกครั้งครับ" };
   }

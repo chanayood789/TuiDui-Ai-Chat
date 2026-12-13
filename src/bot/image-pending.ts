@@ -351,10 +351,14 @@ function alreadySavedText(tone: TalkTone): string {
   );
 }
 
-function analyzePrompt(instruction: string | undefined): string {
+function analyzePrompt(instruction: string | undefined, tone: TalkTone): string {
+  const style = tone === "bestie"
+    ? "ใช้สไตล์เพื่อนสนิทมึง-กูให้สม่ำเสมอ"
+    : tone === "close"
+      ? "ใช้สไตล์เพื่อนสนิท อบอุ่น เป็นธรรมชาติ ไม่เป็นทางการเกินไป"
+      : "ใช้สไตล์สุภาพเป็นกันเอง ลงท้ายครับ/นะครับอย่างเป็นธรรมชาติ";
   const extra = imageAnalyzeInstruction(instruction);
-  if (!extra) return IMAGE_ANALYZE_PROMPT;
-  return `${IMAGE_ANALYZE_PROMPT}\nคำถามจากผู้ใช้: ${extra}\nตอบคำถามนี้จากภาพโดยตรง`;
+  return `${IMAGE_ANALYZE_PROMPT}\\nสไตล์คำตอบ: ${style}${extra ? `\\nคำถามจากผู้ใช้: ${extra}\\nตอบคำถามนี้จากภาพโดยตรง` : ""}`;
 }
 
 async function describeFor(
