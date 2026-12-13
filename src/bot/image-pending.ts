@@ -2,7 +2,7 @@ import type { BotDeps } from "@/src/bot/types";
 import type { PendingImageRecord, TalkTone } from "@/src/db/types";
 import { textMessage, textWithPostbacks } from "@/src/line/messages";
 import type { LineMessage } from "@/src/line/types";
-import { voiced } from "@/src/bot/persona";
+import { enforceMaleVoice, voiced } from "@/src/bot/persona";
 import { detectIntent } from "@/src/bot/intent";
 import { describeReminder } from "@/src/reminders/format";
 import { normalizeUtterance, parseReminder, type ParseReminderResult } from "@/src/reminders/parse";
@@ -15,6 +15,7 @@ export type ImageFollowUp = "save" | "analyze" | "remind" | "dismiss";
 
 const SAVE = new Set([
   "เก็บไว้ในคลัง",
+  "เก็บเข้าคลัง",
   "เก็บไว้",
   "เก็บเลย",
   "เก็บ",
@@ -134,20 +135,20 @@ function receivedImageText(tone: TalkTone, nickname?: string | null): string {
   const who = nickname?.trim() ? `${nickname.trim()} ` : "";
   return voiced(
     tone,
-    `ได้รับรูปและเก็บไว้ในคลังแล้วค่ะ ${who}ต้องการให้ทำอะไรกับรูปนี้คะ เลือกเก็บเข้าคลังหรือวิเคราะห์รูปได้เลย`,
-    `ได้รับรูปและเก็บไว้ในคลังแล้วนะ ${who}จะให้ทำอะไรกับรูปนี้ เลือกเก็บเข้าคลังหรือวิเคราะห์ได้เลย`,
-    `รูปเข้าคลังแล้วเว้ย ${who}จะให้ทำอะไรต่อ เลือกเก็บเข้าคลังหรือวิเคราะห์รูป`,
+    `ได้รับรูปแล้วครับ ${who}ต้องการให้ทำอะไรกับรูปนี้ครับ เลือกเก็บเข้าคลังหรือวิเคราะห์รูปได้เลยครับ`,
+    `ได้รับรูปแล้วครับ ${who}จะให้ทำอะไรกับรูปนี้ เลือกเก็บเข้าคลังหรือวิเคราะห์ได้เลยครับ`,
+    `ได้รับรูปแล้วเว้ย ${who}จะให้ทำอะไร เลือกเก็บเข้าคลังหรือวิเคราะห์รูป`,
   );
 }
 
 function missingText(tone: TalkTone): string {
-  return voiced(tone, "ไม่เจอรูปนี้แล้วค่ะ ลองส่งใหม่อีกครั้งนะคะ", "ไม่เจอรูปนี้แล้วนะ ลองส่งใหม่ได้เลย", "ไม่เจอรูปนี้แล้วเว้ย ลองส่งใหม่ดิ");
+  return voiced(tone, "ไม่เจอรูปนี้แล้วครับ ลองส่งใหม่อีกครั้งนะครับ", "ไม่เจอรูปนี้แล้วนะ ลองส่งใหม่ได้เลย", "ไม่เจอรูปนี้แล้วเว้ย ลองส่งใหม่ดิ");
 }
 
 function expiredText(tone: TalkTone): string {
   return voiced(
     tone,
-    "โหลดรูปนี้ไม่ได้อีกแล้วค่ะ อาจหมดอายุแล้ว ลองส่งใหม่อีกครั้งนะคะ",
+    "โหลดรูปนี้ไม่ได้อีกแล้วครับ อาจหมดอายุแล้ว ลองส่งใหม่อีกครั้งนะครับ",
     "โหลดรูปนี้ไม่ได้อีกแล้วนะ อาจหมดอายุแล้ว ลองส่งใหม่ได้เลย",
     "โหลดรูปนี้ไม่ได้อีกแล้วเว้ย อาจหมดอายุแล้ว ส่งใหม่ดิ",
   );
@@ -169,25 +170,14 @@ export async function stageIncomingImage(
   const filename = `image-${messageId}.${extension}`;
   const stored = await deps.files.save({ userId, filename, bytes: input.bytes, contentType });
   if (!stored.stored || !stored.pathname) {
-    console.error("image was not archived: Cloudflare R2 storage is unavailable");
+    console.error("image staging upload failed: Cloudflare R2 storage is unavailable");
     return [textMessage(voiced(
       user.tone,
-      "ยังเก็บรูปเข้าคลังไม่สำเร็จค่ะ ระบบจัดเก็บไฟล์ Cloudflare R2 ยังไม่พร้อม กรุณาลองส่งรูปอีกครั้งภายหลังนะคะ",
-      "ยังเก็บรูปเข้าคลังไม่สำเร็จนะ ระบบ Cloudflare R2 ยังไม่พร้อม ลองส่งใหม่อีกครั้งภายหลัง",
-      "รูปยังไม่เข้าคลังเว้ย ระบบ R2 ยังไม่พร้อม ลองส่งใหม่ทีหลังนะ",
+      "รับรูปไว้ชั่วคราวไม่สำเร็จครับ ระบบ Cloudflare R2 ยังไม่พร้อม รูปยังไม่ได้ถูกเก็บเข้าคลังหรือวิเคราะห์ ลองส่งใหม่ภายหลังครับ",
+      "รับรูปไว้ชั่วคราวไม่สำเร็จครับ ระบบ R2 ยังไม่พร้อม ลองส่งใหม่ภายหลังนะครับ",
+      "รับรูปไว้ชั่วคราวไม่ได้ว่ะ ระบบ R2 ยังไม่พร้อม ลองส่งใหม่ทีหลัง",
     ))];
   }
-  const { created } = await deps.repo.addImageAsset({
-    lineUserId: userId,
-    kind: "image",
-    title: "รูปภาพจาก LINE",
-    filename,
-    mimeType: contentType,
-    summary: "รูปภาพที่ส่งเข้ามาทาง LINE",
-    blobUrl: stored.url,
-    blobPathname: stored.pathname,
-    lineMessageId: messageId,
-  });
   await deps.repo.upsertPendingImage({
     lineUserId: userId,
     lineMessageId: messageId,
@@ -196,8 +186,7 @@ export async function stageIncomingImage(
     blobPathname: stored.pathname,
     createdAt: deps.now(),
   });
-  const confirmation = created ? receivedImageText(user.tone, user.nickname) : alreadySavedText(user.tone);
-  return [textWithPostbacks(confirmation, imageChoices(messageId))];
+  return [textWithPostbacks(receivedImageText(user.tone, user.nickname), imageChoices(messageId))];
 }
 
 async function loadStagedBytes(
@@ -255,6 +244,11 @@ async function resolvePending(
   if (!current || current.lineMessageId !== messageId) {
     return { pending: null, tone: user.tone, missing: [textMessage(missingText(user.tone))] };
   }
+  if (deps.now().getTime() - current.createdAt.getTime() > IMAGE_FOLLOWUP_MS) {
+    await deps.repo.clearPendingImage(userId, messageId);
+    if (current.blobPathname) await deps.files.remove?.(current.blobPathname);
+    return { pending: null, tone: user.tone, missing: [textMessage(expiredText(user.tone))] };
+  }
   return { pending: current, tone: user.tone, missing: [] };
 }
 
@@ -305,11 +299,8 @@ export async function runImageAction(input: {
 
   if (input.action === "img_dismiss") {
     await input.deps.repo.clearPendingImage(input.userId, messageId);
-    return [
-      textMessage(
-        voiced(tone, "รับทราบค่ะ จะไม่วิเคราะห์หรือตั้งเตือนจากรูปนี้ แต่รูปยังอยู่ในคลังตามการบันทึกอัตโนมัตินะคะ", "รับทราบนะ จะไม่ทำอะไรกับรูปนี้ต่อ แต่รูปยังอยู่ในคลังแล้ว", "โอเค ไม่ทำอะไรกับรูปนี้ต่อ แต่รูปมันเข้าคลังอัตโนมัติไปแล้วนะเว้ย"),
-      ),
-    ];
+    if (pending.blobPathname) await input.deps.files.remove?.(pending.blobPathname);
+    return [textMessage(voiced(tone, "ยกเลิกแล้วครับ รูปนี้ยังไม่ได้ถูกเก็บเข้าคลัง", "ยกเลิกแล้วครับ รูปนี้ยังไม่ได้ถูกเก็บเข้าคลัง", "โอเค ยกเลิกแล้ว รูปยังไม่เข้าคลังเว้ย"))];
   }
 
   const loaded = await loadStagedBytes(input.deps, pending);
@@ -321,7 +312,7 @@ export async function runImageAction(input: {
         textWithPostbacks(
           voiced(
             tone,
-            "ยังอ่านรูปนี้ไม่ได้ค่ะ เพราะยังไม่ได้ตั้งค่า AI",
+            "ยังอ่านรูปนี้ไม่ได้ครับ เพราะยังไม่ได้ตั้งค่า AI",
             "ยังอ่านรูปนี้ไม่ได้นะ เพราะยังไม่ได้ตั้งค่า AI",
             "กูยังอ่านรูปนี้ไม่ได้เว้ย เพราะยังไม่ได้ตั้ง AI",
           ),
@@ -333,18 +324,15 @@ export async function runImageAction(input: {
     if (!summary) {
       return [
         textWithPostbacks(
-          voiced(tone, "อ่านรูปไม่สำเร็จค่ะ ลองใหม่อีกครั้งนะคะ", "อ่านรูปไม่สำเร็จนะ ลองใหม่อีกที", "กูอ่านรูปไม่สำเร็จเว้ย ลองใหม่อีกทีดิ"),
+          voiced(tone, "อ่านรูปไม่สำเร็จครับ ลองใหม่อีกครั้งนะครับ", "อ่านรูปไม่สำเร็จนะ ลองใหม่อีกที", "กูอ่านรูปไม่สำเร็จเว้ย ลองใหม่อีกทีดิ"),
           imageChoices(messageId),
         ),
       ];
     }
-    const lead = voiced(
-      tone,
-      "ดูรูปให้แล้วค่ะ รูปนี้เก็บอยู่ในคลังเรียบร้อยแล้ว",
-      "ดูรูปให้แล้วนะ รูปนี้อยู่ในคลังแล้ว",
-      "วิเคราะห์ให้แล้วเว้ย รูปนี้เข้าคลังเรียบร้อย",
-    );
-    return [textWithPostbacks(`${lead}\n${summary}`, imageChoices(messageId))];
+    await input.deps.repo.clearPendingImage(input.userId, messageId);
+    if (pending.blobPathname) await input.deps.files.remove?.(pending.blobPathname);
+    const lead = voiced(tone, "วิเคราะห์รูปให้แล้วครับ", "วิเคราะห์รูปให้แล้วครับ", "วิเคราะห์ให้แล้วเว้ย");
+    return [textMessage(`${lead}\\n${enforceMaleVoice(summary, tone)}`)];
   }
 
   if (input.action === "img_remind") {
@@ -357,7 +345,7 @@ export async function runImageAction(input: {
 function alreadySavedText(tone: TalkTone): string {
   return voiced(
     tone,
-    "เก็บรูปนี้ไว้ในคลังแล้วค่ะ ไม่ได้บันทึกซ้ำ",
+    "เก็บรูปนี้ไว้ในคลังแล้วครับ ไม่ได้บันทึกซ้ำ",
     "เก็บรูปนี้ไว้ในคลังแล้วนะ ไม่ได้บันทึกซ้ำ",
     "รูปนี้เข้าคลังไปแล้วเว้ย ไม่ได้บันทึกซ้ำ",
   );
@@ -380,7 +368,7 @@ async function describeFor(
     if (kind === "save") {
       return voiced(
         tone,
-        "เก็บรูปไว้แล้วค่ะ ยังอ่านเนื้อหาไม่ได้เพราะยังไม่ได้ตั้งค่า AI",
+        "เก็บรูปไว้แล้วครับ ยังอ่านเนื้อหาไม่ได้เพราะยังไม่ได้ตั้งค่า AI",
         "เก็บรูปไว้แล้วนะ ยังอ่านเนื้อหาไม่ได้เพราะยังไม่ได้ตั้งค่า AI",
         "เก็บรูปไว้แล้วนะเว้ย แต่อ่านเนื้อหาไม่ได้เพราะยังไม่ได้ตั้ง AI",
       );
@@ -391,7 +379,7 @@ async function describeFor(
     if (kind === "save") {
       return voiced(
         tone,
-        "เก็บรูปไว้แล้วค่ะ ไฟล์ใหญ่ไปหน่อยเลยยังไม่สรุปเนื้อหา",
+        "เก็บรูปไว้แล้วครับ ไฟล์ใหญ่ไปหน่อยเลยยังไม่สรุปเนื้อหา",
         "เก็บรูปไว้แล้วนะ ไฟล์ใหญ่ไปหน่อยเลยยังไม่สรุปเนื้อหา",
         "เก็บรูปไว้แล้วนะเว้ย แต่ไฟล์ใหญ่ไป ยังไม่สรุปเนื้อหา",
       );
@@ -403,7 +391,7 @@ async function describeFor(
   } catch (error) {
     console.error("image describe failed", error instanceof Error ? error.message : error);
     if (kind === "save") {
-      return voiced(tone, "เก็บรูปไว้แล้วค่ะ แต่สรุปไม่สำเร็จ", "เก็บรูปไว้แล้วนะ แต่สรุปไม่สำเร็จ", "เก็บรูปไว้แล้วนะเว้ย แต่สรุปไม่สำเร็จ");
+      return voiced(tone, "เก็บรูปไว้แล้วครับ แต่สรุปไม่สำเร็จ", "เก็บรูปไว้แล้วนะ แต่สรุปไม่สำเร็จ", "เก็บรูปไว้แล้วนะเว้ย แต่สรุปไม่สำเร็จ");
     }
     return null;
   }
@@ -416,26 +404,22 @@ async function saveImage(
   loaded: { bytes: Uint8Array; contentType: string },
   tone: TalkTone,
 ): Promise<LineMessage[]> {
-  const summary =
-    (await describeFor(deps, loaded, "", tone, "save")) ??
-    voiced(tone, "เก็บรูปไว้แล้วค่ะ แต่สรุปไม่สำเร็จ", "เก็บรูปไว้แล้วนะ แต่สรุปไม่สำเร็จ", "เก็บรูปไว้แล้วนะเว้ย แต่สรุปไม่สำเร็จ");
   const filename = `image-${pending.lineMessageId}.jpg`;
-  const { asset, created } = await deps.repo.addImageAsset({
+  const { created } = await deps.repo.addImageAsset({
     lineUserId: userId,
     kind: "image",
-    title: summary.slice(0, 80),
+    title: "รูปภาพจาก LINE",
     filename,
     mimeType: loaded.contentType,
-    summary,
+    summary: "รูปภาพจาก LINE",
     blobUrl: pending.blobUrl,
     blobPathname: pending.blobPathname,
     lineMessageId: pending.lineMessageId,
   });
   await deps.repo.clearPendingImage(userId, pending.lineMessageId);
   if (!created) return [textMessage(alreadySavedText(tone))];
-  const link = asset.blobUrl ? `\n${asset.blobUrl}` : "";
-  const lead = voiced(tone, "เก็บรูปเข้าคลังแล้วค่ะ", "เก็บรูปเข้าคลังแล้วนะ", "จัดไป เก็บรูปเข้าคลังแล้วเว้ย");
-  return [textMessage(`${lead}\n${summary}${link}`)];
+  const lead = voiced(tone, "เก็บรูปเข้าคลังเรียบร้อยครับ เปิดดูได้จากเมนูคลัง", "เก็บรูปเข้าคลังเรียบร้อยครับ เปิดดูได้จากเมนูคลัง", "เก็บรูปเข้าคลังเรียบร้อยแล้วเว้ย เปิดดูในคลังได้เลย");
+  return [textMessage(lead)];
 }
 
 async function remindFromImage(
@@ -451,7 +435,7 @@ async function remindFromImage(
       textWithPostbacks(
         voiced(
           tone,
-          "ยังอ่านวันนัดจากรูปนี้ไม่ได้ค่ะ ถ้าจะให้เตือน พิมพ์เรื่องกับเวลาได้เลย เช่น เตือนจ่ายค่าไฟ พรุ่งนี้เช้า",
+          "ยังอ่านวันนัดจากรูปนี้ไม่ได้ครับ ถ้าจะให้เตือน พิมพ์เรื่องกับเวลาได้เลย เช่น เตือนจ่ายค่าไฟ พรุ่งนี้เช้า",
           "ยังอ่านวันนัดจากรูปนี้ไม่ได้นะ ถ้าจะให้เตือน พิมพ์เรื่องกับเวลาได้เลย เช่น เตือนจ่ายค่าไฟ พรุ่งนี้เช้า",
           "กูยังอ่านวันนัดจากรูปนี้ไม่ได้เว้ย อยากให้เตือนพิมพ์เรื่องกับเวลามา เช่น เตือนจ่ายค่าไฟ พรุ่งนี้เช้า",
         ),
@@ -473,7 +457,7 @@ async function remindFromImage(
   if (!reading) {
     return [
       textWithPostbacks(
-        voiced(tone, "อ่านรูปเพื่อตั้งเตือนไม่สำเร็จค่ะ ลองใหม่อีกครั้งนะคะ", "อ่านรูปเพื่อตั้งเตือนไม่สำเร็จนะ ลองใหม่ได้เลย", "กูอ่านรูปเพื่อตั้งเตือนไม่สำเร็จเว้ย ลองใหม่ดิ"),
+        voiced(tone, "อ่านรูปเพื่อตั้งเตือนไม่สำเร็จครับ ลองใหม่อีกครั้งนะครับ", "อ่านรูปเพื่อตั้งเตือนไม่สำเร็จนะ ลองใหม่ได้เลย", "กูอ่านรูปเพื่อตั้งเตือนไม่สำเร็จเว้ย ลองใหม่ดิ"),
         follow,
       ),
     ];
@@ -491,7 +475,7 @@ async function remindFromImage(
       dayOfMonth: parsed.draft.dayOfMonth,
       urgent: parsed.draft.urgent,
     });
-    const lead = voiced(tone, "ตั้งเตือนจากรูปให้แล้วค่ะ", "ตั้งเตือนจากรูปให้แล้วนะ", "จัดไป ตั้งเตือนจากรูปให้แล้วเว้ย");
+    const lead = voiced(tone, "ตั้งเตือนจากรูปให้แล้วครับ", "ตั้งเตือนจากรูปให้แล้วนะ", "จัดไป ตั้งเตือนจากรูปให้แล้วเว้ย");
     return [textWithPostbacks(`${lead}\n${reminder.text}\n${describeReminder(reminder)}`, follow)];
   }
   if (parsed.kind === "needs_time") {
@@ -500,7 +484,7 @@ async function remindFromImage(
       textWithPostbacks(
         voiced(
           tone,
-          `ในรูปเจอเรื่อง "${task}" แต่ยังไม่มีเวลาชัดค่ะ พิมพ์ใหม่แบบสั้นได้เลย เช่น เตือน ${task} พรุ่งนี้เช้า`,
+          `ในรูปเจอเรื่อง "${task}" แต่ยังไม่มีเวลาชัดครับ พิมพ์ใหม่แบบสั้นได้เลย เช่น เตือน ${task} พรุ่งนี้เช้า`,
           `ในรูปเจอเรื่อง "${task}" แต่ยังไม่มีเวลาชัดนะ พิมพ์ใหม่แบบสั้นได้เลย เช่น เตือน ${task} พรุ่งนี้เช้า`,
           `ในรูปมีเรื่อง "${task}" แต่ยังไม่มีเวลาเว้ย พิมพ์มาใหม่ เช่น เตือน ${task} พรุ่งนี้เช้า`,
         ),
@@ -512,7 +496,7 @@ async function remindFromImage(
     textWithPostbacks(
       voiced(
         tone,
-        "ในรูปยังไม่เห็นวันนัดหรือวันครบกำหนดค่ะ ถ้าจะให้เตือน พิมพ์เรื่องกับเวลาได้เลย เช่น เตือนจ่ายค่าไฟ พรุ่งนี้เช้า",
+        "ในรูปยังไม่เห็นวันนัดหรือวันครบกำหนดครับ ถ้าจะให้เตือน พิมพ์เรื่องกับเวลาได้เลย เช่น เตือนจ่ายค่าไฟ พรุ่งนี้เช้า",
         "ในรูปยังไม่เห็นวันนัดหรือวันครบกำหนดนะ ถ้าจะให้เตือน พิมพ์เรื่องกับเวลาได้เลย เช่น เตือนจ่ายค่าไฟ พรุ่งนี้เช้า",
         "ในรูปยังไม่เห็นวันนัดหรือวันครบกำหนดเว้ย อยากให้เตือนพิมพ์เรื่องกับเวลามา เช่น เตือนจ่ายค่าไฟ พรุ่งนี้เช้า",
       ),
@@ -528,6 +512,7 @@ export async function consumePendingImageText(userId: string, text: string, deps
   if (!pending) return null;
   if (now.getTime() - pending.createdAt.getTime() > IMAGE_FOLLOWUP_MS) {
     await deps.repo.clearPendingImage(userId);
+    if (pending.blobPathname) await deps.files.remove?.(pending.blobPathname);
     return null;
   }
   const follow = classifyImageFollowUp(text);

@@ -144,7 +144,7 @@ describe("reminder done and snooze flow", () => {
 
     const created = await handleText("U1", "เตือยอาบน้ำตอน 03.41", ctx.deps);
     expect(chatUsers).toEqual([]);
-    expect(plain(created)).toContain("ตั้งเตือนให้แล้วค่ะ");
+    expect(plain(created)).toContain("ตั้งเตือนให้แล้วครับ");
     expect(plain(created)).toContain("อาบน้ำ");
     expect(plain(created)).toContain("03:41");
     expect(plain(created)).not.toContain("จะให้เตือนเรื่อง");
@@ -172,7 +172,7 @@ describe("reminder done and snooze flow", () => {
       provider: "gemini",
       async chat(input) {
         system = input.system;
-        return "ยังไม่ได้บันทึกค่ะ ลองพิมพ์ เตือน <เรื่อง> <เวลา>";
+        return "ยังไม่ได้บันทึกครับ ลองพิมพ์ เตือน <เรื่อง> <เวลา>";
       },
       async describeImage() {
         return "";

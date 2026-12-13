@@ -10,12 +10,12 @@ export function buildMorningSummary(now: Date, reminders: ReminderRecord[], asse
   const todayItems = reminders.filter((reminder) => reminder.nextFireAt && formatBkkDateKey(reminder.nextFireAt) === today);
   const urgent = reminders.filter((reminder) => reminder.urgent && !todayItems.some((item) => item.id === reminder.id));
   const lines = [
-    `สวัสดีตอนเช้าค่ะ`,
+    `สวัสดีตอนเช้าครับ`,
     `วัน${WEEKDAY_TH[parts.weekday]} ${String(parts.day).padStart(2, "0")}/${String(parts.month).padStart(2, "0")}/${parts.year}`,
     "",
     "เตือนวันนี้:",
   ];
-  if (todayItems.length === 0) lines.push("- วันนี้ยังไม่มีเตือนค่ะ");
+  if (todayItems.length === 0) lines.push("- วันนี้ยังไม่มีเตือนครับ");
   else {
     for (const reminder of todayItems.slice(0, 8)) {
       lines.push(`- ${formatHm(reminder.hour, reminder.minute)} ${reminder.urgent ? "ด่วน " : ""}${reminder.text}`);
@@ -33,7 +33,7 @@ export function buildMorningSummary(now: Date, reminders: ReminderRecord[], asse
       lines.push(`- ${title}`);
     }
   }
-  lines.push("", "เปลี่ยนเวลาได้ด้วย \"ตั้งสรุปเช้าเป็น 07:30\" นะคะ");
+  lines.push("", "เปลี่ยนเวลาได้ด้วย \"ตั้งสรุปเช้าเป็น 07:30\" นะครับ");
   return lines.join("\n");
 }
 

@@ -33,7 +33,7 @@ function parsePending(value: unknown): PendingAction | null {
   const obj = typeof value === "string" ? (JSON.parse(value) as unknown) : value;
   if (!obj || typeof obj !== "object" || !("type" in obj)) return null;
   const pending = obj as PendingAction;
-  if (pending.type !== "wipe" && pending.type !== "pick") return null;
+  if (pending.type !== "wipe" && pending.type !== "pick" && pending.type !== "media") return null;
   return pending;
 }
 

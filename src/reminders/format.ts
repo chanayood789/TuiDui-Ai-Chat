@@ -16,11 +16,11 @@ export function describeReminder(reminder: Pick<
 }
 
 export function formatReminderList(reminders: ReminderRecord[]): string {
-  if (reminders.length === 0) return "ยังไม่มีเตือนที่เปิดอยู่ค่ะ";
+  if (reminders.length === 0) return "ยังไม่มีเตือนที่เปิดอยู่ครับ";
   const lines = reminders.slice(0, 15).map((reminder, index) => {
     const flag = reminder.urgent ? "ด่วน " : "";
     return `${index + 1}. ${flag}${reminder.text}\n   ${describeReminder(reminder)}`;
   });
   const extra = reminders.length > 15 ? `\n…และอีก ${reminders.length - 15} รายการ` : "";
-  return `รายการเตือนค่ะ\n${lines.join("\n")}${extra}`;
+  return `รายการเตือนครับ\n${lines.join("\n")}${extra}`;
 }

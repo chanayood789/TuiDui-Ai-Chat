@@ -302,8 +302,8 @@ describe("LINE flex reminder card", () => {
     for (const text of ["", "   ", "\n\t", "\u200B\uFEFF"]) {
       const message = card({ text });
       assertFlexShape(message);
-      expect(bodyTexts(message)[0]?.text).toBe("มีเรื่องต้องทำค่ะ");
-      expect(message.altText).toBe("🔔 แจ้งเตือน: มีเรื่องต้องทำค่ะ");
+      expect(bodyTexts(message)[0]?.text).toBe("มีเรื่องต้องทำครับ");
+      expect(message.altText).toBe("🔔 แจ้งเตือน: มีเรื่องต้องทำครับ");
     }
   });
 

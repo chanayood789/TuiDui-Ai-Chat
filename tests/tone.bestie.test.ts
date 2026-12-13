@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { handleText } from "@/src/bot/handle";
 import { detectIntent } from "@/src/bot/intent";
-import { BESTIE_TONE_RULES, REMINDER_HONESTY_RULES, buildSystemPrompt, toneLabel } from "@/src/bot/persona";
+import { BESTIE_TONE_RULES, REMINDER_HONESTY_RULES, buildSystemPrompt, enforceMaleVoice, toneLabel } from "@/src/bot/persona";
 import { coerceTalkTone, parseTalkTone } from "@/src/db/types";
 import { saveSettings } from "@/src/mini/service";
 import { createTestDeps, plain } from "./helpers";
@@ -19,13 +19,14 @@ describe("bestie tone", () => {
     expect(toneLabel("friendly")).toBe("สุภาพเป็นกันเอง");
 
     const friendly = buildSystemPrompt({ memories: [], reminders: [], notes: [], now: NOW });
-    expect(friendly).toContain("สไตล์การคุย: สุภาพเป็นกันเอง ใช้ค่ะ/คะ นุ่มนวล");
-    expect(friendly).not.toContain("มึง-กู");
+    expect(friendly).toContain("สไตล์การคุย: ผู้ชาย สุภาพเป็นกันเอง ใช้ครับ/นะครับ");
+    expect(friendly).toContain("ห้ามใช้ \"ค่ะ\" \"คะ\" \"นะคะ\"");
+    expect(friendly).not.toContain(BESTIE_TONE_RULES);
     expect(friendly).toContain(REMINDER_HONESTY_RULES);
 
     const close = buildSystemPrompt({ memories: [], reminders: [], notes: [], tone: "close", now: NOW });
-    expect(close).toContain("เพื่อนสนิทแบบเป็นกันเอง");
-    expect(close).not.toContain("มึง-กู");
+    expect(close).toContain("ผู้ชายแบบเพื่อนสนิท");
+    expect(close).not.toContain(BESTIE_TONE_RULES);
 
     const bestie = buildSystemPrompt({
       memories: [],
@@ -53,6 +54,13 @@ describe("bestie tone", () => {
     expect(unnamed).toContain("ให้เรียกผู้ใช้ว่ามึง");
   });
 
+  it("normalizes feminine sentence endings to the selected male voice", () => {
+    expect(enforceMaleVoice("ได้แล้วค่ะ ต้องการอะไรคะ", "friendly")).toBe("ได้แล้วครับ ต้องการอะไรครับ");
+    expect(enforceMaleVoice("ได้รับแล้วนะคะ", "close")).toBe("ได้รับแล้วนะครับ");
+    expect(enforceMaleVoice("ได้แล้วค่ะ มึงเอาไงต่อ", "bestie")).toBe("ได้แล้วว่ะ มึงเอาไงต่อ");
+    expect(enforceMaleVoice("ชอบกินคะน้า", "friendly")).toBe("ชอบกินคะน้า");
+  });
+
   it("switches to bestie from slash commands and natural phrases, then back to polite", async () => {
     const ctx = createTestDeps();
     ctx.deps.ai.chat = async () => {
@@ -72,7 +80,7 @@ describe("bestie tone", () => {
     for (const phrase of politePhrases) {
       await handleText("U1", "/mode bestie", ctx.deps);
       const reply = await handleText("U1", phrase, ctx.deps);
-      expect(plain(reply), phrase).toContain("ค่ะ");
+      expect(plain(reply), phrase).toContain("ครับ");
       expect(plain(reply), phrase).not.toContain("มึง-กู");
       expect((await ctx.repo.ensureUser("U1", { morningSummaryTime: "08:00" })).tone, phrase).toBe("friendly");
     }

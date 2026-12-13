@@ -21,6 +21,16 @@ export type PendingAction =
       op: "cancel_reminder" | "delete_memory" | "delete_asset";
       ids: string[];
       expiresAt: string;
+    }
+  | {
+      type: "media";
+      mediaKind: "file";
+      messageId: string | null;
+      filename: string;
+      mimeType: string;
+      blobUrl: string | null;
+      blobPathname: string;
+      expiresAt: string;
     };
 
 export interface UserRecord {

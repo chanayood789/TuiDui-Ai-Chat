@@ -1000,7 +1000,7 @@ function SettingsPane({
       <section className="td-group is-violet">
         <h2 className="td-group-label">สไตล์การคุย</h2>
         <div className="td-group-card" role="group" aria-label="สไตล์การคุย">
-          <Choice on={draft.tone === "friendly"} onClick={() => setDraft({ ...draft, tone: "friendly" })} title="สุภาพเป็นกันเอง" detail="นุ่มนวล ใช้ครับ/ครับ" />
+          <Choice on={draft.tone === "friendly"} onClick={() => setDraft({ ...draft, tone: "friendly" })} title="สุภาพเป็นกันเอง" detail="ใช้ครับ/นะครับอย่างสม่ำเสมอ" />
           <Choice on={draft.tone === "close"} onClick={() => setDraft({ ...draft, tone: "close" })} title="เพื่อนสนิทแบบเป็นกันเอง" detail="อบอุ่น เป็นธรรมชาติ" />
           <Choice on={draft.tone === "bestie"} onClick={() => setDraft({ ...draft, tone: "bestie" })} title="สนิทที่สุด (มึง-กู)" detail="เพื่อนสนิท พูดมึงกูได้" />
         </div>
