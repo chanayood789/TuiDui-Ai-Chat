@@ -68,6 +68,8 @@ async function main() {
 
   const liffId = (process.env.NEXT_PUBLIC_LIFF_ID || process.env.LIFF_ID || "").trim();
   const body = desiredBody(liffId);
+  const image = await fs.readFile("public/rich-menu.png");
+  if (image.byteLength > 1_000_000) throw new Error("public/rich-menu.png exceeds LINE's 1 MB image limit.");
   const defaultResponse = await fetch("https://api.line.me/v2/bot/user/all/richmenu", {
     headers: { Authorization: `Bearer ${token}` },
   });
@@ -81,8 +83,17 @@ async function main() {
       if (detailResponse.ok) {
         const detail = await detailResponse.json();
         if (JSON.stringify(normalizeAreas(detail.areas)) === JSON.stringify(normalizeAreas(body.areas))) {
-          console.log("LINE rich menu is already up to date.");
-          return;
+          const currentImageResponse = await fetch(
+            `https://api-data.line.me/v2/bot/richmenu/${current.richMenuId}/content`,
+            { headers: { Authorization: `Bearer ${token}` } },
+          );
+          if (currentImageResponse.ok) {
+            const currentImage = Buffer.from(await currentImageResponse.arrayBuffer());
+            if (Buffer.compare(currentImage, image) === 0) {
+              console.log("LINE rich menu and artwork are already up to date.");
+              return;
+            }
+          }
         }
       }
     }
@@ -100,8 +111,6 @@ async function main() {
   if (!created.richMenuId) throw new Error("LINE did not return a rich menu id.");
 
   try {
-    const image = await fs.readFile("public/rich-menu.png");
-    if (image.byteLength > 1_000_000) throw new Error("public/rich-menu.png exceeds LINE's 1 MB image limit.");
     await lineRequest(`https://api-data.line.me/v2/bot/richmenu/${created.richMenuId}/content`, token, {
       method: "POST",
       headers: { "Content-Type": "image/png" },
