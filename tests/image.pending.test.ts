@@ -64,6 +64,7 @@ describe("LINE image confirmation flow", () => {
     expect(plain(analyzed)).toContain("วิเคราะห์รูปให้แล้ว");
     expect(plain(analyzed)).toContain("ใบเสร็จค่าไฟ");
     expect(await ctx.repo.listAssets("U1")).toHaveLength(0);
+    expect(await ctx.repo.getPendingImage("U1")).toBeNull();
   });
 
   it("creates a reminder from the image while retaining the image in the vault", async () => {
@@ -93,6 +94,7 @@ describe("LINE image confirmation flow", () => {
     expect(classifyImageFollowUp("วิเคราะห์รูปนี้")).toBe("analyze");
     expect(classifyImageFollowUp("ตั้งเตือนจากรูป")).toBe("remind");
     expect(classifyImageFollowUp("เก็บไว้ในคลัง")).toBe("save");
+    expect(classifyImageFollowUp("เก็บเข้าคลัง")).toBe("save");
     expect(classifyImageFollowUp("ไม่เก็บ / แค่ส่งดู")).toBe("dismiss");
     expect(classifyImageFollowUp("มีเตือนอะไรบ้าง")).toBeNull();
   });
