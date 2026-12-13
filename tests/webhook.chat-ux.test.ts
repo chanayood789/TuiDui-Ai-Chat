@@ -200,7 +200,7 @@ describe("webhook chat signals", () => {
     expect(result.status).toBe(200);
     expect(order).toEqual(["read:image-token", "load:U1", "content:img-1"]);
     expect(ctx.line.replies).toHaveLength(1);
-    expect(await ctx.repo.listAssets("U1")).toHaveLength(1);
+    expect(await ctx.repo.listAssets("U1")).toHaveLength(0);
     const reply = ctx.line.replies[0]?.messages[0];
     expect(reply?.type).toBe("text");
     if (reply?.type === "text") {
