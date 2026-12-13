@@ -53,33 +53,32 @@ describe("memory and notes", () => {
     expect(await ctx.repo.listMemories("U1")).toHaveLength(0);
   });
 
-  it("archives an image immediately even when no signed preview URL is available", async () => {
+  it("does not archive an image until the user confirms", async () => {
     const ctx = createTestDeps();
     ctx.enableAi();
     const bytes = Buffer.from([1, 2, 3, 4]);
     ctx.deps.files = { async save(input) { return { stored: true, url: null, pathname: `tuidui/U1/${input.filename}` }; } };
     ctx.line.contents.set("img1", { data: bytes, contentType: "image/jpeg" });
     const received = await handleImage("U1", { messageId: "img1", bytes, contentType: "image/jpeg" }, ctx.deps);
-    expect(plain(received)).toContain("เก็บไว้ในคลังแล้ว");
+    expect(plain(received)).toContain("ได้รับรูปแล้ว");
     const assets = await ctx.repo.listAssets("U1");
-    expect(assets).toHaveLength(1);
-    expect(assets[0]?.kind).toBe("image");
-    expect(assets[0]?.blobUrl).toBeNull();
-    expect(assets[0]?.blobPathname).toContain("tuidui/U1/");
+    expect(assets).toHaveLength(0);
     const saved = await handlePostback("U1", "action=img_save&mid=img1", ctx.deps);
-    expect(plain(saved)).toContain("ไม่ได้บันทึกซ้ำ");
+    expect(plain(saved)).toContain("เก็บรูปเข้าคลังเรียบร้อย");
     expect(await ctx.repo.listAssets("U1")).toHaveLength(1);
   });
 
-  it("stores extracted file text in the vault when no signed preview URL is available", async () => {
+  it("keeps a file out of the vault until the user confirms", async () => {
     const ctx = createTestDeps();
     const text = "สัญญาเช่าบ้านฉบับนี้ทำขึ้นเพื่อทดสอบการอ่านไฟล์ข้อความของตุ๋ยดุ้ยให้ครบถ้วน";
     ctx.deps.files = { async save(input) { return { stored: true, url: null, pathname: `tuidui/U1/${input.filename}` }; } };
-    await handleFile("U1", { filename: "lease.txt", bytes: Buffer.from(text), contentType: "text/plain" }, ctx.deps);
+    await handleFile("U1", { messageId: "lease-1", filename: "lease.txt", bytes: Buffer.from(text), contentType: "text/plain" }, ctx.deps);
+    expect(await ctx.repo.listAssets("U1")).toHaveLength(0);
+    await handlePostback("U1", "action=file_save", ctx.deps);
     const asset = (await ctx.repo.listAssets("U1"))[0];
     expect(asset?.blobUrl).toBeNull();
     expect(asset?.extractedText).toBeNull();
-    expect(asset?.summary).toBe("ไฟล์ที่ส่งเข้ามาทาง LINE");
+    expect(asset?.summary).toBe("ไฟล์จาก LINE");
   });
 
   it("reads docx text and prefers extracted text over a raw pdf", async () => {
