@@ -35,7 +35,7 @@ html {
 }
 
 body {
-  font-family: var(--font-thai), var(--font-display), "Thonburi", "Sukhumvit Set", sans-serif;
+  font-family: "Noto Sans Thai", "Thonburi", "Sukhumvit Set", "Leelawadee UI", system-ui, sans-serif;
   background:
     radial-gradient(ellipse 70% 42% at 0% -8%, rgba(233, 250, 217, 0.95), transparent 56%),
     radial-gradient(ellipse 56% 36% at 100% 0%, rgba(221, 241, 255, 0.95), transparent 52%),
