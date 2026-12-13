@@ -46,7 +46,7 @@ describe("memory and notes", () => {
 
   it("confirms a wipe from the postback button", async () => {
     const ctx = createTestDeps();
-    await handleText("U1", "จำไว้ว่า รหัสตู้คือ 1234", ctx.deps);
+    await handleText("U1", "จำไว้ว่า หมายเลขตัวอย่างสำหรับทดสอบ", ctx.deps);
     await handleText("U1", "ลบข้อมูลทั้งหมด", ctx.deps);
     const wiped = await handlePostback("U1", "a=wipe_yes", ctx.deps);
     expect(plain(wiped)).toContain("ลบข้อมูลทั้งหมดแล้ว");
@@ -60,7 +60,7 @@ describe("memory and notes", () => {
     ctx.deps.files = { async save(input) { return { stored: true, url: null, pathname: `tuidui/U1/${input.filename}` }; } };
     ctx.line.contents.set("img1", { data: bytes, contentType: "image/jpeg" });
     const received = await handleImage("U1", { messageId: "img1", bytes, contentType: "image/jpeg" }, ctx.deps);
-    expect(plain(received)).toContain("เก็บรูปเข้าคลังให้แล้ว");
+    expect(plain(received)).toContain("เก็บไว้ในคลังแล้ว");
     const assets = await ctx.repo.listAssets("U1");
     expect(assets).toHaveLength(1);
     expect(assets[0]?.kind).toBe("image");
@@ -78,8 +78,8 @@ describe("memory and notes", () => {
     await handleFile("U1", { filename: "lease.txt", bytes: Buffer.from(text), contentType: "text/plain" }, ctx.deps);
     const asset = (await ctx.repo.listAssets("U1"))[0];
     expect(asset?.blobUrl).toBeNull();
-    expect(asset?.extractedText).toContain("สัญญาเช่าบ้าน");
-    expect(asset?.summary).toContain("สัญญาเช่าบ้าน");
+    expect(asset?.extractedText).toBeNull();
+    expect(asset?.summary).toBe("ไฟล์ที่ส่งเข้ามาทาง LINE");
   });
 
   it("reads docx text and prefers extracted text over a raw pdf", async () => {

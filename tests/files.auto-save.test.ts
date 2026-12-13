@@ -20,15 +20,25 @@ describe("automatic LINE file archive", () => {
       bytes: Buffer.from("hello file"),
       contentType: "text/plain",
     }, ctx.deps);
-    expect(plain(response)).toContain("เก็บไฟล์ test.txt เข้าคลังแล้ว");
+    expect(plain(response)).toContain("ได้รับไฟล์ test.txt และเก็บไว้ในคลังแล้ว");
+    expect(plain(response)).not.toContain("https://");
     const assets = await ctx.repo.listAssets("U1");
     expect(assets).toHaveLength(1);
     expect(assets[0]).toMatchObject({
       kind: "file",
       filename: "test.txt",
+      summary: "ไฟล์ที่ส่งเข้ามาทาง LINE",
       blobPathname: "tuidui/U1/test.txt",
       lineMessageId: "file-1",
     });
+    const message = response[0];
+    expect(message?.type).toBe("text");
+    if (message?.type === "text") {
+      expect(message.quickReply?.items.map((item) => item.action.type === "postback" ? item.action.data : item.action.type)).toEqual([
+        `action=file_save&id=${assets[0]!.id}`,
+        `action=file_analyze&id=${assets[0]!.id}`,
+      ]);
+    }
   });
 
   it("does not add a vault record or claim success when R2 upload fails", async () => {
