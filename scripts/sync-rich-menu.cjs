@@ -100,11 +100,11 @@ async function main() {
   if (!created.richMenuId) throw new Error("LINE did not return a rich menu id.");
 
   try {
-    const image = await fs.readFile("public/rich-menu.jpg");
-    if (image.byteLength > 1_000_000) throw new Error("public/rich-menu.jpg exceeds LINE's 1 MB image limit.");
+    const image = await fs.readFile("public/rich-menu.png");
+    if (image.byteLength > 1_000_000) throw new Error("public/rich-menu.png exceeds LINE's 1 MB image limit.");
     await lineRequest(`https://api-data.line.me/v2/bot/richmenu/${created.richMenuId}/content`, token, {
       method: "POST",
-      headers: { "Content-Type": "image/jpeg" },
+      headers: { "Content-Type": "image/png" },
       body: image,
     });
     await lineRequest(`https://api.line.me/v2/bot/user/all/richmenu/${created.richMenuId}`, token, {
