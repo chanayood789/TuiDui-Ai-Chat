@@ -24,10 +24,18 @@ export function richMenuImageType(bytes: Uint8Array): "image/jpeg" | "image/png"
 
 export function richMenuAreas(baseUrl: string, liffId = ""): RichMenuArea[] {
   const base = baseUrl.trim().replace(/\/$/, "");
+  const appAction = (label: string, tab: "today" | "vault" | "settings"): RichMenuAction =>
+    liffId.trim()
+      ? { type: "uri", label, uri: buildAppUri(base, liffId, `?tab=${tab}`) }
+      : {
+          type: "message",
+          label,
+          text: tab === "today" ? "เปิดหน้าวันนี้" : tab === "vault" ? "เปิดคลังโน้ต" : "เปิดตั้งค่า",
+        };
   return [
     {
       bounds: { x: 0, y: 0, width: 1415, height: 1043 },
-      action: { type: "uri", label: "ตุ๋ยดุ้ย ช่วยได้", uri: buildAppUri(base, liffId, "?tab=today") },
+      action: appAction("ตุ๋ยดุ้ย ช่วยได้", "today"),
     },
     {
       bounds: { x: 1415, y: 0, width: 1085, height: 1043 },
@@ -35,15 +43,15 @@ export function richMenuAreas(baseUrl: string, liffId = ""): RichMenuArea[] {
     },
     {
       bounds: { x: 0, y: 1043, width: 638, height: 643 },
-      action: { type: "uri", label: "วันนี้", uri: buildAppUri(base, liffId, "?tab=today") },
+      action: appAction("วันนี้", "today"),
     },
     {
       bounds: { x: 638, y: 1043, width: 615, height: 643 },
-      action: { type: "uri", label: "โน้ต/ไฟล์", uri: buildAppUri(base, liffId, "?tab=vault") },
+      action: appAction("โน้ต/ไฟล์", "vault"),
     },
     {
       bounds: { x: 1253, y: 1043, width: 618, height: 643 },
-      action: { type: "uri", label: "ตั้งค่า", uri: buildAppUri(base, liffId, "?tab=settings") },
+      action: appAction("ตั้งค่า", "settings"),
     },
     {
       bounds: { x: 1871, y: 1043, width: 629, height: 643 },
