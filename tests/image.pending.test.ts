@@ -67,7 +67,7 @@ describe("LINE image confirmation flow", () => {
     expect(await ctx.repo.getPendingImage("U1")).toBeNull();
   });
 
-  it("creates a reminder from the image while retaining the image in the vault", async () => {
+  it("can still create a reminder from a staged image without saving it to the vault", async () => {
     const ctx = createTestDeps();
     ctx.enableAi();
     ctx.deps.ai.describeImage = async (input) => {
