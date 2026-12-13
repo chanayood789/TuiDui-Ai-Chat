@@ -1,12 +1,22 @@
+export type LineQuickReplyAction =
+  | { type: "message"; label: string; text: string }
+  | { type: "camera"; label: string }
+  | { type: "cameraRoll"; label: string };
+
 export interface LineQuickReplyItem {
   type: "action";
-  action: { type: "message"; label: string; text: string };
+  imageUrl?: string;
+  action: LineQuickReplyAction;
+}
+
+export interface LineQuickReply {
+  items: LineQuickReplyItem[];
 }
 
 export interface LineTextMessage {
   type: "text";
   text: string;
-  quickReply?: { items: LineQuickReplyItem[] };
+  quickReply?: LineQuickReply;
 }
 
 export interface LinePostbackAction {
@@ -19,6 +29,7 @@ export interface LinePostbackAction {
 export interface LineTemplateMessage {
   type: "template";
   altText: string;
+  quickReply?: LineQuickReply;
   template:
     | {
         type: "buttons";
@@ -86,6 +97,7 @@ export interface LineFlexBubble {
 export interface LineFlexMessage {
   type: "flex";
   altText: string;
+  quickReply?: LineQuickReply;
   contents: LineFlexBubble;
 }
 
@@ -100,6 +112,10 @@ export interface LineGateway {
   reply(replyToken: string, messages: LineMessage[]): Promise<void>;
   push(to: string, messages: LineMessage[]): Promise<void>;
   getMessageContent(messageId: string): Promise<LineContent>;
+  /** Marks the user's 1:1 message read. Must not throw. */
+  markAsRead(markAsReadToken: string): Promise<void>;
+  /** Shows the typing bubble in a 1:1 chat. Must not throw. */
+  startLoadingAnimation(chatId: string, loadingSeconds?: number): Promise<void>;
 }
 
 export interface IncomingEvent {
@@ -108,6 +124,6 @@ export interface IncomingEvent {
   replyToken?: string;
   timestamp?: number;
   source?: { type?: string; userId?: string };
-  message?: { id?: string; type?: string; text?: string; fileName?: string };
+  message?: { id?: string; type?: string; text?: string; fileName?: string; markAsReadToken?: string };
   postback?: { data?: string };
 }

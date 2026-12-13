@@ -16,10 +16,14 @@ export function createFakeLine() {
   const pushed: Array<{ to: string; messages: LineMessage[] }> = [];
   const replies: Array<{ token: string; messages: LineMessage[] }> = [];
   const contents = new Map<string, { data: Buffer; contentType: string }>();
+  const reads: string[] = [];
+  const loadings: Array<{ chatId: string; loadingSeconds: number | undefined }> = [];
   return {
     pushed,
     replies,
     contents,
+    reads,
+    loadings,
     async push(to: string, messages: LineMessage[]) {
       pushed.push({ to, messages });
     },
@@ -28,6 +32,12 @@ export function createFakeLine() {
     },
     async getMessageContent(messageId: string) {
       return contents.get(messageId) ?? { data: Buffer.from("hello"), contentType: "text/plain" };
+    },
+    async markAsRead(markAsReadToken: string) {
+      reads.push(markAsReadToken);
+    },
+    async startLoadingAnimation(chatId: string, loadingSeconds?: number) {
+      loadings.push({ chatId, loadingSeconds });
     },
   };
 }
