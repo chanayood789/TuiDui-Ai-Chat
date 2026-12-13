@@ -344,7 +344,10 @@ export async function handleText(userId: string, rawText: string, deps: BotDeps)
   await deps.repo.ensureUser(userId, { morningSummaryTime: deps.config.morningSummaryDefault });
   const user = await deps.repo.ensureUser(userId, { morningSummaryTime: deps.config.morningSummaryDefault });
   const pending = activePending(user.pendingAction, now);
-  if (user.pendingAction && !pending) await deps.repo.setPending(userId, null);
+  if (user.pendingAction && !pending) {
+    if (user.pendingAction.type === "media") await deps.files.remove?.(user.pendingAction.blobPathname);
+    await deps.repo.setPending(userId, null);
+  }
 
   let messages: LineMessage[];
   if (pending?.type === "wipe") {
@@ -359,6 +362,8 @@ export async function handleText(userId: string, rawText: string, deps: BotDeps)
     }
   } else if (pending?.type === "pick" && /^[1-9]$/.test(text)) {
     messages = await applyPick(deps, userId, pending, Number(text));
+  } else if (pending?.type === "media") {
+    messages = await handlePendingFileChoice(userId, text, pending, deps);
   } else {
     if (pending) await deps.repo.setPending(userId, null);
     messages = await routeText(userId, text, deps);
@@ -385,11 +390,24 @@ export async function handlePostback(userId: string, data: string, deps: BotDeps
 
   if (isImageAction(action)) {
     messages = await runImageAction({ userId, deps, action, messageId: mid });
-  } else if (action === "file_save" && id) {
-    const asset = (await deps.repo.listAssets(userId)).find((item) => item.id === id && item.kind === "file");
-    messages = [textMessage(asset ? `เก็บไฟล์ ${asset.filename || asset.title || "นี้"} ไว้ในคลังเรียบร้อยแล้วครับ เปิดดูได้จากเมนูคลัง` : "ไม่พบไฟล์นี้ในคลังแล้วครับ")];
-  } else if (action === "file_analyze" && id) {
-    messages = await analyzeStoredFile(deps, userId, id);
+  } else if (action === "file_save") {
+    const user = await deps.repo.ensureUser(userId, { morningSummaryTime: deps.config.morningSummaryDefault });
+    const pending = activePending(user.pendingAction, now);
+    if (id) {
+      const asset = (await deps.repo.listAssets(userId)).find((item) => item.id === id && item.kind === "file");
+      messages = [textMessage(asset ? `ไฟล์ ${asset.filename || asset.title || "นี้"} อยู่ในคลังแล้วครับ` : "ไม่พบไฟล์นี้ในคลังแล้วครับ")];
+    } else if (pending?.type === "media") {
+      messages = await savePendingFile(deps, userId, pending);
+    } else messages = [textMessage("ไม่พบไฟล์ที่รอเลือกแล้วครับ กรุณาส่งไฟล์ใหม่อีกครั้ง")];
+  } else if (action === "file_analyze") {
+    const user = await deps.repo.ensureUser(userId, { morningSummaryTime: deps.config.morningSummaryDefault });
+    const pending = activePending(user.pendingAction, now);
+    if (id) messages = await analyzeStoredFile(deps, userId, id);
+    else if (pending?.type === "media") {
+      const result = await analyzePendingFile(deps, pending);
+      messages = result.messages;
+      if (result.completed) await deps.repo.setPending(userId, null);
+    } else messages = [textMessage("ไม่พบไฟล์ที่รอวิเคราะห์แล้วครับ กรุณาส่งไฟล์ใหม่อีกครั้ง")];
   } else if (action === "done" && id) {
     const result = await markDone(deps.repo, id, userId, now);
     messages = [textMessage(doneReply(result))];
@@ -458,6 +476,97 @@ async function analyzeStoredFile(deps: BotDeps, userId: string, assetId: string)
   }
 }
 
+function fileChoices() {
+  return [
+    { label: "เก็บเข้าคลัง", data: "action=file_save", displayText: "เก็บเข้าคลัง" },
+    { label: "วิเคราะห์ไฟล์", data: "action=file_analyze", displayText: "วิเคราะห์ไฟล์" },
+  ];
+}
+
+function classifyFileChoice(raw: string): "save" | "analyze" | null {
+  const key = raw.toLowerCase().replace(/[\\s.!?？。]+/gu, "");
+  if (["เก็บเข้าคลัง", "เก็บไฟล์", "เก็บ", "บันทึก", "เซฟ", "save"].includes(key)) return "save";
+  if (["วิเคราะห์ไฟล์", "วิเคราะห์", "อ่านไฟล์", "สรุปไฟล์", "อ่าน", "วิเคราะห์เอกสาร", "analyze"].includes(key)) return "analyze";
+  return null;
+}
+
+async function savePendingFile(deps: BotDeps, userId: string, pending: Extract<PendingAction, { type: "media" }>): Promise<LineMessage[]> {
+  await deps.repo.addAsset({
+    lineUserId: userId,
+    kind: "file",
+    title: pending.filename,
+    filename: pending.filename,
+    mimeType: pending.mimeType,
+    summary: "ไฟล์จาก LINE",
+    extractedText: null,
+    blobUrl: pending.blobUrl,
+    blobPathname: pending.blobPathname,
+    lineMessageId: pending.messageId,
+  });
+  await deps.repo.setPending(userId, null);
+  return [textMessage(`เก็บไฟล์ ${pending.filename} เข้าคลังเรียบร้อยครับ เปิดดูได้จากเมนูคลัง`)];
+}
+
+async function analyzePendingFile(
+  deps: BotDeps,
+  pending: Extract<PendingAction, { type: "media" }>,
+): Promise<{ messages: LineMessage[]; completed: boolean }> {
+  if (!deps.ai.enabled) return { messages: [textMessage("ยังวิเคราะห์ไฟล์ไม่ได้ครับ เพราะยังไม่ได้ตั้งค่า AI")], completed: false };
+  try {
+    let bytes: Uint8Array | null = null;
+    let contentType = pending.mimeType || "application/octet-stream";
+    if (pending.blobUrl) {
+      const response = await fetch(pending.blobUrl);
+      if (response.ok) {
+        bytes = new Uint8Array(await response.arrayBuffer());
+        contentType = response.headers.get("content-type") || contentType;
+      }
+    }
+    if ((!bytes || bytes.byteLength === 0) && pending.messageId) {
+      const content = await deps.line.getMessageContent(pending.messageId);
+      if (content.data.byteLength > 0) {
+        bytes = content.data;
+        contentType = content.contentType || contentType;
+      }
+    }
+    if (!bytes?.byteLength) return { messages: [textMessage("เปิดไฟล์ที่รอวิเคราะห์ไม่สำเร็จครับ ลองส่งไฟล์ใหม่อีกครั้ง")], completed: false };
+    const read = await readDocument(pending.filename, bytes, contentType);
+    if (read.text.trim().length < MIN_EXTRACTED_TEXT && !(read.kind === "pdf" && bytes.byteLength <= 7_000_000)) {
+      const fallback = read.text.trim().slice(0, 1200);
+      return {
+        messages: [textMessage(fallback ? `อ่านข้อความจากไฟล์ได้บางส่วนครับ\\n${fallback}` : "อ่านไฟล์นี้ไม่ได้ครับ รองรับข้อความ PDF และ Word")],
+        completed: false,
+      };
+    }
+    const summary = await deps.ai.summarizeDocument({
+      filename: pending.filename,
+      text: read.text,
+      pdfBytes: read.kind === "pdf" && read.text.trim().length < MIN_EXTRACTED_TEXT ? bytes : undefined,
+    });
+    if (pending.blobPathname) await deps.files.remove?.(pending.blobPathname);
+    return { messages: [textMessage(`วิเคราะห์ไฟล์ ${pending.filename} เรียบร้อยครับ\\n${summary}`)], completed: true };
+  } catch (error) {
+    console.error("pending file analysis failed", error instanceof Error ? error.message : error);
+    return { messages: [textMessage("วิเคราะห์ไฟล์ไม่สำเร็จครับ ลองอีกครั้งภายหลังนะครับ")], completed: false };
+  }
+}
+
+async function handlePendingFileChoice(
+  userId: string,
+  text: string,
+  pending: Extract<PendingAction, { type: "media" }>,
+  deps: BotDeps,
+): Promise<LineMessage[]> {
+  const choice = classifyFileChoice(text);
+  if (choice === "save") return savePendingFile(deps, userId, pending);
+  if (choice === "analyze") {
+    const result = await analyzePendingFile(deps, pending);
+    if (result.completed) await deps.repo.setPending(userId, null);
+    return result.messages;
+  }
+  return [textWithPostbacks(`ได้รับไฟล์ ${pending.filename} แล้วครับ กรุณาเลือกก่อนว่าจะเก็บเข้าคลังหรือวิเคราะห์ไฟล์`, fileChoices())];
+}
+
 export async function handleFile(
   userId: string,
   input: { messageId?: string; filename: string; bytes: Uint8Array; contentType: string },
@@ -471,30 +580,24 @@ export async function handleFile(
     contentType: input.contentType || "application/octet-stream",
   });
   if (!stored.stored || !stored.pathname) {
-    console.error("file was not archived: Cloudflare R2 storage is unavailable");
-    return [textMessage(
-      `ยังเก็บไฟล์ ${input.filename} เข้าคลังไม่สำเร็จครับ ระบบ Cloudflare R2 ยังไม่พร้อม กรุณาลองส่งใหม่อีกครั้งภายหลัง`,
-    )];
+    console.error("file staging upload failed: Cloudflare R2 storage is unavailable");
+    return [textMessage(`รับไฟล์ ${input.filename} ไว้ชั่วคราวไม่สำเร็จครับ ระบบ Cloudflare R2 ยังไม่พร้อม ไฟล์ยังไม่ได้ถูกเก็บเข้าคลังหรือวิเคราะห์ กรุณาลองส่งใหม่ภายหลังครับ`)];
   }
-  const asset = await deps.repo.addAsset({
-    lineUserId: userId,
-    kind: "file",
-    title: input.filename,
+  const pending: PendingAction = {
+    type: "media",
+    mediaKind: "file",
+    messageId: input.messageId ?? null,
     filename: input.filename,
-    mimeType: input.contentType,
-    summary: "ไฟล์ที่ส่งเข้ามาทาง LINE",
-    extractedText: null,
+    mimeType: input.contentType || "application/octet-stream",
     blobUrl: stored.url,
     blobPathname: stored.pathname,
-    lineMessageId: input.messageId ?? null,
-  });
+    expiresAt: expires(deps.now()),
+  };
+  await deps.repo.setPending(userId, pending);
   const messages = [textWithPostbacks(
-    `ได้รับไฟล์ ${input.filename} และเก็บไว้ในคลังแล้วครับ ต้องการให้ทำอะไรกับไฟล์นี้ครับ?`,
-    [
-      { label: "เก็บเข้าคลัง", data: `action=file_save&id=${encodeURIComponent(asset.id)}`, displayText: "เก็บเข้าคลัง" },
-      { label: "วิเคราะห์ไฟล์", data: `action=file_analyze&id=${encodeURIComponent(asset.id)}`, displayText: "วิเคราะห์ไฟล์" },
-    ],
+    `ได้รับไฟล์ ${input.filename} แล้วครับ ต้องการให้ทำอะไรกับไฟล์นี้ครับ?`,
+    fileChoices(),
   )];
-  await remember(deps, userId, `[ไฟล์] ${input.filename}`, messages);
+  await remember(deps, userId, `[ไฟล์รอเลือก] ${input.filename}`, messages);
   return messages;
 }
