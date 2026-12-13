@@ -404,7 +404,7 @@ export async function handlePostback(userId: string, data: string, deps: BotDeps
     const pending = activePending(user.pendingAction, now);
     if (id) messages = await analyzeStoredFile(deps, userId, id);
     else if (pending?.type === "media") {
-      const result = await analyzePendingFile(deps, pending);
+      const result = await analyzePendingFile(deps, userId, pending);
       messages = result.messages;
       if (result.completed) await deps.repo.setPending(userId, null);
     } else messages = [textMessage("ไม่พบไฟล์ที่รอวิเคราะห์แล้วครับ กรุณาส่งไฟล์ใหม่อีกครั้ง")];
@@ -477,6 +477,7 @@ async function analyzeStoredFile(deps: BotDeps, userId: string, assetId: string)
       text: read.text,
       pdfBytes: read.kind === "pdf" && read.text.trim().length < MIN_EXTRACTED_TEXT ? bytes : undefined,
     });
+    const user = await deps.repo.ensureUser(userId, { morningSummaryTime: deps.config.morningSummaryDefault });
     return [textMessage(`วิเคราะห์ไฟล์ ${filename} เรียบร้อยครับ\n${summary}`)];
   } catch (error) {
     console.error("stored file analysis failed", error instanceof Error ? error.message : error);
@@ -517,6 +518,7 @@ async function savePendingFile(deps: BotDeps, userId: string, pending: Extract<P
 
 async function analyzePendingFile(
   deps: BotDeps,
+  userId: string,
   pending: Extract<PendingAction, { type: "media" }>,
 ): Promise<{ messages: LineMessage[]; completed: boolean }> {
   if (!deps.ai.enabled) return { messages: [textMessage("ยังวิเคราะห์ไฟล์ไม่ได้ครับ เพราะยังไม่ได้ตั้งค่า AI")], completed: false };
@@ -551,6 +553,7 @@ async function analyzePendingFile(
       text: read.text,
       pdfBytes: read.kind === "pdf" && read.text.trim().length < MIN_EXTRACTED_TEXT ? bytes : undefined,
     });
+    const user = await deps.repo.ensureUser(userId, { morningSummaryTime: deps.config.morningSummaryDefault });
     if (pending.blobPathname) await deps.files.remove?.(pending.blobPathname);
     return { messages: [textMessage(`วิเคราะห์ไฟล์ ${pending.filename} เรียบร้อยครับ\n${summary}`)], completed: true };
   } catch (error) {
@@ -568,7 +571,7 @@ async function handlePendingFileChoice(
   const choice = classifyFileChoice(text);
   if (choice === "save") return savePendingFile(deps, userId, pending);
   if (choice === "analyze") {
-    const result = await analyzePendingFile(deps, pending);
+    const result = await analyzePendingFile(deps, userId, pending);
     if (result.completed) await deps.repo.setPending(userId, null);
     return result.messages;
   }
