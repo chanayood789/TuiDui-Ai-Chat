@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Mascot, StickerCalendar, StickerGear, StickerPhoto, StickerSearch } from "../components/stickers";
 import { REMINDER_URGENCY_LABEL, classifyReminderUrgency } from "@/src/reminders/tone";
 import { addBkkDays, bkkDateTime, bkkParts, formatBkkDateKey, formatHm, formatThaiDay, MONTH_TH, timeOfDayGreeting, WEEKDAY_TH } from "@/src/time/bangkok";
 import "./mini.css";
@@ -109,30 +110,9 @@ function Icon({ name, size = 22 }: { name: IconName; size?: number }) {
     strokeLinejoin: "round" as const,
     "aria-hidden": true as const,
   };
-  if (name === "today") {
-    return (
-      <svg {...props}>
-        <circle cx="12" cy="12" r="4" />
-        <path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4" />
-      </svg>
-    );
-  }
-  if (name === "vault") {
-    return (
-      <svg {...props}>
-        <path d="M4 7h16v12H4z" />
-        <path d="M8 7V5h8v2M8 12h8M8 16h5" />
-      </svg>
-    );
-  }
-  if (name === "settings") {
-    return (
-      <svg {...props}>
-        <circle cx="12" cy="12" r="3" />
-        <path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4" />
-      </svg>
-    );
-  }
+  if (name === "today") return <StickerCalendar size={size} />;
+  if (name === "vault") return <StickerPhoto size={size} />;
+  if (name === "settings") return <StickerGear size={size} />;
   if (name === "refresh") {
     return (
       <svg {...props}>
@@ -143,14 +123,7 @@ function Icon({ name, size = 22 }: { name: IconName; size?: number }) {
       </svg>
     );
   }
-  if (name === "search") {
-    return (
-      <svg {...props}>
-        <circle cx="11" cy="11" r="7" />
-        <path d="m20 20-3.5-3.5" />
-      </svg>
-    );
-  }
+  if (name === "search") return <StickerSearch size={size} />;
   if (name === "bell") {
     return (
       <svg {...props}>
@@ -184,20 +157,6 @@ function Icon({ name, size = 22 }: { name: IconName; size?: number }) {
   return (
     <svg {...props}>
       <path d="M12 5v14M5 12h14" />
-    </svg>
-  );
-}
-
-function Mascot({ size = 64 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 80 80" aria-hidden="true">
-      <circle cx="40" cy="44" r="26" fill="#F0F9FF" />
-      <ellipse cx="40" cy="20" rx="8" ry="12" fill="#0284C7" transform="rotate(-18 40 20)" />
-      <circle cx="30" cy="44" r="3.2" fill="#0F172A" />
-      <circle cx="50" cy="44" r="3.2" fill="#0F172A" />
-      <path d="M32 53c3 4 13 4 16 0" stroke="#0369A1" strokeWidth="2.4" fill="none" strokeLinecap="round" />
-      <circle cx="24" cy="50" r="3" fill="#BAE6FD" />
-      <circle cx="56" cy="50" r="3" fill="#BAE6FD" />
     </svg>
   );
 }
@@ -397,6 +356,7 @@ export default function MiniAppPage() {
     return (
       <div className="td">
         <div className="td-loading" role="status">
+          <Mascot size={104} cheer />
           <span className="td-spinner" aria-hidden="true" />
           กำลังเปิดตุ๋ยดุ้ย…
         </div>
@@ -412,7 +372,9 @@ function Guest() {
     <div className="td">
       <main className="td-guest">
         <section className="td-guest-card">
-          <Mascot size={88} />
+          <div className="td-guest-hero">
+            <Mascot size={120} cheer />
+          </div>
           <h1>ตุ๋ยดุ้ย</h1>
           <p>เปิดจากลิงก์ที่ตุ๋ยดุ้ยส่งในแชทครั้งแรก ลิงก์นั้นจะจำการเข้าสู่ระบบไว้บนเครื่องนี้ แล้วเมนูวันนี้ โน้ต/ไฟล์ และตั้งค่าจะเปิดหน้านี้ให้เลย</p>
           <p>ถ้าเปิดใน LINE และตั้งค่า LIFF ไว้ ระบบจะเข้าให้เองโดยไม่ต้องกดเพิ่ม</p>
@@ -536,18 +498,11 @@ function Shell({
           <div className="td-head-row">
             <div className="td-brand">
               <div className="td-brand-mark" aria-hidden="true">
-                <svg width="20" height="20" viewBox="0 0 48 48" fill="none">
-                  <path d="M24 40c0-10 6-16 14-18-2 8-8 14-14 18Z" fill="#E0F2FE" />
-                  <path d="M24 40c0-12-8-20-18-22 3 10 10 18 18 22Z" fill="#FFFFFF" />
-                  <path d="M24 40V16" stroke="#FFFFFF" strokeWidth="3" strokeLinecap="round" />
-                  <circle cx="24" cy="14" r="3.2" fill="#FDE68A" />
-                </svg>
+                <Mascot size={46} />
               </div>
               <div>
-                <h1>ตุ๋ยดุ้ย</h1>
-                <p className="td-date">
-                  <time dateTime={formatBkkDateKey(now)}>{formatHeaderDate(now)}</time>
-                </p>
+                <p className="td-kicker">ตุ๋ยดุ้ย</p>
+                <h1>{greeting}</h1>
               </div>
             </div>
             <div className="td-head-tools">
@@ -571,6 +526,10 @@ function Shell({
               </button>
             </div>
           </div>
+          <p className="td-date">
+            <time dateTime={formatBkkDateKey(now)}>{formatHeaderDate(now)}</time>
+            <span className="td-tz">เวลาไทย</span>
+          </p>
           {toast ? <div className="td-toast" role="status">{toast.text}</div> : null}
         </header>
         <main className="td-main" id="td-main">
@@ -583,7 +542,6 @@ function Shell({
               busy={busy}
               pending={!todayForDate && !error}
               failed={!todayForDate && Boolean(error)}
-              greeting={greeting}
               onSelectDate={setDate}
               onAdd={() => openComposer(null)}
               onAdvanced={(seed) => openComposer(seed)}
@@ -627,23 +585,22 @@ function Shell({
             )
           ) : null}
         </main>
-        {tab === "today" ? null : (
-          <button type="button" className="td-fab" aria-label="เพิ่มรายการ" onClick={() => openComposer(null)}>
-            <Icon name="plus" size={26} />
-          </button>
-        )}
         <nav className="td-tabs" aria-label="เมนูหลัก">
-          <button type="button" className={tab === "today" ? "is-on" : ""} aria-current={tab === "today" ? "page" : undefined} onClick={() => selectTab("today")}>
-            <Icon name="today" />
+          <button type="button" className={`is-today${tab === "today" ? " is-on" : ""}`} aria-current={tab === "today" ? "page" : undefined} onClick={() => selectTab("today")}>
+            <Icon name="today" size={30} />
             วันนี้
           </button>
-          <button type="button" className={tab === "vault" ? "is-on" : ""} aria-current={tab === "vault" ? "page" : undefined} onClick={() => selectTab("vault")}>
-            <Icon name="vault" />
-            คลัง
+          <button type="button" className={`is-vault${tab === "vault" ? " is-on" : ""}`} aria-current={tab === "vault" ? "page" : undefined} onClick={() => selectTab("vault")}>
+            <Icon name="vault" size={30} />
+            โน้ต/ไฟล์
           </button>
-          <button type="button" className={tab === "settings" ? "is-on" : ""} aria-current={tab === "settings" ? "page" : undefined} onClick={() => selectTab("settings")}>
-            <Icon name="settings" />
+          <button type="button" className={`is-settings${tab === "settings" ? " is-on" : ""}`} aria-current={tab === "settings" ? "page" : undefined} onClick={() => selectTab("settings")}>
+            <Icon name="settings" size={30} />
             ตั้งค่า
+          </button>
+          <button type="button" className="td-add" aria-label="เพิ่มรายการ" onClick={() => openComposer(null)}>
+            <Icon name="plus" size={22} />
+            เพิ่ม
           </button>
         </nav>
         {composer ? (
@@ -682,7 +639,6 @@ function TodayPane({
   busy,
   pending,
   failed,
-  greeting,
   onSelectDate,
   onAdd,
   onAdvanced,
@@ -695,7 +651,6 @@ function TodayPane({
   busy: boolean;
   pending: boolean;
   failed: boolean;
-  greeting: string;
   onSelectDate: (date: string) => void;
   onAdd: () => void;
   onAdvanced: (seed: ComposerSeed) => void;
@@ -713,7 +668,6 @@ function TodayPane({
   );
   return (
     <>
-      <p className="td-greeting">{greeting}</p>
       <div className="td-week" role="group" aria-label="ปฏิทิน 7 วัน">
         {weekKeys(date).map((key) => {
           const current = formatBkkDateKey(now);
@@ -760,7 +714,7 @@ function TodayPane({
       {failed ? <p className="td-meta">โหลดรายการไม่สำเร็จ ลองกดรีเฟรชอีกครั้งค่ะ</p> : null}
       {data && reminders.length === 0 ? (
         <section className="td-card td-empty">
-          <Mascot size={92} />
+          <div className="td-empty-art"><Mascot size={112} cheer /></div>
           <p>{date === formatBkkDateKey(now) ? "วันนี้ยังว่างอยู่ค่ะ ตั้งเตือนแล้วตุ๋ยดุ้ยจะช่วยจำให้" : "วันที่เลือกยังไม่มีเตือนค่ะ ตั้งเตือนแล้วตุ๋ยดุ้ยจะช่วยจำให้"}</p>
           <button type="button" className="td-cta" onClick={onAdd}>ตั้งเตือน</button>
         </section>
@@ -810,8 +764,8 @@ function TodayPane({
           <summary>{date === formatBkkDateKey(now) ? "โน้ตและไฟล์วันนี้" : `โน้ตและไฟล์ ${formatThaiDay(bkkDateTimeFromKey(date))}`}</summary>
           {data.assets.length === 0 ? <p className="td-meta">ยังไม่มีโน้ตหรือไฟล์ของวันนี้ค่ะ</p> : null}
           {data.assets.map((asset) => (
-            <article key={asset.id} className="td-card">
-              <span className="td-tag">{assetKindLabel(asset)}</span>
+            <article key={asset.id} className={`td-card td-vault-item is-${tagTone(asset)}`}>
+              <span className={`td-tag is-${tagTone(asset)}`}>{assetKindLabel(asset)}</span>
               <h3>{asset.title}</h3>
               {asset.summary ? <p className="td-meta">{asset.summary}</p> : null}
               <p className="td-meta">{asset.when}</p>
@@ -862,7 +816,7 @@ function QuickAdd({
       }}
     >
       <div className="td-card-top">
-        <h2 className="td-section-title">ตั้งเตือนใหม่</h2>
+        <h2 className="td-section-title"><StickerCalendar size={28} />ตั้งเตือนใหม่</h2>
         <button type="button" className="td-inline-link" onClick={() => onAdvanced({ text: text.trim(), time, urgent })}>
           ตัวเลือกเพิ่ม
         </button>
@@ -885,6 +839,14 @@ function QuickAdd({
       <button className="td-cta" type="submit" disabled={busy}>ตั้งเตือน</button>
     </form>
   );
+}
+
+function tagTone(asset: { kind: string; mimeType?: string | null; filename?: string | null }): string {
+  const label = assetKindLabel(asset);
+  if (label === "รูปภาพ") return "image";
+  if (label === "PDF") return "pdf";
+  if (label === "ไฟล์") return "file";
+  return "note";
 }
 
 function assetKindLabel(asset: { kind: string; mimeType?: string | null; filename?: string | null }): string {
@@ -947,11 +909,11 @@ function VaultPane({
     });
   }, [data, filter, query]);
 
-  const chips: Array<{ id: VaultFilter; label: string }> = [
-    { id: "all", label: "ทั้งหมด" },
-    { id: "notes", label: "ความจำ/โน้ต" },
-    { id: "images", label: "รูปภาพ" },
-    { id: "pdf", label: "ไฟล์ PDF" },
+  const chips: Array<{ id: VaultFilter; label: string; title: string }> = [
+    { id: "all", label: "ทั้งหมด", title: "ทั้งหมด" },
+    { id: "notes", label: "โน้ต", title: "โน้ตและความจำ" },
+    { id: "images", label: "รูปภาพ", title: "รูปภาพ" },
+    { id: "pdf", label: "PDF", title: "ไฟล์ PDF" },
   ];
   const filtering = query.trim().length > 0 || filter !== "all";
 
@@ -969,25 +931,28 @@ function VaultPane({
       </div>
       <div className="td-chips" role="group" aria-label="ตัวกรองคลัง">
         {chips.map((chip) => (
-          <button key={chip.id} type="button" className={`td-chip${filter === chip.id ? " is-on" : ""}`} aria-pressed={filter === chip.id} onClick={() => setFilter(chip.id)}>
+          <button key={chip.id} type="button" className={`td-chip is-${chip.id}${filter === chip.id ? " is-on" : ""}`} title={chip.title} aria-pressed={filter === chip.id} onClick={() => setFilter(chip.id)}>
             {chip.label}
           </button>
         ))}
       </div>
       {items.length === 0 ? (
         filtering ? (
-          <p className="td-meta">ไม่พบรายการที่ตรงกับคำค้นหรือตัวกรองนี้ค่ะ</p>
+          <section className="td-card td-empty">
+            <div className="td-empty-art"><StickerSearch size={88} /></div>
+            <p>ไม่พบรายการที่ตรงกับคำค้นหรือตัวกรองนี้ค่ะ</p>
+          </section>
         ) : (
           <section className="td-card td-empty">
-            <Mascot size={92} />
+            <div className="td-empty-art"><StickerPhoto size={96} /></div>
             <p>คลังยังว่างอยู่ค่ะ จดโน้ตหรือฝากความจำจากปุ่มบวกได้เลย</p>
           </section>
         )
       ) : null}
       {items.map((item) => (
-        <article key={`${item.deleteKind}-${item.id}`} className="td-card">
+        <article key={`${item.deleteKind}-${item.id}`} className={`td-card td-vault-item is-${tagTone(item)}`}>
           <div className="td-card-top">
-            <span className="td-tag">{assetKindLabel(item)}</span>
+            <span className={`td-tag is-${tagTone(item)}`}>{assetKindLabel(item)}</span>
             <span className="td-meta">{item.when}</span>
           </div>
           <h3>{item.kind === "memory" ? item.body : item.title}</h3>
@@ -1023,7 +988,7 @@ function SettingsPane({
         onSave(draft);
       }}
     >
-      <section className="td-group">
+      <section className="td-group is-lime">
         <h2 className="td-group-label">โปรไฟล์</h2>
         <div className="td-group-card">
           <label className="td-field">
@@ -1032,14 +997,14 @@ function SettingsPane({
           </label>
         </div>
       </section>
-      <section className="td-group">
+      <section className="td-group is-violet">
         <h2 className="td-group-label">สไตล์การคุย</h2>
         <div className="td-group-card" role="group" aria-label="สไตล์การคุย">
           <Choice on={draft.tone === "friendly"} onClick={() => setDraft({ ...draft, tone: "friendly" })} title="สุภาพเป็นกันเอง" detail="นุ่มนวล ใช้ค่ะ/คะ" />
           <Choice on={draft.tone === "close"} onClick={() => setDraft({ ...draft, tone: "close" })} title="เพื่อนสนิทแบบเป็นกันเอง" detail="อบอุ่น เป็นธรรมชาติ" />
         </div>
       </section>
-      <section className="td-group">
+      <section className="td-group is-sun">
         <h2 className="td-group-label">สรุปเช้า</h2>
         <div className="td-group-card">
           <button
@@ -1058,7 +1023,7 @@ function SettingsPane({
           </label>
         </div>
       </section>
-      <section className="td-group">
+      <section className="td-group is-orange">
         <h2 className="td-group-label">โหมด AI</h2>
         <div className="td-group-card" role="group" aria-label="โหมด AI">
           <Choice on={draft.aiMode === "auto"} onClick={() => setDraft({ ...draft, aiMode: "auto" })} title="อัตโนมัติ (แนะนำ)" detail="เรื่องทั่วไปใช้โมเดลเร็ว เรื่องยากสลับไปคิดลึก" />
@@ -1066,7 +1031,7 @@ function SettingsPane({
           <Choice on={draft.aiMode === "deep"} onClick={() => setDraft({ ...draft, aiMode: "deep" })} title="คิดลึกแม่นยำ (Gemini 4 Hydrogen)" />
         </div>
       </section>
-      <section className="td-group">
+      <section className="td-group is-sky">
         <h2 className="td-group-label">การค้นหา</h2>
         <div className="td-group-card">
           <button
@@ -1144,8 +1109,8 @@ function Composer({
         <div className="td-grab" aria-hidden="true" />
         <h2 id="composer-title">เพิ่มรายการ</h2>
         <div className="td-switcher" role="group" aria-label="ชนิดรายการ">
-          <button type="button" className={mode === "reminder" ? "is-on" : ""} onClick={() => { setMode("reminder"); setFormError(null); }}>ตั้งเตือนใหม่</button>
-          <button type="button" className={mode === "note" ? "is-on" : ""} onClick={() => { setMode("note"); setFormError(null); }}>จดโน้ต/ความจำใหม่</button>
+          <button type="button" className={mode === "reminder" ? "is-on is-reminder" : ""} onClick={() => { setMode("reminder"); setFormError(null); }}>ตั้งเตือนใหม่</button>
+          <button type="button" className={mode === "note" ? "is-on is-note" : ""} onClick={() => { setMode("note"); setFormError(null); }}>จดโน้ต/ความจำใหม่</button>
         </div>
         {mode === "reminder" ? (
           <form

@@ -1,74 +1,122 @@
+import { Mascot, Sparkle, StickerCalendar, StickerGear, StickerPhoto, StickerSearch } from "./components/stickers";
+
+const features = [
+  {
+    href: "/app?tab=today",
+    tone: "sky",
+    title: "ตั้งเตือน",
+    body: "เข้าใจบ่ายสาม สองทุ่ม พรุ่งนี้เช้า ศุกร์หน้า และทุกวันที่ 25 มีโหมดด่วน ปุ่มเรียบร้อย และเลื่อน 1 ชม.",
+    icon: <StickerCalendar size={52} />,
+  },
+  {
+    href: "/app?tab=settings",
+    tone: "sun",
+    title: "ค้นหาเน็ตเรียลไทม์",
+    body: "ถามข่าว ราคา อากาศ หรือเรื่องที่ต้องรู้ตอนนี้ ตุ๋ยดุ้ยค้นข้อมูลสดให้เมื่อเปิดใช้ในหน้าตั้งค่า",
+    icon: <StickerSearch size={52} />,
+  },
+  {
+    href: "/app?tab=vault",
+    tone: "lime",
+    title: "คลังโน้ตและไฟล์",
+    body: "จำเรื่องสำคัญ จดโน้ต และเก็บรูปกับไฟล์ แล้วค้นกลับเป็นภาษาไทยได้ ข้อมูลของแต่ละคนไม่ปนกัน",
+    icon: <StickerPhoto size={52} />,
+  },
+  {
+    href: "/app?tab=settings",
+    tone: "orange",
+    title: "ตั้งค่าโหมด AI",
+    body: "เลือกโหมดอัตโนมัติ เร็ว หรือคิดลึก และเปิดหรือปิดการค้นเน็ตได้จากหน้าตั้งค่า",
+    icon: <StickerGear size={52} />,
+  },
+];
+
+function Chevron() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M9 6l6 6-6 6" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 export default function HomePage() {
   return (
     <main className="home">
-      <section className="home-hero">
-        <div className="home-brand">
-          <div className="home-mark" aria-hidden="true">
-            <svg width="34" height="34" viewBox="0 0 48 48" fill="none">
-              <path d="M24 40c0-10 6-16 14-18-2 8-8 14-14 18Z" fill="#E0F2FE" />
-              <path d="M24 40c0-12-8-20-18-22 3 10 10 18 18 22Z" fill="#FFFFFF" />
-              <path d="M24 40V16" stroke="#FFFFFF" strokeWidth="3" strokeLinecap="round" />
-              <circle cx="24" cy="14" r="3.2" fill="#FDE68A" />
-            </svg>
+      <div className="home-top">
+        <section className="home-hero">
+          <div className="home-clouds" aria-hidden="true">
+            <span />
+            <span />
+            <span />
           </div>
-          <div>
+          <div className="home-hero-art">
+            <Sparkle className="home-spark home-spark-a" size={22} />
+            <Sparkle className="home-spark home-spark-b" size={14} color="#FFFFFF" />
+            <Mascot size={188} cheer />
+          </div>
+          <div className="home-hero-copy">
             <p className="home-kicker">ผู้ช่วยส่วนตัวใน LINE</p>
-            <h1>ตุ๋ยดุ้ย</h1>
+            <div className="home-title-row">
+              <h1>ตุ๋ยดุ้ย</h1>
+              <p className="home-yell">ช่วยได้</p>
+            </div>
+            <p className="home-lead">
+              เตือนความจำตามเวลาไทย เก็บคลังโน้ต รูป และเอกสาร แล้วค้นข้อมูลสดให้ เมื่อคุณเปิดจากเมนูใน LINE หรือบนเบราว์เซอร์
+            </p>
+            <div className="home-status">
+              <span className="home-dot" />
+              พร้อมใช้งาน
+            </div>
+            <div className="home-actions">
+              <a className="home-cta" href="/app">เปิดแอปตุ๋ยดุ้ย</a>
+              <nav className="home-links" aria-label="ทางลัดเข้าแอป">
+                <a className="is-sky" href="/app?tab=today">วันนี้</a>
+                <a className="is-lime" href="/app?tab=vault">โน้ต/ไฟล์</a>
+                <a className="is-orange" href="/app?tab=settings">ตั้งค่า</a>
+              </nav>
+            </div>
           </div>
-        </div>
-        <p className="home-lead">
-          เตือนความจำตามเวลาไทย เก็บคลังโน้ต รูป และเอกสาร แล้วค้นข้อมูลสดให้ เมื่อคุณเปิดจากเมนูใน LINE หรือบนเบราว์เซอร์
-        </p>
-        <div className="home-status">
-          <span className="home-dot" />
-          พร้อมใช้งาน
-        </div>
-        <div className="home-actions">
-          <a className="home-cta" href="/app">เปิดแอปตุ๋ยดุ้ย</a>
-          <nav className="home-links" aria-label="ทางลัดเข้าแอป">
-            <a href="/app?tab=today">วันนี้</a>
-            <a href="/app?tab=vault">คลัง</a>
-            <a href="/app?tab=settings">ตั้งค่า</a>
-          </nav>
-        </div>
-      </section>
+        </section>
+
+        <a className="home-search" href="/app?tab=settings">
+          <div className="home-search-copy">
+            <h2>ค้นหาเน็ตเรียลไทม์</h2>
+            <p>ข่าว · ราคา · อากาศ · ค้นหาข้อมูลสด</p>
+          </div>
+          <div className="home-search-art" aria-hidden="true">
+            <StickerSearch size={112} />
+            <Sparkle className="home-spark home-spark-c" size={16} color="#FF8A00" />
+          </div>
+          <svg className="home-skyline" viewBox="0 0 320 70" preserveAspectRatio="none" aria-hidden="true">
+            <path d="M0 46h18V30h14v16h10V18h22v28h12V34h16v12h14V22h20v24h16V38h18v8h12V26h22v20h14V40h18v6h16V28h20v18h22V46H0Z" fill="#FFFFFF" />
+            <path d="M0 52h320v18H0Z" fill="#7ED92B" />
+            <circle cx="28" cy="58" r="8" fill="#4BB518" />
+            <circle cx="46" cy="60" r="10" fill="#68CC2A" />
+            <circle cx="250" cy="58" r="9" fill="#4BB518" />
+            <circle cx="270" cy="61" r="11" fill="#68CC2A" />
+          </svg>
+        </a>
+      </div>
 
       <section className="home-highlights" aria-label="สิ่งที่ตุ๋ยดุ้ยทำให้">
-        <article className="home-card">
-          <div className="home-icon" aria-hidden="true">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M6 8a6 6 0 0 1 12 0c0 7 3 7 3 9H3c0-2 3-2 3-9" />
-              <path d="M10 21a2 2 0 0 0 4 0" />
-            </svg>
-          </div>
-          <h2>เตือนความจำอัจฉริยะ</h2>
-          <p>เข้าใจบ่ายสาม สองทุ่ม พรุ่งนี้เช้า ศุกร์หน้า และทุกวันที่ 25 มีโหมดด่วน ปุ่มเรียบร้อย และเลื่อน 1 ชม.</p>
-        </article>
-        <article className="home-card">
-          <div className="home-icon is-green" aria-hidden="true">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M4 7h16v12H4z" />
-              <path d="M8 7V5h8v2" />
-              <path d="M8 12h8M8 16h5" />
-            </svg>
-          </div>
-          <h2>คลังความจำ & รูป/เอกสาร</h2>
-          <p>จำเรื่องสำคัญ จดโน้ต และเก็บรูปกับไฟล์ แล้วค้นกลับเป็นภาษาไทยได้ ข้อมูลของแต่ละคนไม่ปนกัน</p>
-        </article>
-        <article className="home-card">
-          <div className="home-icon is-amber" aria-hidden="true">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="11" cy="11" r="7" />
-              <path d="M20 20l-3.5-3.5" />
-            </svg>
-          </div>
-          <h2>ค้นหาเว็บเรียลไทม์</h2>
-          <p>ถามข่าว ราคา หรือเรื่องที่ต้องรู้ตอนนี้ ตุ๋ยดุ้ยค้นข้อมูลสดให้เมื่อเปิดใช้ในหน้าตั้งค่า</p>
-        </article>
+        {features.map((feature) => (
+          <a key={feature.title} className={`home-card is-${feature.tone}`} href={feature.href}>
+            <div className="home-icon" aria-hidden="true">{feature.icon}</div>
+            <h2>{feature.title}</h2>
+            <p>{feature.body}</p>
+            <span className="home-more">
+              เปิด
+              <Chevron />
+            </span>
+          </a>
+        ))}
       </section>
 
       <section className="home-examples">
-        <h2>ลองพูดกับตุ๋ยดุ้ยแบบนี้</h2>
+        <div className="home-examples-head">
+          <Mascot size={48} />
+          <h2>ลองพูดกับตุ๋ยดุ้ยแบบนี้</h2>
+        </div>
         <ul>
           <li>เตือนฉันพรุ่งนี้เช้าไปหาหมอ</li>
           <li>ทุกวันที่ 25 จ่ายค่าบัตร</li>
