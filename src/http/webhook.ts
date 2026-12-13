@@ -41,7 +41,7 @@ async function messagesFor(event: IncomingEvent, deps: BotDeps): Promise<LineMes
       deps,
     );
   }
-  if (event.type === "message") return [textMessage("ตุ๋ยดุ้ยรับได้เฉพาะข้อความ รูป และไฟล์ค่ะ")];
+  if (event.type === "message") return [textMessage("ตุ๋ยดุ้ยรับได้เฉพาะข้อความ รูป และไฟล์ครับ")];
   return null;
 }
 
