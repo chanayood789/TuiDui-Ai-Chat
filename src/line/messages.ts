@@ -11,6 +11,28 @@ import type {
 import { classifyReminderUrgency } from "@/src/reminders/tone";
 import { addBkkDays, bkkParts, formatBkk, formatBkkDateKey, formatHm } from "@/src/time/bangkok";
 
+export function textWithPostbacks(
+  text: string,
+  actions: Array<{ label: string; data: string; displayText: string }>,
+): LineTextMessage {
+  const trimmed = text.trim().slice(0, 4900);
+  return {
+    type: "text",
+    text: trimmed || "ค่ะ",
+    quickReply: {
+      items: actions.slice(0, 13).map((item) => ({
+        type: "action",
+        action: {
+          type: "postback",
+          label: item.label.slice(0, 20),
+          data: item.data.slice(0, 300),
+          displayText: item.displayText.slice(0, 300),
+        },
+      })),
+    },
+  };
+}
+
 export function textMessage(text: string, quickReplies?: Array<{ label: string; text: string }>): LineTextMessage {
   const trimmed = text.trim().slice(0, 4900);
   const message: LineTextMessage = { type: "text", text: trimmed || "ค่ะ" };

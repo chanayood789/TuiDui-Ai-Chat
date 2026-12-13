@@ -63,6 +63,18 @@ export function joinPublicUrl(base: string, key: string): string {
   return `${trimmed}/${path}`;
 }
 
+export function publicFileLink(url: string | null, indent = ""): string {
+  if (!url || !/^https?:\/\//i.test(url)) return "";
+  return `\n${indent}${url}`;
+}
+
+export function savedFileSuffix(url: string | null): string {
+  const link = publicFileLink(url);
+  if (link) return link;
+  if (url?.startsWith("r2://")) return "\nเปิดดูไฟล์ได้ในแอปค่ะ";
+  return "";
+}
+
 export function contentDispositionInline(filename: string): string {
   const safe = sanitizeFilename(filename);
   const ascii = safe.replace(/[^\x20-\x7E]/g, "_") || "file";

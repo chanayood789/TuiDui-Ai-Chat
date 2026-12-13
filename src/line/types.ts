@@ -1,5 +1,6 @@
 export type LineQuickReplyAction =
   | { type: "message"; label: string; text: string }
+  | { type: "postback"; label: string; data: string; displayText: string }
   | { type: "camera"; label: string }
   | { type: "cameraRoll"; label: string };
 

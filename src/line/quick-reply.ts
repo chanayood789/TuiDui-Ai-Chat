@@ -27,7 +27,8 @@ function quickReplyIconOrigin(appBaseUrl: string | null | undefined): string | n
 function cloneAction(action: LineQuickReplyAction): LineQuickReplyAction {
   if (action.type === "message") return { type: "message", label: action.label, text: action.text };
   if (action.type === "camera") return { type: "camera", label: action.label };
-  return { type: "cameraRoll", label: action.label };
+  if (action.type === "cameraRoll") return { type: "cameraRoll", label: action.label };
+  return { type: "postback", label: action.label, data: action.data, displayText: action.displayText };
 }
 
 export function defaultQuickReplyItems(appBaseUrl?: string | null): LineQuickReplyItem[] {

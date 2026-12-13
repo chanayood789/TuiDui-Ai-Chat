@@ -1,6 +1,6 @@
 import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { handleImage, handleText } from "@/src/bot/handle";
+import { handleImage, handlePostback, handleText } from "@/src/bot/handle";
 import { loadConfig, readR2Settings, resolveStorageProvider } from "@/src/config";
 import { MemoryRepository } from "@/src/db/memory";
 import {
@@ -591,29 +591,57 @@ describe("LINE uploads use the same store", () => {
     vi.restoreAllMocks();
   });
 
-  it("keeps a private R2 reference off the chat transcript and cleans it up on wipe", async () => {
+  it("stages a private R2 image, reads it back on save, and cleans it up on wipe", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const ctx = createTestDeps();
     const removed: string[] = [];
+    const staged = jpegBytes();
     ctx.deps.files = {
       provider: "r2",
       async save(input) {
-        const key = `users/${input.userId}/2026/12/img.jpg`;
+        const key = `users/${input.userId}/2026/12/${input.filename}`;
         return { stored: true, url: `r2://${key}`, pathname: key, provider: "r2" };
       },
       async remove(ref) {
         if (ref.url?.includes("blow-up")) throw new Error("NoSuchKey");
         removed.push(ref.url ?? "");
       },
-      async open() {
-        return null;
+      async open(input) {
+        if (!input.url?.startsWith("r2://users/U1/")) return null;
+        return {
+          kind: "stream",
+          stream: new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(staged);
+              controller.close();
+            },
+          }),
+          contentType: "image/jpeg",
+          filename: "image-img1.jpg",
+        };
       },
     };
+    ctx.line.getMessageContent = async () => {
+      throw new Error("expired");
+    };
     ctx.enableAi();
-    const messages = await handleImage("U1", { messageId: "img1", bytes: jpegBytes(), contentType: "image/jpeg" }, ctx.deps);
-    expect(plain(messages)).not.toContain("r2://");
-    expect(plain(messages)).toContain("เปิดดูไฟล์ได้ในแอปค่ะ");
-    expect((await ctx.repo.listAssets("U1"))[0]?.blobUrl).toBe("r2://users/U1/2026/12/img.jpg");
+    let seen = 0;
+    ctx.deps.ai.describeImage = async (input) => {
+      seen = input.bytes.byteLength;
+      return "สรุปรูป: ใบเสร็จค่าไฟ";
+    };
+    const asked = await handleImage("U1", { messageId: "img1", bytes: staged, contentType: "image/jpeg" }, ctx.deps);
+    expect(plain(asked)).toContain("เก็บไว้ในคลัง");
+    expect(plain(asked)).not.toContain("r2://");
+    expect(await ctx.repo.listAssets("U1")).toHaveLength(0);
+    expect((await ctx.repo.getPendingImage("U1"))?.blobUrl).toBe("r2://users/U1/2026/12/image-img1.jpg");
+
+    const saved = await handlePostback("U1", "action=img_save&mid=img1", ctx.deps);
+    expect(plain(saved)).toContain("เข้าคลังแล้ว");
+    expect(plain(saved)).toContain("เปิดดูไฟล์ได้ในแอปค่ะ");
+    expect(plain(saved)).not.toContain("r2://");
+    expect(seen).toBe(staged.byteLength);
+    expect((await ctx.repo.listAssets("U1"))[0]?.blobUrl).toBe("r2://users/U1/2026/12/image-img1.jpg");
 
     await ctx.repo.addAsset({
       lineUserId: "U1",
@@ -625,6 +653,6 @@ describe("LINE uploads use the same store", () => {
     const wiped = await handleText("U1", "ยืนยัน", ctx.deps);
     expect(plain(wiped)).toContain("ลบข้อมูลทั้งหมดแล้ว");
     expect(await ctx.repo.listAssets("U1")).toHaveLength(0);
-    expect(removed).toContain("r2://users/U1/2026/12/img.jpg");
+    expect(removed).toContain("r2://users/U1/2026/12/image-img1.jpg");
   });
 });

@@ -2,12 +2,14 @@ import { isAmbiguous, rankByQuery } from "@/src/search/thai";
 import type { AssetKind, AssetRecord, MemoryRecord, PendingAction } from "@/src/db/types";
 import { MIN_EXTRACTED_TEXT } from "@/src/ai/client";
 import { readDocument } from "@/src/files/extract";
+import { publicFileLink, savedFileSuffix } from "@/src/files/names";
 import { discardAsset, removeStoredFiles } from "@/src/files/vault";
 import { messagePlainText, textMessage, wipeConfirmMessage } from "@/src/line/messages";
 import type { LineMessage } from "@/src/line/types";
+import { consumePendingImageText, isImageAction, runImageAction, stageIncomingImage } from "@/src/bot/image-pending";
 import { detectIntent, type Intent } from "@/src/bot/intent";
 import { replyHelp, replyProMenu, replyReminderMenu, replySearchMenu, replySettings, replyToday, replyVault } from "@/src/bot/menus";
-import { buildSystemPrompt, dateTimeText, greetText, offlineChatText, thanksText } from "@/src/bot/persona";
+import { buildSystemPrompt, dateTimeText, greetText, offlineChatText, thanksText, toneChangedText } from "@/src/bot/persona";
 import type { BotDeps } from "@/src/bot/types";
 import { describeReminder, formatReminderList } from "@/src/reminders/format";
 import { latestAckable, markDone, snoozeReminder } from "@/src/reminders/engine";
@@ -38,18 +40,6 @@ function assetText(asset: AssetRecord): string {
 function formatHits(title: string, lines: string[]): string {
   if (lines.length === 0) return `${title}: ยังไม่เจอค่ะ`;
   return `${title}\n${lines.map((line, index) => `${index + 1}. ${line}`).join("\n")}`;
-}
-
-function publicFileLink(url: string | null, indent = ""): string {
-  if (!url || !/^https?:\/\//i.test(url)) return "";
-  return `\n${indent}${url}`;
-}
-
-function savedFileSuffix(url: string | null): string {
-  const link = publicFileLink(url);
-  if (link) return link;
-  if (url?.startsWith("r2://")) return "\nเปิดดูไฟล์ได้ในแอปค่ะ";
-  return "";
 }
 
 function snippet(asset: AssetRecord): string {
@@ -103,6 +93,10 @@ async function dispatch(userId: string, text: string, intent: Intent, deps: BotD
   switch (intent.type) {
     case "greet":
       return [textMessage(greetText())];
+    case "tone_set": {
+      const user = await deps.repo.updateProfile(userId, { tone: intent.tone });
+      return [textMessage(toneChangedText(intent.tone, user.nickname))];
+    }
     case "thanks":
       return [textMessage(thanksText())];
     case "help":
@@ -340,6 +334,12 @@ async function applyPick(deps: BotDeps, userId: string, pending: Extract<Pending
   return [textMessage(asset ? `ลบ "${asset.title || asset.filename || "รายการ"}" แล้วค่ะ` : "ลบรายการแล้วค่ะ")];
 }
 
+async function routeText(userId: string, text: string, deps: BotDeps): Promise<LineMessage[]> {
+  const imageMessages = await consumePendingImageText(userId, text, deps);
+  if (imageMessages) return imageMessages;
+  return dispatch(userId, text, detectIntent(text, deps.now()), deps);
+}
+
 export async function handleText(userId: string, rawText: string, deps: BotDeps): Promise<LineMessage[]> {
   const text = rawText.trim();
   const now = deps.now();
@@ -357,13 +357,13 @@ export async function handleText(userId: string, rawText: string, deps: BotDeps)
       messages = [textMessage("ยกเลิกการลบแล้วค่ะ ข้อมูลยังอยู่ครบ")];
     } else {
       await deps.repo.setPending(userId, null);
-      messages = await dispatch(userId, text, detectIntent(text, now), deps);
+      messages = await routeText(userId, text, deps);
     }
   } else if (pending?.type === "pick" && /^[1-9]$/.test(text)) {
     messages = await applyPick(deps, userId, pending, Number(text));
   } else {
     if (pending) await deps.repo.setPending(userId, null);
-    messages = await dispatch(userId, text, detectIntent(text, now), deps);
+    messages = await routeText(userId, text, deps);
   }
 
   await remember(deps, userId, text, messages);
@@ -385,11 +385,14 @@ export async function handlePostback(userId: string, data: string, deps: BotDeps
   const now = deps.now();
   await deps.repo.ensureUser(userId, { morningSummaryTime: deps.config.morningSummaryDefault });
   const params = new URLSearchParams(data);
-  const action = params.get("a") ?? "";
+  const action = params.get("action") ?? params.get("a") ?? "";
   const id = params.get("id") ?? "";
+  const mid = params.get("mid") ?? "";
   let messages: LineMessage[];
 
-  if (action === "done" && id) {
+  if (isImageAction(action)) {
+    messages = await runImageAction({ userId, deps, action, messageId: mid });
+  } else if (action === "done" && id) {
     const result = await markDone(deps.repo, id, userId, now);
     messages = [textMessage(doneReply(result))];
   } else if (action === "snooze" && id) {
@@ -425,39 +428,7 @@ export async function handleImage(
   input: { messageId?: string; bytes: Uint8Array; contentType: string },
   deps: BotDeps,
 ): Promise<LineMessage[]> {
-  await deps.repo.ensureUser(userId, { morningSummaryTime: deps.config.morningSummaryDefault });
-  const filename = `image-${input.messageId ?? Date.now()}.jpg`;
-  const stored = await deps.files.save({
-    userId,
-    filename,
-    bytes: input.bytes,
-    contentType: input.contentType || "image/jpeg",
-  });
-  let summary = "เก็บรูปไว้แล้วค่ะ แต่ยังสรุปเนื้อหาไม่ได้";
-  if (!deps.ai.enabled) {
-    summary = "เก็บรูปไว้แล้วค่ะ ยังอ่านเนื้อหาไม่ได้เพราะยังไม่ได้ตั้งค่า AI";
-  } else if (input.bytes.byteLength > 4_500_000) {
-    summary = "เก็บรูปไว้แล้วค่ะ ไฟล์ใหญ่ไปหน่อยเลยยังไม่สรุปเนื้อหา";
-  } else {
-    try {
-      summary = await deps.ai.describeImage({ mimeType: input.contentType || "image/jpeg", bytes: input.bytes });
-    } catch (error) {
-      console.error("image describe failed", error instanceof Error ? error.message : error);
-      summary = "เก็บรูปไว้แล้วค่ะ แต่สรุปไม่สำเร็จ";
-    }
-  }
-  const asset = await deps.repo.addAsset({
-    lineUserId: userId,
-    kind: "image",
-    title: summary.slice(0, 80),
-    filename,
-    mimeType: input.contentType,
-    summary,
-    blobUrl: stored.url,
-    blobPathname: stored.pathname,
-    lineMessageId: input.messageId ?? null,
-  });
-  const messages = [textMessage(`เก็บรูปให้แล้วค่ะ\n${summary}${savedFileSuffix(asset.blobUrl)}`)];
+  const messages = await stageIncomingImage(userId, input, deps);
   await remember(deps, userId, "[รูป]", messages);
   return messages;
 }
