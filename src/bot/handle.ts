@@ -7,7 +7,7 @@ import type { LineMessage } from "@/src/line/types";
 import { consumePendingImageText, isImageAction, runImageAction, stageIncomingImage } from "@/src/bot/image-pending";
 import { detectIntent, type Intent } from "@/src/bot/intent";
 import { replyHelp, replyProMenu, replyReminderMenu, replySearchMenu, replySettings, replyToday, replyVault } from "@/src/bot/menus";
-import { buildSystemPrompt, dateTimeText, greetText, offlineChatText, thanksText, toneChangedText } from "@/src/bot/persona";
+import { buildSystemPrompt, dateTimeText, enforceMaleVoice, greetText, offlineChatText, thanksText, toneChangedText } from "@/src/bot/persona";
 import type { BotDeps } from "@/src/bot/types";
 import { describeReminder, formatReminderList } from "@/src/reminders/format";
 import { latestAckable, markDone, snoozeReminder } from "@/src/reminders/engine";
@@ -303,7 +303,7 @@ async function chat(deps: BotDeps, userId: string, text: string): Promise<LineMe
       aiMode: user.aiMode,
       webSearchEnabled: user.webSearchEnabled,
     });
-    return [textMessage(answer)];
+    return [textMessage(enforceMaleVoice(answer, user.tone))];
   } catch (error) {
     console.error("ai chat failed", error instanceof Error ? error.message : error);
     return [textMessage("ตุ๋ยดุ้ยติดขัดตอนคิดคำตอบครับ ลองใหม่อีกครั้งนะครับ")];
