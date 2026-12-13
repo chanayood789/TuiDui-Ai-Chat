@@ -18,7 +18,7 @@ export function textWithPostbacks(
   const trimmed = text.trim().slice(0, 4900);
   return {
     type: "text",
-    text: trimmed || "ค่ะ",
+    text: trimmed || "ครับ",
     quickReply: {
       items: actions.slice(0, 13).map((item) => ({
         type: "action",
@@ -35,7 +35,7 @@ export function textWithPostbacks(
 
 export function textMessage(text: string, quickReplies?: Array<{ label: string; text: string }>): LineTextMessage {
   const trimmed = text.trim().slice(0, 4900);
-  const message: LineTextMessage = { type: "text", text: trimmed || "ค่ะ" };
+  const message: LineTextMessage = { type: "text", text: trimmed || "ครับ" };
   if (quickReplies && quickReplies.length > 0) {
     message.quickReply = {
       items: quickReplies.slice(0, 13).map((item) => ({
@@ -80,7 +80,7 @@ export function linkCard(input: { altText: string; title: string; body: string; 
 
 const ALT_TEXT_LIMIT = 400;
 const BODY_TEXT_LIMIT = 2000;
-const FALLBACK_TITLE = "มีเรื่องต้องทำค่ะ";
+const FALLBACK_TITLE = "มีเรื่องต้องทำครับ";
 const TITLE_COLOR = hexColor("#111827");
 const TIME_COLOR = hexColor("#4B5563");
 const WHITE = hexColor("#FFFFFF");
@@ -257,7 +257,7 @@ export function wipeConfirmMessage(): LineMessage {
     altText: "ยืนยันลบข้อมูลทั้งหมด",
     template: {
       type: "confirm",
-      text: "ลบข้อมูลทั้งหมดของตุ๋ยดุ้ยไหมคะ? ลบแล้วกู้คืนไม่ได้ค่ะ",
+      text: "ลบข้อมูลทั้งหมดของตุ๋ยดุ้ยไหมครับ? ลบแล้วกู้คืนไม่ได้ครับ",
       actions: [
         { type: "postback", label: "ลบทั้งหมด", data: "a=wipe_yes", displayText: "ลบทั้งหมด" },
         { type: "postback", label: "ยกเลิก", data: "a=wipe_no", displayText: "ยกเลิก" },
