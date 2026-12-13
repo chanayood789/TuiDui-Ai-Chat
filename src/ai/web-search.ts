@@ -1,3 +1,4 @@
+import { MAX_VISIBLE_SOURCES, selectTopSources, type WebSource } from "@/src/ai/routing";
 import { formatBkkFullThai } from "@/src/time/bangkok";
 import {
   categoriesForQuery,
@@ -220,15 +221,22 @@ function shownSource(item: NewsItem): string {
   return label;
 }
 
-function referenceLines(items: readonly NewsItem[]): string[] {
-  const lines: string[] = [];
-  for (const item of items) {
-    const url = citationUrl(item);
-    if (!url) continue;
-    lines.push(`${lines.length + 1}. ${citationLabel(item)}\n${url}`);
-    if (lines.length >= 3) break;
-  }
-  return lines;
+/**
+ * Shared by grounded search and the RSS fallback. The app appends the sources,
+ * so the model must not paste its own link list under the answer.
+ */
+export const SEARCH_REPLY_RULES = `เมื่อตอบคำถามที่ต้องใช้ข้อมูลจากเว็บ:
+- ตอบตรงคำถามก่อน แล้วขยายด้วยรายละเอียดที่เป็นประโยชน์จากผลค้นหา เช่น วันเวลา สถานที่ จุดเด่น หรือข้อควรรู้
+- เขียนประมาณ 1-2 ย่อหน้า หรือ 3-5 ข้อสั้นๆ เมื่อแบบรายการอ่านง่ายกว่า อย่าตอบแค่ประโยคเดียว และอย่าเขียนยาวถึง 10 ย่อหน้า
+- ใช้เฉพาะข้อมูลที่ค้นพบ ห้ามแต่งคะแนน ราคา วันที่ หรือข้อเท็จจริงที่ไม่มีในผลค้นหา ถ้าข้อมูลไม่พอให้บอกตรงๆ ว่ายังไม่พบข้อมูลสด
+- ห้ามเขียนส่วนอ้างอิงท้ายคำตอบ และห้ามแปะรายการ URL ไม่ว่าจะใช้คำว่า อ้างอิง, แหล่งอ้างอิง, Sources หรือ References ระบบจะแนบแหล่งอ้างอิงให้เองไม่เกิน 2 แหล่ง`;
+
+/** Publisher plus URL, highest-ranked first, capped and de-duplicated for the footer. */
+export function liveCitationSources(items: readonly NewsItem[], limit = MAX_VISIBLE_SOURCES): WebSource[] {
+  return selectTopSources(
+    items.map((item) => ({ title: citationLabel(item), url: citationUrl(item) })),
+    limit,
+  );
 }
 
 export function formatLiveSearchContext(items: NewsItem[], now: Date): string {
@@ -239,15 +247,11 @@ export function formatLiveSearchContext(items: NewsItem[], now: Date): string {
     const blurb = item.description ? `\n    ${item.description}` : "";
     return `[${index + 1}] ${item.title}${sourceBit}${when}${blurb}`;
   });
-  const refs = referenceLines(items);
   return [
     `ผลการค้นหาข่าว/ข้อมูลล่าสุด ณ ${formatBkkFullThai(now)}:`,
     ...lines,
     "",
-    "ตอบจากผลการค้นหาด้านบนนี้เท่านั้น ห้ามแต่งคะแนน ราคา วันที่ หรือข้อเท็จจริงที่ไม่มีในรายการ",
-    "ถ้าผลค้นหาไม่พอ ให้บอกตรงๆ ว่ายังไม่พบข้อมูลสด",
-    "ต่อท้ายคำตอบด้วยแหล่งอ้างอิงไม่เกิน 3 ลิงก์จากรายการนี้เท่านั้น",
-    ...(refs.length ? ["แหล่งอ้างอิง:", ...refs] : []),
+    SEARCH_REPLY_RULES,
   ].join("\n");
 }
 

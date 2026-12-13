@@ -207,45 +207,289 @@ export function isHydrogenModel(model: string, smartModel: string): boolean {
   return model === smartModel || model === "gemini-4-hydrogen";
 }
 
-export function outputTokenCap(model: string, configured: number, smartModel: string): number {
-  if (isHydrogenModel(model, smartModel)) return 2048;
+/** User-visible `แหล่งอ้างอิง:` list. One or two sites is enough on a phone. */
+export const MAX_VISIBLE_SOURCES = 2;
+/** Normal chat and live search need room for a short explanation, not a one-liner. */
+export const MIN_CHAT_OUTPUT_TOKENS = 1024;
+/** Deep, /pro, and the hydrogen model can go further without being clipped. */
+export const DEEP_OUTPUT_TOKENS = 2048;
+const ABSOLUTE_OUTPUT_TOKEN_CAP = 4096;
+const SMART_BADGE = "⚡ Gemini 4 Hydrogen";
+
+export interface OutputTokenOptions {
+  /** Explicit /pro, deep preference, or an auto-routed complex question. */
+  deep?: boolean;
+  /** Chat and live search. Image and document calls stay on the configured cap. */
+  chat?: boolean;
+}
+
+function positiveTokenCount(configured: number, fallback: number): number {
+  if (!Number.isFinite(configured) || configured <= 0) return fallback;
+  return Math.min(configured, ABSOLUTE_OUTPUT_TOKEN_CAP);
+}
+
+export function outputTokenCap(
+  model: string,
+  configured: number,
+  smartModel: string,
+  options?: OutputTokenOptions,
+): number {
+  const deep = Boolean(options?.deep) || isHydrogenModel(model, smartModel);
+  if (deep) return Math.max(DEEP_OUTPUT_TOKENS, positiveTokenCount(configured, DEEP_OUTPUT_TOKENS));
+  if (options?.chat) return Math.max(MIN_CHAT_OUTPUT_TOKENS, positiveTokenCount(configured, MIN_CHAT_OUTPUT_TOKENS));
   return configured;
 }
 
-export function extractGroundingSources(payload: unknown, limit = 3): WebSource[] {
+const MULTI_PART_SUFFIXES = new Set([
+  "co.th",
+  "or.th",
+  "ac.th",
+  "go.th",
+  "in.th",
+  "net.th",
+  "co.uk",
+  "org.uk",
+  "com.au",
+  "co.jp",
+  "com.br",
+  "co.id",
+  "com.sg",
+]);
+
+function bareHost(hostname: string): string {
+  return hostname.toLowerCase().replace(/^(?:www\.|m\.|mobile\.)/i, "");
+}
+
+/** News portals and grounding redirects wrap many publishers under one host. */
+function isAggregatorHost(hostname: string): boolean {
+  const host = bareHost(hostname);
+  if (host === "news.google.com" || host.endsWith(".news.google.com")) return true;
+  if (host === "news.google.co.th" || host.endsWith(".news.google.co.th")) return true;
+  if (host === "vertexaisearch.cloud.google.com" || host.endsWith(".vertexaisearch.cloud.google.com")) return true;
+  if (host === "bing.com" || host.endsWith(".bing.com")) return true;
+  if (host === "news.yahoo.com" || host.endsWith(".news.yahoo.com")) return true;
+  return false;
+}
+
+function siteKey(hostname: string): string {
+  const host = bareHost(hostname);
+  const parts = host.split(".").filter(Boolean);
+  if (parts.length <= 2) return host;
+  const lastTwo = parts.slice(-2).join(".");
+  if (MULTI_PART_SUFFIXES.has(lastTwo) && parts.length >= 3) return parts.slice(-3).join(".");
+  return lastTwo;
+}
+
+function citationSiteKey(url: string): string | null {
+  try {
+    const host = new URL(url).hostname;
+    if (!host || isAggregatorHost(host)) return null;
+    return siteKey(host);
+  } catch {
+    return null;
+  }
+}
+
+function isHttpUrl(url: string): boolean {
+  try {
+    const protocol = new URL(url).protocol;
+    return protocol === "http:" || protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+function urlKey(url: string): string {
+  try {
+    const parsed = new URL(url.trim());
+    parsed.hash = "";
+    for (const key of [...parsed.searchParams.keys()]) {
+      if (/^(?:utm_|fbclid$|gclid$|igshid$|mc_eid$|ref$|ref_src$)/i.test(key)) parsed.searchParams.delete(key);
+    }
+    const params = [...parsed.searchParams.entries()].sort(([left], [right]) => left.localeCompare(right));
+    parsed.search = "";
+    for (const [key, value] of params) parsed.searchParams.append(key, value);
+    const path = parsed.pathname.replace(/\/+$/, "") || "/";
+    return `${parsed.protocol.toLowerCase()}//${parsed.hostname.toLowerCase()}${path}${parsed.search}`;
+  } catch {
+    return url.trim();
+  }
+}
+
+function titleKey(title: string, url: string): string {
+  const trimmed = title.trim();
+  if (!trimmed || trimmed === url.trim()) return "";
+  return trimmed
+    .toLocaleLowerCase("th")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Highest-ranked unique sources. Drops repeated URLs, titles, and sites.
+ * Aggregator hosts (Google News, Bing, grounding redirects) stay distinct by title.
+ */
+export function selectTopSources(sources: readonly WebSource[], limit = MAX_VISIBLE_SOURCES): WebSource[] {
+  const cap = Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : MAX_VISIBLE_SOURCES;
+  if (cap === 0) return [];
+  const seenUrls = new Set<string>();
+  const seenTitles = new Set<string>();
+  const seenSites = new Set<string>();
+  const picked: WebSource[] = [];
+  for (const source of sources) {
+    const url = source.url.trim();
+    if (!isHttpUrl(url)) continue;
+    const normalizedUrl = urlKey(url);
+    if (seenUrls.has(normalizedUrl)) continue;
+    const title = source.title.trim() || url;
+    const normalizedTitle = titleKey(title, url);
+    if (normalizedTitle && seenTitles.has(normalizedTitle)) continue;
+    const site = citationSiteKey(url);
+    if (site && seenSites.has(site)) continue;
+    seenUrls.add(normalizedUrl);
+    if (normalizedTitle) seenTitles.add(normalizedTitle);
+    if (site) seenSites.add(site);
+    picked.push({ title, url });
+    if (picked.length >= cap) break;
+  }
+  return picked;
+}
+
+const CITATION_HEADER = "(?:แหล่งอ้างอิง|อ้างอิง|sources?|references?)";
+const CITATION_HEADER_LINE = new RegExp(
+  `^[ \\t]*[*_]*${CITATION_HEADER}(?![A-Za-z\\u0E00-\\u0E7F])[*_]*[ \\t]*([:：])?[ \\t]*([\\s\\S]*)$`,
+  "i",
+);
+const INLINE_CITATION = new RegExp(
+  `^(.*\\S)[ \\t]+[*_]*${CITATION_HEADER}(?![A-Za-z\\u0E00-\\u0E7F])[*_]*[ \\t]*[:：][ \\t]+(.+)$`,
+  "i",
+);
+
+function citationFragment(rest: string): boolean {
+  const value = rest.trim();
+  if (!value) return false;
+  if (/^(?:\d{1,2}[.)]|[-•*])\s+\S/.test(value)) return true;
+  if (!/https?:\/\//i.test(value) || value.length > 700) return false;
+  const before = value.split(/https?:\/\//i)[0] ?? "";
+  const thai = before.match(/[\u0E00-\u0E7F]/g)?.length ?? 0;
+  return thai <= 12 && before.length <= 80;
+}
+
+function headerOnLine(line: string): { rest: string } | null {
+  const match = CITATION_HEADER_LINE.exec(line);
+  if (!match) return null;
+  const rest = (match[2] ?? "").replace(/^[*_\s]+/, "").trim();
+  if (!match[1] && rest) return null;
+  if (match[1] && rest && !citationFragment(rest)) return null;
+  return { rest };
+}
+
+function hasThaiSentence(line: string): boolean {
+  return (line.match(/[\u0E00-\u0E7F]/g)?.length ?? 0) >= 12;
+}
+
+function looksLikeCitationTail(tail: string): boolean {
+  const text = tail.trim();
+  if (!text) return true;
+  if (text.length > 1800) return false;
+  const lines = text.split("\n").map((line) => line.trim()).filter(Boolean);
+  if (lines.length === 0) return true;
+  if (lines.length > 14) return false;
+  let evidence = 0;
+  for (const line of lines) {
+    const hasUrl = /https?:\/\//i.test(line);
+    const listed = /^(?:\d{1,2}[.)]|[-•*])\s+\S/.test(line);
+    if (hasUrl || (listed && !(hasThaiSentence(line) && line.length > 40))) {
+      evidence += 1;
+      continue;
+    }
+    if (listed) return false;
+    if (line.length <= 80 && !hasThaiSentence(line)) continue;
+    return false;
+  }
+  return evidence > 0;
+}
+
+function stripInlineTrailingCitation(text: string): string {
+  const lines = text.split("\n");
+  let index = lines.length - 1;
+  while (index >= 0 && !(lines[index] ?? "").trim()) index -= 1;
+  if (index < 0) return text;
+  const match = INLINE_CITATION.exec((lines[index] ?? "").trim());
+  const prefix = match?.[1]?.trim() ?? "";
+  const rest = match?.[2]?.trim() ?? "";
+  if (!prefix || prefix.length < 4 || !citationFragment(rest)) return text;
+  const next = [...lines];
+  next[index] = prefix;
+  return next.join("\n").trim();
+}
+
+/**
+ * Remove a citation list the model appended. Returns "" when the whole answer
+ * was only that list. Call this only when the app is about to add its own sources.
+ */
+export function stripTrailingCitationBlock(answer: string): string {
+  const text = answer.replace(/\r\n/g, "\n").replace(/\r/g, "\n").replace(/[ \t]+$/gm, "").trim();
+  const lines = text.split("\n");
+  let headerIndex = -1;
+  let headerRest = "";
+  for (let index = 0; index < lines.length; index += 1) {
+    const header = headerOnLine(lines[index] ?? "");
+    if (!header) continue;
+    headerIndex = index;
+    headerRest = header.rest;
+  }
+  if (headerIndex >= 0) {
+    const tail = [headerRest, ...lines.slice(headerIndex + 1)].filter((line) => line.trim()).join("\n");
+    if (looksLikeCitationTail(tail)) return lines.slice(0, headerIndex).join("\n").trim();
+  }
+  return stripInlineTrailingCitation(text);
+}
+
+function splitSmartBadge(answer: string): { body: string; badge: boolean } {
+  const trimmed = answer.trim();
+  if (!trimmed.endsWith(SMART_BADGE)) return { body: trimmed, badge: false };
+  return { body: trimmed.slice(0, -SMART_BADGE.length).trim(), badge: true };
+}
+
+export function extractGroundingSources(payload: unknown, limit = MAX_VISIBLE_SOURCES): WebSource[] {
   if (!payload || typeof payload !== "object") return [];
   const candidates = (payload as { candidates?: unknown[] }).candidates;
   const first = candidates?.[0];
   if (!first || typeof first !== "object") return [];
   const chunks = (first as { groundingMetadata?: { groundingChunks?: unknown[] } }).groundingMetadata?.groundingChunks;
   if (!Array.isArray(chunks)) return [];
-  const seen = new Set<string>();
-  const sources: WebSource[] = [];
+  const raw: WebSource[] = [];
   for (const chunk of chunks) {
     if (!chunk || typeof chunk !== "object") continue;
     const web = (chunk as { web?: { uri?: unknown; title?: unknown } }).web;
     const url = typeof web?.uri === "string" ? web.uri.trim() : "";
-    if (!url || seen.has(url)) continue;
-    seen.add(url);
+    if (!url) continue;
     const title = typeof web?.title === "string" && web.title.trim() ? web.title.trim() : url;
-    sources.push({ title, url });
-    if (sources.length >= limit) break;
+    raw.push({ title, url });
   }
-  return sources;
+  return selectTopSources(raw, limit);
 }
 
 export function withSmartBadge(answer: string, show: boolean): string {
   const trimmed = answer.trim();
   if (!show || !trimmed) return trimmed;
-  if (trimmed.includes("⚡ Gemini 4 Hydrogen")) return trimmed;
-  return `${trimmed}\n\n⚡ Gemini 4 Hydrogen`;
+  if (trimmed.includes(SMART_BADGE)) return trimmed;
+  return `${trimmed}\n\n${SMART_BADGE}`;
 }
 
 export function withCitations(answer: string, sources: WebSource[]): string {
+  const picked = selectTopSources(sources, MAX_VISIBLE_SOURCES);
   const trimmed = answer.trim();
-  if (sources.length === 0) return trimmed;
-  const lines = sources.map((source, index) => `${index + 1}. ${source.title}\n${source.url}`);
-  return `${trimmed}\n\nแหล่งอ้างอิง:\n${lines.join("\n")}`;
+  if (picked.length === 0) return trimmed;
+  const peeled = splitSmartBadge(trimmed);
+  const prose = stripTrailingCitationBlock(peeled.body).trim();
+  const lines = picked.map((source, index) => `${index + 1}. ${source.title}\n${source.url}`);
+  const block = `แหล่งอ้างอิง:\n${lines.join("\n")}`;
+  if (!prose) return peeled.badge ? `${block}\n\n${SMART_BADGE}` : block;
+  const head = peeled.badge ? `${prose}\n\n${SMART_BADGE}` : prose;
+  return `${head}\n\n${block}`;
 }
 
 export interface BackupTarget {

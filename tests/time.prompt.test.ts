@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { handleText } from "@/src/bot/handle";
-import { REMINDER_HONESTY_RULES, buildSystemPrompt } from "@/src/bot/persona";
+import { PERSONA, REMINDER_HONESTY_RULES, buildSystemPrompt } from "@/src/bot/persona";
 import { bkkDateTime, formatBkkFullThai } from "@/src/time/bangkok";
 import { createTestDeps, plain } from "./helpers";
 
@@ -28,6 +28,15 @@ describe("Bangkok date and time", () => {
     expect(prompt).toContain(
       "ตอบคำถามเรื่องวัน วันที่ เวลา วันนี้ พรุ่งนี้ เมื่อวาน จากเวลาปัจจุบันด้านบนนี้เท่านั้น ห้ามเดาเองเด็ดขาด",
     );
+    expect(prompt).toContain(PERSONA);
+    expect(PERSONA).toContain("ตอบตรงประเด็นก่อน");
+    expect(PERSONA).toContain("1-2 ย่อหน้า");
+    expect(PERSONA).toContain("3-5 ข้อสั้นๆ");
+    expect(PERSONA).toContain("อย่าจบแค่ประโยคเดียว");
+    expect(PERSONA).toContain("10 ย่อหน้า");
+    expect(PERSONA).not.toContain("ตอบสั้น");
+    expect(PERSONA).not.toContain("กระชับสั้นที่สุด");
+    expect(prompt).not.toContain("ห้ามเขียนส่วนอ้างอิงท้ายคำตอบ");
 
     const live = buildSystemPrompt({ memories: [], reminders: [], notes: [] });
     expect(live).toContain("เวลาปัจจุบัน (เวลาประเทศไทย):");

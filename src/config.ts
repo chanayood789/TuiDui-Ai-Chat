@@ -110,7 +110,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       : "gemini";
   const aiModel = clean(env.AI_MODEL) || DEFAULT_FAST_MODEL;
   const aiSmartModel = clean(env.AI_SMART_MODEL) || DEFAULT_SMART_MODEL;
-  const maxTokens = Number(clean(env.AI_MAX_OUTPUT_TOKENS) || "700");
+  const maxTokens = Number(clean(env.AI_MAX_OUTPUT_TOKENS) || "1024");
   const blobAccess = clean(env.BLOB_ACCESS).toLowerCase() === "private" ? "private" : "public";
   const morning = clean(env.MORNING_SUMMARY_DEFAULT) || "08:00";
   const liffId = clean(env.NEXT_PUBLIC_LIFF_ID) || clean(env.LIFF_ID);
@@ -136,7 +136,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     aiSmartModel,
     aiFallbackModels: parseModelList(env.AI_FALLBACK_MODELS, DEFAULT_FALLBACK_MODELS),
     aiVisionModel: clean(env.AI_VISION_MODEL) || aiModel,
-    aiMaxOutputTokens: Number.isFinite(maxTokens) && maxTokens > 0 ? Math.min(maxTokens, 2048) : 700,
+    aiMaxOutputTokens: Number.isFinite(maxTokens) && maxTokens > 0 ? Math.min(maxTokens, 4096) : 1024,
     morningSummaryDefault: /^\d{2}:\d{2}$/.test(morning) ? morning : "08:00",
     liffId,
     lineLiffChannelId: clean(env.LINE_LIFF_CHANNEL_ID),
