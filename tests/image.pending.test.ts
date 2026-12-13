@@ -120,5 +120,7 @@ describe("LINE image confirmation flow", () => {
     expect(classifyImageFollowUp("เก็บเข้าคลัง")).toBe("save");
     expect(classifyImageFollowUp("ไม่เก็บ / แค่ส่งดู")).toBe("dismiss");
     expect(classifyImageFollowUp("มีเตือนอะไรบ้าง")).toBeNull();
+    expect(classifyImageFollowUp("ร้านนี้อยู่ประเทศไหน")).toBe("analyze");
+    expect(classifyImageFollowUp("แบรนด์นี้มีสาขาในไทยไหม")).toBe("analyze");
   });
 });
