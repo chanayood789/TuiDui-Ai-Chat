@@ -201,10 +201,11 @@ describe("rich menu provisioning", () => {
       }),
     );
     expect(again.status).toBe(200);
-    const fallback = JSON.parse(bodies[0] ?? "{}") as { areas: Array<{ action: { uri?: string } }> };
-    expect(fallback.areas[0]?.action.uri).toBe(`${BASE}/app?tab=today`);
-    expect(fallback.areas[3]?.action.uri).toBe(`${BASE}/app?tab=vault`);
-    expect(fallback.areas[4]?.action.uri).toBe(`${BASE}/app?tab=settings`);
+    const fallback = JSON.parse(bodies[0] ?? "{}") as { areas: Array<{ action: { type: string; uri?: string; text?: string } }> };
+    expect(fallback.areas[0]?.action).toEqual({ type: "message", label: "ตุ๋ยดุ้ย ช่วยได้", text: "เปิดหน้าวันนี้" });
+    expect(fallback.areas[2]?.action).toEqual({ type: "message", label: "วันนี้", text: "เปิดหน้าวันนี้" });
+    expect(fallback.areas[3]?.action).toEqual({ type: "message", label: "โน้ต/ไฟล์", text: "เปิดคลังโน้ต" });
+    expect(fallback.areas[4]?.action).toEqual({ type: "message", label: "ตั้งค่า", text: "เปิดตั้งค่า" });
     expect(fallback.areas[5]?.action.uri).toBe(`${BASE}/`);
   });
 
