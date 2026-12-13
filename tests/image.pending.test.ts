@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { handleImage, handlePostback, handleText } from "@/src/bot/handle";
-import { classifyImageFollowUp, IMAGE_REMIND_PROMPT } from "@/src/bot/image-pending";
+import { classifyImageFollowUp, IMAGE_REMIND_PROMPT, shouldSearchImageFacts } from "@/src/bot/image-pending";
 import type { LineTextMessage } from "@/src/line/types";
 import { createTestDeps, plain } from "./helpers";
 
@@ -58,7 +58,10 @@ describe("LINE image confirmation flow", () => {
   it("analyzes the image without adding it to the vault", async () => {
     const ctx = createTestDeps();
     ctx.enableAi();
-    ctx.deps.ai.describeImage = async () => "นี่คือใบเสร็จค่าไฟ";
+    ctx.deps.ai.describeImage = async (input) => {
+      expect(input.webSearch).toBe(false);
+      return "นี่คือใบเสร็จค่าไฟ";
+    };
     await stage(ctx, "img1");
     const analyzed = await handlePostback("U1", "action=img_analyze&mid=img1", ctx.deps);
     expect(plain(analyzed)).toContain("วิเคราะห์รูปให้แล้ว");
@@ -88,6 +91,26 @@ describe("LINE image confirmation flow", () => {
     expect(plain(dismissed)).toContain("ยังไม่ได้ถูกเก็บเข้าคลัง");
     expect(await ctx.repo.getPendingImage("U1")).toBeNull();
     expect(await ctx.repo.listAssets("U1")).toHaveLength(0);
+  });
+
+  it("searches the web for image questions that ask for factual place or brand identification", () => {
+    expect(shouldSearchImageFacts("รูปนี้ถ่ายที่ประเทศอะไร")).toBe(true);
+    expect(shouldSearchImageFacts("ร้าน Mrs. Fields มีสาขาในไทยไหม")).toBe(true);
+    expect(shouldSearchImageFacts("ช่วยดูว่าป้ายร้านนี้เป็นแบรนด์อะไร")).toBe(true);
+    expect(shouldSearchImageFacts("ช่วยอ่านตัวเลขในภาพ")).toBe(false);
+    expect(shouldSearchImageFacts(undefined)).toBe(false);
+  });
+
+  it("passes web verification on when the user asks where an image was taken", async () => {
+    const ctx = createTestDeps();
+    ctx.enableAi();
+    ctx.deps.ai.describeImage = async (input) => {
+      expect(input.webSearch).toBe(true);
+      return "ยังยืนยันประเทศจากภาพไม่ได้";
+    };
+    await stage(ctx, "img-location");
+    const analyzed = await handleText("U1", "รูปนี้ถ่ายที่ประเทศอะไร", ctx.deps);
+    expect(plain(analyzed)).toContain("ยังยืนยันประเทศจากภาพไม่ได้");
   });
 
   it("classifies natural follow-up phrases", () => {
