@@ -32,7 +32,7 @@ describe("automatic LINE image archive", () => {
       lineMessageId: "img1",
     });
     expect((await ctx.repo.getPendingImage("U1"))?.lineMessageId).toBe("img1");
-    expect(plain(asked)).toContain("เก็บรูปเข้าคลังให้แล้ว");
+    expect(plain(asked)).toContain("เก็บไว้ในคลังแล้ว");
     expect(plain(asked)).not.toContain("https://");
     expect(plain(asked)).toContain("ต้องการให้ทำอะไรกับรูปนี้");
     const message = asked[0];
