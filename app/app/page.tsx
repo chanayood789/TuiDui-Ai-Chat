@@ -314,13 +314,17 @@ export default function MiniAppPage() {
   useEffect(() => {
     let cancelled = false;
     void (async () => {
+      // LIFF keeps Rich Menu path/query data in liff.state until init() resolves.
+      // Initialize LIFF before reading or rewriting the URL, otherwise every
+      // Rich Menu destination can be mistaken for the default "today" tab.
+      let next: string | null = null;
+      if (process.env.NEXT_PUBLIC_LIFF_ID) next = await liffToken();
+      if (cancelled) return;
       setTab(readTab());
       const wantsAdd = new URLSearchParams(window.location.search).get("add") === "1";
       // Keep a signed ?t= on this phone. Rich Menu links open /app directly and
       // do not send a new token, so localStorage has to outlive the webview.
       const fromUrl = takeToken();
-      let next: string | null = null;
-      if (process.env.NEXT_PUBLIC_LIFF_ID) next = await liffToken();
       if (!next) {
         next = fromUrl || readStoredToken();
         if (next) {
