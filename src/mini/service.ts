@@ -259,13 +259,21 @@ export async function createNote(repo: Repository, userId: string, content: stri
   return { id: asset.id };
 }
 
-export async function removeVaultItem(repo: Repository, userId: string, id: string, kind: string) {
+export async function removeVaultItem(repo: Repository, userId: string, id: string, kind: string, files?: { remove?: (pathname: string) => Promise<boolean> }) {
   if (kind === "memory") {
     const ok = await repo.deleteMemory(userId, id);
     return ok ? { ok: true as const } : { error: "ไม่เจอรายการนี้แล้วครับ" };
   }
+  const asset = (await repo.listAssets(userId)).find((item) => item.id === id);
+  if (!asset) return { error: "ไม่เจอรายการนี้แล้วครับ" };
+  // Delete the private R2 object first. Keep the database row if storage deletion fails,
+  // so the user can retry and the vault never silently loses track of an orphaned object.
+  if (asset.blobPathname && files?.remove) {
+    const removed = await files.remove(asset.blobPathname);
+    if (!removed) return { error: "ลบไฟล์จากคลาวด์ไม่สำเร็จ รายการยังอยู่ในคลัง ลองใหม่อีกครั้งครับ" };
+  }
   const ok = await repo.deleteAsset(userId, id);
-  return ok ? { ok: true as const } : { error: "ไม่เจอรายการนี้แล้วครับ" };
+  return ok ? { ok: true as const } : { error: "ลบไฟล์ออกจากคลังไม่สำเร็จ ลองรีเฟรชแล้วตรวจสอบอีกครั้งครับ" };
 }
 
 export async function saveSettings(
