@@ -478,7 +478,7 @@ async function analyzeStoredFile(deps: BotDeps, userId: string, assetId: string)
       pdfBytes: read.kind === "pdf" && read.text.trim().length < MIN_EXTRACTED_TEXT ? bytes : undefined,
     });
     const user = await deps.repo.ensureUser(userId, { morningSummaryTime: deps.config.morningSummaryDefault });
-    return [textMessage(`วิเคราะห์ไฟล์ ${filename} เรียบร้อยครับ\n${summary}`)];
+    return [textMessage(`วิเคราะห์ไฟล์ ${filename} เรียบร้อยครับ\n${enforceMaleVoice(summary, user.tone)}`)];
   } catch (error) {
     console.error("stored file analysis failed", error instanceof Error ? error.message : error);
     return [textMessage("วิเคราะห์ไฟล์ไม่สำเร็จครับ ลองอีกครั้งภายหลังนะครับ")];
@@ -555,7 +555,7 @@ async function analyzePendingFile(
     });
     const user = await deps.repo.ensureUser(userId, { morningSummaryTime: deps.config.morningSummaryDefault });
     if (pending.blobPathname) await deps.files.remove?.(pending.blobPathname);
-    return { messages: [textMessage(`วิเคราะห์ไฟล์ ${pending.filename} เรียบร้อยครับ\n${summary}`)], completed: true };
+    return { messages: [textMessage(`วิเคราะห์ไฟล์ ${pending.filename} เรียบร้อยครับ\n${enforceMaleVoice(summary, user.tone)}`)], completed: true };
   } catch (error) {
     console.error("pending file analysis failed", error instanceof Error ? error.message : error);
     return { messages: [textMessage("วิเคราะห์ไฟล์ไม่สำเร็จครับ ลองอีกครั้งภายหลังนะครับ")], completed: false };
