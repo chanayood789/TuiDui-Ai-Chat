@@ -44,7 +44,7 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   try {
-    const png = uploaded ?? (await readFile(path.join(process.cwd(), "public", "rich-menu.png")));
+    const png = uploaded ?? (await readFile(path.join(process.cwd(), "public", "rich-menu.jpg")));
     const baseUrl = config.appBaseUrl || new URL(request.url).origin;
     const result = await provisionRichMenu({
       token: config.lineChannelAccessToken,
