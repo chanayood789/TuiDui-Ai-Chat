@@ -65,7 +65,42 @@ const PERIODS: Record<string, [number, number]> = {
   กลางคืน: [21, 0],
 };
 
-const CUE_SRC = "ตั้งเตือน|ช่วยเตือน|แจ้งเตือน|เตือนฉัน|เตือนเรา|อย่าให้ลืม|อย่าลืม|เตือน";
+/**
+ * First person glued to เตือน: `เตือนผมลุกขึ้นแปรงฟัน` -> `ลุกขึ้นแปรงฟัน`.
+ * Longer forms are listed first. `กัน` is not here (`เตือนกันแดด`, `เตือนกันลืม`).
+ * Family nouns (`แม่` `พ่อ` `พี่` `น้อง` `เพื่อน` `แฟน`) and `เขา` name someone else.
+ * Hair tasks stay whole because the verb sits between `เตือน` and `ผม` (`ตัดผม`, `สระผม`, `ย้อมผม`).
+ * Lookaheads keep words that only start with a pronoun syllable.
+ * `ทดลอง` is not one of them: `เตือนหนูทดลองสูตร` is "remind me to try".
+ */
+const FIRST_PERSON_SRC = [
+  "กระผม",
+  "ดิฉัน",
+  "ผม",
+  "ฉัน",
+  "เรา",
+  "หนู(?!แฮมสเตอร์|ตะเภา|น้อย|ขาว|นา|ผี|บ้าน|พุก)",
+  "เค้า(?!โครง|มูล)",
+  "กู(?!เกิล|เกิ้ล)",
+].join("|");
+
+/**
+ * Connectors on that pronoun. `ด้วยว่า` must beat `ด้วย`, or `ว่า` stays in the title.
+ * `ว่า(?![งวย])` leaves `ว่าง` / `ว่าว` / `ว่าย`.
+ * `ให้` is the complementizer in `เตือนผมให้กินยา`, not the verb in `ให้อาหาร` / `ให้เลือด`.
+ * `ด้วย(?!กัน)` leaves `ด้วยกัน`.
+ */
+const PRONOUN_TAIL_SRC = [
+  "ด้วย\\s*ว่า(?![งวย])",
+  "ว่า(?![งวย])",
+  "ให้(?!อาหาร|เลือด|เงิน|เช่า|ยืม|ยา|กำลังใจ|นม|ของขวัญ)",
+  "ด้วย(?!กัน)",
+].join("|");
+
+const PRONOUN_PHRASE_SRC = `\\s*(?:(?:ให้|ว่า)\\s*)?(?:${FIRST_PERSON_SRC})(?:\\s*(?:${PRONOUN_TAIL_SRC}))?`;
+
+/** `ช่วย`/`ตั้ง`/`แจ้ง`/`ฝาก` already introduce the cue; the pronoun phrase is optional. */
+const CUE_SRC = `(?:ช่วย\\s*)?(?:ตั้ง|แจ้ง|ฝาก)?เตือน(?:${PRONOUN_PHRASE_SRC})?|อย่าให้ลืม|อย่าลืม`;
 const URGENT_SRC = "ห้ามพลาด|ต้องไม่พลาด|สำคัญมาก|ด่วนมาก|ด่วน|urgent";
 
 export interface ReminderDraft {
@@ -237,6 +272,16 @@ function collectTimes(text: string): TimeHit[] {
     const n = parseThaiNumber(match[1] ?? "");
     if (n == null || n < 1 || n > 11) continue;
     pushTime(hits, match, n, 0, 84);
+  }
+
+  // Bare `9 โมง` / `10 โมง` is the clock hour, same as parseClockTime and `N โมงเช้า`.
+  // Score sits under qualified forms (`โมงเช้า` 84, `โมงเย็น` 86, `บ่าย N โมง` 86)
+  // and over the explicit-clock line (70), so it beats `อีก 10 นาที` but not `5 โมงเย็น`.
+  // `(?!เช้า|เย็น)` keeps those spans whole. `ชั่วโมง` does not match: `โมง` is not the next syllable.
+  for (const match of matchAll(text, `(?<!\\d)(${NUM_SRC})\\s*โมง(?!เช้า|เย็น)(?:\\s*ครึ่ง)?`)) {
+    const n = parseThaiNumber(match[1] ?? "");
+    if (n == null || n < 1 || n > 23) continue;
+    pushTime(hits, match, n, 0, 78);
   }
 
   for (const match of matchAll(text, "บ่ายโมง(?:\\s*ครึ่ง)?")) {
