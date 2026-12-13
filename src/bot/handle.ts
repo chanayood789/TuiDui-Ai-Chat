@@ -606,6 +606,12 @@ export async function handleFile(
     contentType: input.contentType || "application/octet-stream",
   });
   if (!stored.stored || !stored.pathname) {
+    if (stored.reason === "storage_full") {
+      return [textMessage("พื้นที่จัดเก็บเต็มแล้วครับ (9.5 GB) ไม่สามารถรับไฟล์เพิ่มได้ กรุณาลบไฟล์เก่าก่อนแล้วลองใหม่ครับ")];
+    }
+    if (stored.reason === "storage_check_failed") {
+      return [textMessage("ตอนนี้ตรวจสอบพื้นที่จัดเก็บไม่ได้ครับ เพื่อป้องกันค่าใช้จ่าย ระบบจึงระงับการอัปโหลดชั่วคราว ลองใหม่ภายหลังครับ")];
+    }
     console.error("file staging upload failed: Cloudflare R2 storage is unavailable");
     return [textMessage(`รับไฟล์ ${input.filename} ไว้ชั่วคราวไม่สำเร็จครับ ระบบ Cloudflare R2 ยังไม่พร้อม ไฟล์ยังไม่ได้ถูกเก็บเข้าคลังหรือวิเคราะห์ กรุณาลองส่งใหม่ภายหลังครับ`)];
   }
