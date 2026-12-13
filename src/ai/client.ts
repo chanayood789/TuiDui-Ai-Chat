@@ -52,7 +52,7 @@ export interface AiClient {
 export const MIN_EXTRACTED_TEXT = 40;
 
 export const LIVE_SEARCH_UNAVAILABLE =
-  "ตอนนี้ค้นหาข้อมูลสดจากเว็บไม่ได้ชั่วคราวค่ะ ลองใหม่อีกครั้งในอีกสักครู่นะคะ";
+  "ตอนนี้ค้นหาข้อมูลสดจากเว็บไม่ได้ชั่วคราวครับ ลองใหม่อีกครั้งในอีกสักครู่นะครับ";
 
 export type SearchSource = "grounding" | LiveSearchSource;
 
@@ -444,7 +444,7 @@ function headlineFallback(items: NewsItem[]): string {
     const when = item.when ? ` (${item.when})` : "";
     return `${index + 1}. ${item.title}${source}${when}`;
   });
-  return `สรุปจากข่าวล่าสุดได้เท่านี้ค่ะ\n${lines.join("\n")}`;
+  return `สรุปจากข่าวล่าสุดได้เท่านี้ครับ\n${lines.join("\n")}`;
 }
 
 function decorate(input: {
