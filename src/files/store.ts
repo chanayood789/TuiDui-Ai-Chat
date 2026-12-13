@@ -14,7 +14,7 @@ async function r2(config:R2Config,method:"PUT"|"GET",key:string,body?:Uint8Array
  const host=config.r2AccountId+".r2.cloudflarestorage.com";const path=uri(config.r2BucketName,key);const dateTime=new Date().toISOString().replace(/[:-]|\.\d{3}/g,"");const date=dateTime.slice(0,8);
  const payload=sha(body??new Uint8Array());const headers:Record<string,string>={"x-amz-content-sha256":payload,"x-amz-date":dateTime};
  if(method==="PUT")headers["content-type"]=contentType||"application/octet-stream";
- const names=["host",...Object.keys(headers)].sort();const signed=names.join(";");const canonical=names.map(n=>n==="host"?"host:"+host:n+":"+headers[n].trim()).join("\n");
+ const names=["host",...Object.keys(headers)].sort();const signed=names.join(";");const canonical=names.map(n=>n==="host"?"host:"+host:n+":"+headers[n].trim()).join("\n")+"\n";
  const scope=date+"/auto/s3/aws4_request";const request=[method,path,"",canonical,signed,payload].join("\n");
  const toSign=["AWS4-HMAC-SHA256",dateTime,scope,sha(request)].join("\n");const signature=mac(sigKey(config.r2SecretAccessKey,date),toSign).toString("hex");
  headers.authorization="AWS4-HMAC-SHA256 Credential="+config.r2AccessKeyId+"/"+scope+", SignedHeaders="+signed+", Signature="+signature;
