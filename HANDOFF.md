@@ -11,9 +11,14 @@ Last updated: 2026-12-13
 ## Storage architecture
 - Replaces application use of Vercel Blob with Cloudflare R2 S3-compatible uploads signed with AWS Signature V4.
 - R2 objects remain private. App download URLs use HMAC-SHA256 and expire after 7 days.
-- LINE images and files are uploaded to private Cloudflare R2 and indexed in the PostgreSQL `assets` vault after a successful upload. Never claim a save succeeded if the R2 upload failed.
+- Incoming LINE images and files are staged temporarily in private Cloudflare R2 so they can survive serverless webhook requests. Staging is not a vault save.
+- Do not create an `assets` vault record when media first arrives. Ask the user to choose เก็บเข้าคลัง or วิเคราะห์ first.
+- Only เก็บเข้าคลัง creates a permanent vault record. วิเคราะห์ processes the staged media without adding it to the vault, then removes the temporary R2 object. Expired or replaced staged uploads are cleaned up where possible.
+- Never claim a save succeeded if R2 staging or the later vault action failed.
 - LINE replies must not include direct signed download URLs. Users open stored media from the app's คลัง (Vault).
-- After receiving an image or file, ask what to do and offer postback choices to keep it in the vault or analyze it. Do not automatically run AI analysis on received files; run analysis only after the user chooses it.
+- LINE replies contain no direct signed download URLs. Users open successfully saved media from the app's คลัง (Vault).
+- The assistant's voice is male in every tone. Friendly/close use ครับ/นะครับ; bestie may use informal male slang but must not switch into feminine particles or mix tones in one response.
+- Never invent links, video titles, view counts, or claim a URL is verified unless it was actually checked.
 - Image follow-up state (`pending_images`) remains available for short-lived image analysis/reminder actions; it is not the permanent vault.
 - Private download route: GET /api/files/[...path].
 - The legacy @vercel/blob dependency remains in package manifests for now; application code no longer imports it. Remove later with a regenerated lockfile.
@@ -31,8 +36,8 @@ Never commit or paste secret values into chat.
 ## Deploy and verify
 1. Confirm all four R2 variables in Vercel Production and Preview.
 2. Deploy main.
-3. Send an image to the LINE bot; verify it appears in `/app` → คลัง, the bot sends no direct URL, and the reply offers เก็บเข้าคลัง / วิเคราะห์รูป.
-4. Send a PDF; verify it is added to `/app` → คลัง, the bot sends no direct URL, and analysis runs only after selecting วิเคราะห์ไฟล์.
+3. Send an image to the LINE bot; verify it is not in `/app` → คลัง yet, no direct URL is sent, and the bot offers เก็บเข้าคลัง / วิเคราะห์รูป. Choose each action in separate tests: save should add one vault item; analyze should not.
+4. Send a PDF; verify it is not in `/app` → คลัง yet, no direct URL is sent, and the bot offers เก็บเข้าคลัง / วิเคราะห์ไฟล์. Save should add one vault item; analyze should not.
 5. Confirm direct bucket access is private and modified/expired signatures are rejected.
 6. Remove old BLOB_* environment variables after confirming old deployments are no longer needed.
 
