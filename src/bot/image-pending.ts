@@ -2,7 +2,7 @@ import type { BotDeps } from "@/src/bot/types";
 import type { PendingImageRecord, TalkTone } from "@/src/db/types";
 import { textMessage, textWithPostbacks } from "@/src/line/messages";
 import type { LineMessage } from "@/src/line/types";
-import { voiced } from "@/src/bot/persona";
+import { enforceMaleVoice, voiced } from "@/src/bot/persona";
 import { detectIntent } from "@/src/bot/intent";
 import { describeReminder } from "@/src/reminders/format";
 import { normalizeUtterance, parseReminder, type ParseReminderResult } from "@/src/reminders/parse";
@@ -244,6 +244,11 @@ async function resolvePending(
   if (!current || current.lineMessageId !== messageId) {
     return { pending: null, tone: user.tone, missing: [textMessage(missingText(user.tone))] };
   }
+  if (deps.now().getTime() - current.createdAt.getTime() > IMAGE_FOLLOWUP_MS) {
+    await deps.repo.clearPendingImage(userId, messageId);
+    if (current.blobPathname) await deps.files.remove?.(current.blobPathname);
+    return { pending: null, tone: user.tone, missing: [textMessage(expiredText(user.tone))] };
+  }
   return { pending: current, tone: user.tone, missing: [] };
 }
 
@@ -327,7 +332,7 @@ export async function runImageAction(input: {
     await input.deps.repo.clearPendingImage(input.userId, messageId);
     if (pending.blobPathname) await input.deps.files.remove?.(pending.blobPathname);
     const lead = voiced(tone, "วิเคราะห์รูปให้แล้วครับ", "วิเคราะห์รูปให้แล้วครับ", "วิเคราะห์ให้แล้วเว้ย");
-    return [textMessage(`${lead}\\n${summary}`)];
+    return [textMessage(`${lead}\\n${enforceMaleVoice(summary, tone)}`)];
   }
 
   if (input.action === "img_remind") {
