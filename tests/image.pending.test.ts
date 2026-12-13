@@ -18,19 +18,12 @@ async function stage(ctx: ReturnType<typeof createTestDeps>, messageId: string, 
   return handleImage("U1", { messageId, bytes, contentType: "image/jpeg" }, ctx.deps);
 }
 
-describe("automatic LINE image archive", () => {
+describe("LINE image confirmation flow", () => {
   it("stages the image and asks before adding it to the vault", async () => {
     const ctx = createTestDeps();
     const asked = await stage(ctx, "img1");
     const assets = await ctx.repo.listAssets("U1");
     expect(assets).toHaveLength(0);
-    expect(assets[0]).toMatchObject({
-      kind: "image",
-      title: "รูปภาพจาก LINE",
-      filename: "image-img1.jpg",
-      blobPathname: "tuidui/U1/image-img1.jpg",
-      lineMessageId: "img1",
-    });
     expect((await ctx.repo.getPendingImage("U1"))?.lineMessageId).toBe("img1");
     expect(plain(asked)).toContain("ได้รับรูปแล้ว");
     expect(plain(asked)).not.toContain("https://");
@@ -49,7 +42,7 @@ describe("automatic LINE image archive", () => {
     const ctx = createTestDeps();
     ctx.deps.files = { async save() { return { stored: false, url: null, pathname: null }; } };
     const response = await handleImage("U1", { messageId: "img-fail", bytes: Buffer.from([1]), contentType: "image/jpeg" }, ctx.deps);
-    expect(plain(response)).toContain("ยังเก็บรูปเข้าคลังไม่สำเร็จ");
+    expect(plain(response)).toContain("รับรูปไว้ชั่วคราวไม่สำเร็จ");
     expect(await ctx.repo.listAssets("U1")).toHaveLength(0);
     expect(await ctx.repo.getPendingImage("U1")).toBeNull();
   });
@@ -59,7 +52,7 @@ describe("automatic LINE image archive", () => {
     await stage(ctx, "img1");
     const saved = await handleText("U1", "เก็บไว้ในคลัง", ctx.deps);
     expect(plain(saved)).toContain("เก็บรูปเข้าคลังเรียบร้อย");
-    expect(await ctx.repo.listAssets("U1")).toHaveLength(0);
+    expect(await ctx.repo.listAssets("U1")).toHaveLength(1);
   });
 
   it("analyzes the image without adding it to the vault", async () => {
@@ -93,7 +86,7 @@ describe("automatic LINE image archive", () => {
     const dismissed = await handlePostback("U1", "action=img_dismiss&mid=img1", ctx.deps);
     expect(plain(dismissed)).toContain("ยังไม่ได้ถูกเก็บเข้าคลัง");
     expect(await ctx.repo.getPendingImage("U1")).toBeNull();
-    expect(await ctx.repo.listAssets("U1")).toHaveLength(1);
+    expect(await ctx.repo.listAssets("U1")).toHaveLength(0);
   });
 
   it("classifies natural follow-up phrases", () => {
