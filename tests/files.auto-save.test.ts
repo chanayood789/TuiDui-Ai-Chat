@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { handleFile } from "@/src/bot/handle";
+import { handleFile, handlePostback } from "@/src/bot/handle";
 import { createTestDeps, plain } from "./helpers";
 
 describe("LINE file confirmation flow", () => {
@@ -24,11 +24,6 @@ describe("LINE file confirmation flow", () => {
     expect(plain(response)).not.toContain("https://");
     const assets = await ctx.repo.listAssets("U1");
     expect(assets).toHaveLength(0);
-    expect(assets[0]).toMatchObject({
-      kind: "file",
-      filename: "test.txt",
-      
-    });
     const message = response[0];
     expect(message?.type).toBe("text");
     if (message?.type === "text") {
@@ -37,7 +32,7 @@ describe("LINE file confirmation flow", () => {
         "action=file_analyze",
       ]);
     }
-    const saved = await (await import("@/src/bot/handle")).handlePostback("U1", "action=file_save", ctx.deps);
+    const saved = await handlePostback("U1", "action=file_save", ctx.deps);
     expect(plain(saved)).toContain("เก็บไฟล์ test.txt เข้าคลังเรียบร้อย");
     expect(await ctx.repo.listAssets("U1")).toHaveLength(1);
   });
