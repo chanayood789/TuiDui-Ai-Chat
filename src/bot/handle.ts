@@ -439,6 +439,12 @@ export async function handleFile(
     bytes: input.bytes,
     contentType: input.contentType || "application/octet-stream",
   });
+  if (!stored.stored || !stored.pathname) {
+    console.error("file was not archived: Cloudflare R2 storage is unavailable");
+    return [textMessage(
+      `ยังเก็บไฟล์ ${input.filename} เข้าคลังไม่สำเร็จค่ะ ระบบ Cloudflare R2 ยังไม่พร้อม กรุณาตรวจสอบ R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY และ R2_BUCKET_NAME ใน Vercel แล้วลองส่งใหม่อีกครั้ง`,
+    )];
+  }
   const read = await readDocument(input.filename, input.bytes, input.contentType || "");
   let summary: string;
   if (deps.ai.enabled && (read.text.trim().length >= MIN_EXTRACTED_TEXT || (read.kind === "pdf" && input.bytes.byteLength <= 7_000_000))) {
@@ -471,8 +477,10 @@ export async function handleFile(
     blobPathname: stored.pathname,
     lineMessageId: input.messageId ?? null,
   });
-  const link = asset.blobUrl ? `\n${asset.blobUrl}` : "";
-  const messages = [textMessage(`เก็บไฟล์ ${input.filename} แล้วค่ะ\n${summary}${link}`)];
+  const link = asset.blobUrl
+    ? `\nเปิดไฟล์: ${asset.blobUrl}`
+    : "\nไฟล์ถูกเก็บใน R2 แล้ว แต่ยังสร้างลิงก์เปิดไม่ได้ กรุณาตรวจ APP_BASE_URL และ LINE_CHANNEL_SECRET หรือ CRON_SECRET ใน Vercel";
+  const messages = [textMessage(`เก็บไฟล์ ${input.filename} เข้าคลังแล้วค่ะ\n${summary}${link}`)];
   await remember(deps, userId, `[ไฟล์] ${input.filename}`, messages);
   return messages;
 }

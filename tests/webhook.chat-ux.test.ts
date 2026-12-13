@@ -188,6 +188,7 @@ describe("webhook chat signals", () => {
       order.push(`content:${messageId}`);
       return download(messageId);
     };
+    ctx.deps.files = { async save(input) { return { stored: true, url: null, pathname: `tuidui/U1/${input.filename}` }; } };
     const result = await deliver(ctx, {
       type: "message",
       webhookEventId: "evt-image",
@@ -199,16 +200,14 @@ describe("webhook chat signals", () => {
     expect(result.status).toBe(200);
     expect(order).toEqual(["read:image-token", "load:U1", "content:img-1"]);
     expect(ctx.line.replies).toHaveLength(1);
-    expect(await ctx.repo.listAssets("U1")).toHaveLength(0);
+    expect(await ctx.repo.listAssets("U1")).toHaveLength(1);
     const reply = ctx.line.replies[0]?.messages[0];
     expect(reply?.type).toBe("text");
     if (reply?.type === "text") {
       expect(reply.text).toContain("คลัง");
       expect(reply.quickReply?.items.map((item) => (item.action.type === "postback" ? item.action.data : item.action.type))).toEqual([
-        "action=img_save&mid=img-1",
         "action=img_analyze&mid=img-1",
         "action=img_remind&mid=img-1",
-        "action=img_dismiss&mid=img-1",
       ]);
     }
   });

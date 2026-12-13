@@ -53,26 +53,28 @@ describe("memory and notes", () => {
     expect(await ctx.repo.listMemories("U1")).toHaveLength(0);
   });
 
-  it("stores an image summary without blob when the token is unset, only after the user saves", async () => {
+  it("archives an image immediately even when no signed preview URL is available", async () => {
     const ctx = createTestDeps();
     ctx.enableAi();
     const bytes = Buffer.from([1, 2, 3, 4]);
+    ctx.deps.files = { async save(input) { return { stored: true, url: null, pathname: `tuidui/U1/${input.filename}` }; } };
     ctx.line.contents.set("img1", { data: bytes, contentType: "image/jpeg" });
-    const asked = await handleImage("U1", { messageId: "img1", bytes, contentType: "image/jpeg" }, ctx.deps);
-    expect(plain(asked)).not.toContain("เข้าคลังแล้ว");
-    expect(await ctx.repo.listAssets("U1")).toHaveLength(0);
-    const saved = await handlePostback("U1", "action=img_save&mid=img1", ctx.deps);
-    expect(plain(saved)).toContain("ใบเสร็จ");
+    const received = await handleImage("U1", { messageId: "img1", bytes, contentType: "image/jpeg" }, ctx.deps);
+    expect(plain(received)).toContain("เก็บรูปเข้าคลังให้แล้ว");
     const assets = await ctx.repo.listAssets("U1");
     expect(assets).toHaveLength(1);
     expect(assets[0]?.kind).toBe("image");
     expect(assets[0]?.blobUrl).toBeNull();
-    expect(assets[0]?.summary).toContain("ใบเสร็จ");
+    expect(assets[0]?.blobPathname).toContain("tuidui/U1/");
+    const saved = await handlePostback("U1", "action=img_save&mid=img1", ctx.deps);
+    expect(plain(saved)).toContain("ไม่ได้บันทึกซ้ำ");
+    expect(await ctx.repo.listAssets("U1")).toHaveLength(1);
   });
 
-  it("stores extracted file text when blob and a long summary are unavailable", async () => {
+  it("stores extracted file text in the vault when no signed preview URL is available", async () => {
     const ctx = createTestDeps();
     const text = "สัญญาเช่าบ้านฉบับนี้ทำขึ้นเพื่อทดสอบการอ่านไฟล์ข้อความของตุ๋ยดุ้ยให้ครบถ้วน";
+    ctx.deps.files = { async save(input) { return { stored: true, url: null, pathname: `tuidui/U1/${input.filename}` }; } };
     await handleFile("U1", { filename: "lease.txt", bytes: Buffer.from(text), contentType: "text/plain" }, ctx.deps);
     const asset = (await ctx.repo.listAssets("U1"))[0];
     expect(asset?.blobUrl).toBeNull();
