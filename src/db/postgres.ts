@@ -137,7 +137,7 @@ function isLocalDatabase(databaseUrl: string): boolean {
   return /localhost|127\.0\.0\.1/.test(databaseUrl);
 }
 
-/** Drop sslmode so node-pg does not verify Supabase's pooler certificate. */
+/** Remove sslmode from the URL so the explicit TLS policy below is authoritative. */
 export function stripSslMode(databaseUrl: string): string {
   try {
     const url = new URL(databaseUrl);
@@ -152,24 +152,25 @@ export function stripSslMode(databaseUrl: string): string {
   }
 }
 
-export function postgresPoolConfig(databaseUrl: string): {
+export function postgresPoolConfig(databaseUrl: string, rejectUnauthorized = true): {
   connectionString: string;
   max: number;
   connectionTimeoutMillis: number;
-  ssl?: { rejectUnauthorized: false };
+  ssl?: { rejectUnauthorized: boolean };
 } {
   const local = isLocalDatabase(databaseUrl);
   return {
     connectionString: local ? databaseUrl : stripSslMode(databaseUrl),
     max: 3,
     connectionTimeoutMillis: 10_000,
-    ...(local ? {} : { ssl: { rejectUnauthorized: false as const } }),
+    ...(local ? {} : { ssl: { rejectUnauthorized } }),
   };
 }
 
 export function getPool(databaseUrl: string): Pool {
   if (!sharedPool) {
-    sharedPool = new Pool(postgresPoolConfig(databaseUrl));
+    const verifyTls = process.env.PGSSL_REJECT_UNAUTHORIZED?.trim().toLowerCase() !== "false";
+    sharedPool = new Pool(postgresPoolConfig(databaseUrl, verifyTls));
   }
   return sharedPool;
 }
