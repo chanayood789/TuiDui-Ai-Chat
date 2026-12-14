@@ -31,7 +31,9 @@ export async function GET(request: Request): Promise<Response> {
       health: {
         database,
         lineConfigured: Boolean(config.lineChannelSecret && line.configured),
-        lineApi: line.ok && config.lineChannelSecret ? "ok" : "failed",\n        aiProvider: config.aiProvider,\n        searchSources: { googleGrounding: Boolean(config.geminiApiKeys.length), tavily: Boolean(config.tavilyApiKey), exa: Boolean(config.exaApiKey), rssFallback: true },
+        lineApi: line.ok && config.lineChannelSecret ? "ok" : "failed",
+        aiProvider: config.aiProvider,
+        searchSources: { googleGrounding: Boolean(config.geminiApiKeys.length), tavily: Boolean(config.tavilyApiKey), exa: Boolean(config.exaApiKey), rssFallback: true },
         aiConfigured: deps.ai.enabled,
         searchConfigured: Boolean(config.geminiApiKeys.length || config.tavilyApiKey || config.exaApiKey),
         backupConfigured: Boolean(config.backupEncryptionKey && config.r2AccountId && config.r2AccessKeyId && config.r2SecretAccessKey && config.r2BucketName),
