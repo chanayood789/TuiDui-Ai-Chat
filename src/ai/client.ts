@@ -534,15 +534,16 @@ function freshnessInstruction(query: string): string {
   ].filter(Boolean).join("\n");
 }
 
-async function searchExternalWeb(query: string, config: AppConfig, fetchImpl: typeof fetch): Promise<ExternalSearchResult | null> {
+export function buildExternalSearchQuery(query: string, today = bangkokDateForSearch()): string {
   const sportsQuery = /(กีฬา|ฟุตบอล|ผลบอล|ผลฟุตบอล|พรีเมียร์ลีก|premier league|ลาลีกา|ลา ลีกา|บุนเดสลีกา|กัลโช่|เอ็นบีเอ|nba|บาสเกตบอล|เทนนิส|แบดมินตัน|วอลเลย์บอล|ฟอร์มูล่าวัน|formula 1|f1|แมนซิตี้|แมนเชสเตอร์ ซิตี้|manchester city|man city|แมนยู|แมนเชสเตอร์ ยูไนเต็ด|liverpool|ลิเวอร์พูล|arsenal|อาร์เซนอล|chelsea|เชลซี|ทีมชาติ)/i.test(query);
   const freshQuery = /(ล่าสุด|วันนี้|เมื่อคืน|ตอนนี้|ปัจจุบัน|เรียลไทม์|real-?time|latest|today|now|current|breaking|ข่าว)/i.test(query);
-  const today = bangkokDateForSearch();
-  const datedQuery = sportsQuery
-    ? `${query} latest sports news and verified event information as of ${today}`
-    : freshQuery
-      ? `${query} latest verified information and news as of ${today}`
-      : query;
+  if (sportsQuery) return `${query} latest sports news and verified event information as of ${today}`;
+  if (freshQuery) return `${query} latest verified information and news as of ${today}`;
+  return query;
+}
+
+async function searchExternalWeb(query: string, config: AppConfig, fetchImpl: typeof fetch): Promise<ExternalSearchResult | null> {
+  const datedQuery = buildExternalSearchQuery(query);
   const [tavily, exa] = await Promise.all([
     searchWithTavily(datedQuery, config.tavilyApiKey, fetchImpl),
     searchWithExa(datedQuery, config.exaApiKey, fetchImpl),
