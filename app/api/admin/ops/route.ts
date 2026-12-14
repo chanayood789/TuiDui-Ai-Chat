@@ -1,5 +1,5 @@
 import { loadConfig } from "@/src/config";
-import { isAuthorizedCron } from "@/src/cron/auth";
+import { isAuthorizedMonitoring } from "@/src/ops/auth";
 import { checkDatabaseConnection } from "@/src/db/postgres";
 import { getBotDeps } from "@/src/http/deps";
 import { readOpsEvents, readOpsSummary } from "@/src/ops/monitor";
@@ -9,11 +9,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: Request): Promise<Response> {
   const config = loadConfig();
-  if (!isAuthorizedCron({
-    authorization: request.headers.get("authorization"),
-    cronSecretHeader: request.headers.get("x-cron-secret"),
-    cronSecret: config.cronSecret,
-  })) {
+  if (!isAuthorizedMonitoring(request.headers.get("authorization"), config.monitoringPassword)) {
     return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
   }
   try {
