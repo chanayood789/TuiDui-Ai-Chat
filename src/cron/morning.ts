@@ -41,12 +41,13 @@ export async function runMorningSummaries(input: {
   repo: Repository;
   line: LineGateway;
   now: Date;
-}): Promise<{ sent: number; skipped: number }> {
+}): Promise<{ sent: number; skipped: number; failed: number }> {
   const date = formatBkkDateKey(input.now);
   const minutes = bkkMinutesOfDay(input.now);
   const users = await input.repo.listMorningUsers();
   let sent = 0;
   let skipped = 0;
+  let failed = 0;
   for (const user of users) {
     const time = parseHm(user.morningSummaryTime);
     if (!time || minutes < time.hour * 60 + time.minute) {
@@ -64,9 +65,10 @@ export async function runMorningSummaries(input: {
       await input.line.push(user.lineUserId, [textMessage(buildMorningSummary(input.now, reminders, assets))]);
       sent += 1;
     } catch (error) {
+      failed += 1;
       await input.repo.releaseMorningSummary(user.lineUserId, date);
       console.error("morning summary failed", user.lineUserId, error instanceof Error ? error.message : error);
     }
   }
-  return { sent, skipped };
+  return { sent, skipped, failed };
 }

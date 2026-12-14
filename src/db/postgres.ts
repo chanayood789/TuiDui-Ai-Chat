@@ -175,6 +175,12 @@ export function getPool(databaseUrl: string): Pool {
   return sharedPool;
 }
 
+/** Lightweight read-only probe used by readiness monitoring; does not initialize or mutate schema. */
+export async function checkDatabaseConnection(databaseUrl: string): Promise<void> {
+  if (!databaseUrl) throw new Error("DATABASE_URL is not set");
+  await getPool(databaseUrl).query("SELECT 1");
+}
+
 async function initSchema(client: PoolClient): Promise<void> {
   await client.query("SELECT pg_advisory_lock($1)", [ADVISORY_LOCK]);
   try {

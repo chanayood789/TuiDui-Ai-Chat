@@ -74,10 +74,11 @@ export async function runDueReminders(input: {
   repo: Repository;
   line: LineGateway;
   now: Date;
-}): Promise<{ sent: number; skipped: number }> {
+}): Promise<{ sent: number; skipped: number; failed: number }> {
   const due = await input.repo.listDueReminders(input.now);
   let sent = 0;
   let skipped = 0;
+  let failed = 0;
   for (const reminder of due) {
     const key = deliveryKey(reminder);
     const claimed = await input.repo.claimDelivery(key, reminder.id);
@@ -94,12 +95,13 @@ export async function runDueReminders(input: {
       await input.line.push(reminder.lineUserId, [notice]);
       sent += 1;
     } catch (error) {
+      failed += 1;
       await input.repo.updateReminder(reminder.id, previous);
       await input.repo.releaseDelivery(key);
       console.error("reminder push failed", reminder.id, error instanceof Error ? error.message : error);
     }
   }
-  return { sent, skipped };
+  return { sent, skipped, failed };
 }
 
 export type ReminderActionResult =

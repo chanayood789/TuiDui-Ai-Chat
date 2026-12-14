@@ -23,5 +23,9 @@ export async function handleCronRequest(input: {
     input.kind === "reminders"
       ? await runDueReminders({ repo: input.deps.repo, line: input.deps.line, now })
       : await runMorningSummaries({ repo: input.deps.repo, line: input.deps.line, now });
-  return { status: 200, body: { ok: true, sent: result.sent, skipped: result.skipped } };
+  const ok = result.failed === 0;
+  return {
+    status: ok ? 200 : 503,
+    body: { ok, sent: result.sent, skipped: result.skipped, failed: result.failed },
+  };
 }

@@ -23,8 +23,8 @@ describe("reminder done and snooze flow", () => {
 
     const first = await runDueReminders({ repo: ctx.repo, line: ctx.line, now: ctx.deps.now() });
     const second = await runDueReminders({ repo: ctx.repo, line: ctx.line, now: ctx.deps.now() });
-    expect(first).toEqual({ sent: 1, skipped: 0 });
-    expect(second).toEqual({ sent: 0, skipped: 0 });
+    expect(first).toEqual({ sent: 1, skipped: 0, failed: 0 });
+    expect(second).toEqual({ sent: 0, skipped: 0, failed: 0 });
     expect(ctx.line.pushed).toHaveLength(1);
     const notice = ctx.line.pushed[0]?.messages[0];
     expect(notice?.type).toBe("flex");
