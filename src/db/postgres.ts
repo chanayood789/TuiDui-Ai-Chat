@@ -13,6 +13,7 @@ import {
   type PendingImageRecord,
   type ReminderRecord,
   type ReminderStatus,
+  type ScheduledReminderAction,
   type TalkTone,
   type UserRecord,
 } from "@/src/db/types";
@@ -87,6 +88,7 @@ function mapReminder(row: QueryResultRow): ReminderRecord {
     id: String(row.id),
     lineUserId: String(row.line_user_id),
     text: String(row.text),
+    action: (() => { const value = typeof row.action === "string" ? JSON.parse(row.action) as unknown : row.action; if (value && typeof value === "object" && "type" in value && (value as ScheduledReminderAction).type === "youtube_latest" && typeof (value as ScheduledReminderAction).query === "string") return value as ScheduledReminderAction; return null; })(),
     nextFireAt: asDate(row.next_fire_at as Date | string | null),
     recurrence: recurrence === "daily" || recurrence === "weekly" || recurrence === "monthly" ? recurrence : null,
     hour: Number(row.hour),
@@ -402,13 +404,14 @@ export function createPostgresRepository(databaseUrl: string): Repository {
       await ensure();
       const result = await pool.query(
         `INSERT INTO reminders (
-           id, line_user_id, text, next_fire_at, recurrence, hour, minute, weekday, day_of_month, urgent
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+           id, line_user_id, text, action, next_fire_at, recurrence, hour, minute, weekday, day_of_month, urgent
+         ) VALUES ($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9,$10,$11)
          RETURNING *`,
         [
           crypto.randomUUID(),
           input.lineUserId,
           input.text,
+          input.action ? JSON.stringify(input.action) : null,
           input.nextFireAt,
           input.recurrence,
           input.hour,
@@ -447,6 +450,7 @@ export function createPostgresRepository(databaseUrl: string): Repository {
         sets.push(`${column} = $${values.length}`);
       };
       if (patch.text !== undefined) add("text", patch.text);
+      if (patch.action !== undefined) add("action", patch.action ? JSON.stringify(patch.action) : null);
       if (patch.nextFireAt !== undefined) add("next_fire_at", patch.nextFireAt);
       if (patch.recurrence !== undefined) add("recurrence", patch.recurrence);
       if (patch.hour !== undefined) add("hour", patch.hour);
