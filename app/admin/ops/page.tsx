@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState, type CSSProperties, type FormEvent } from "react";
 
 interface OpsEvent {
   id: number;
@@ -12,7 +12,7 @@ interface OpsEvent {
 interface OpsPayload {
   ok: boolean;
   checkedAt: string;
-  health: Record<string, string | boolean>;
+  health: Record<string, unknown>;
   summary: {
     lastHour: { ok: number; failed: number; degraded: number };
     lastCron: OpsEvent | null;
@@ -20,13 +20,13 @@ interface OpsPayload {
   events: OpsEvent[];
 }
 
-const panel: React.CSSProperties = {
+const panel: CSSProperties = {
   background: "#fff",
   border: "1px solid #e5e7eb",
   borderRadius: 14,
   padding: 16,
 };
-const muted: React.CSSProperties = { color: "#64748b", fontSize: 13 };
+const muted: CSSProperties = { color: "#64748b", fontSize: 13 };
 
 export default function OperationsPage() {
   const [secret, setSecret] = useState("");
