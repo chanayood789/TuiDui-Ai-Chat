@@ -29,7 +29,7 @@ export function loadConfig(env:Record<string,string|undefined>=process.env):AppC
  return {lineChannelSecret:clean(env.LINE_CHANNEL_SECRET),lineChannelAccessToken:clean(env.LINE_CHANNEL_ACCESS_TOKEN),
  databaseUrl:clean(env.DATABASE_URL)||clean(env.POSTGRES_URL)||clean(env.POSTGRES_PRISMA_URL)||clean(env.POSTGRES_URL_NON_POOLING),
  r2AccountId:clean(env.R2_ACCOUNT_ID),r2AccessKeyId:clean(env.R2_ACCESS_KEY_ID),r2SecretAccessKey:clean(env.R2_SECRET_ACCESS_KEY),r2BucketName:clean(env.R2_BUCKET_NAME),backupEncryptionKey:clean(env.BACKUP_ENCRYPTION_KEY),
- cronSecret:clean(env.CRON_SECRET),aiProvider,geminiApiKeys,geminiApiKey:geminiApiKeys[0]??"",openaiApiKey:clean(env.OPENAI_API_KEY),openrouterApiKey:clean(env.OPENROUTER_API_KEY),tavilyApiKey:clean(env.TAVILY_API_KEY),exaApiKey:clean(env.EXA_API_KEY),
+ cronSecret:clean(env.CRON_SECRET),monitoringPassword:clean(env.MONITORING_PASSWORD),aiProvider,geminiApiKeys,geminiApiKey:geminiApiKeys[0]??"",openaiApiKey:clean(env.OPENAI_API_KEY),openrouterApiKey:clean(env.OPENROUTER_API_KEY),tavilyApiKey:clean(env.TAVILY_API_KEY),exaApiKey:clean(env.EXA_API_KEY),
  aiModel,aiSmartModel,aiFallbackModels:parseModelList(env.AI_FALLBACK_MODELS,DEFAULT_FALLBACK_MODELS),aiVisionModel:clean(env.AI_VISION_MODEL)||aiModel,
  aiMaxOutputTokens:Number.isFinite(maxTokens)&&maxTokens>0?Math.min(maxTokens,4096):1024,morningSummaryDefault:/^\d{2}:\d{2}$/.test(morning)?morning:"08:00",
  liffId,lineLiffChannelId:clean(env.LINE_LIFF_CHANNEL_ID),appBaseUrl:resolveBaseUrl(env)};
