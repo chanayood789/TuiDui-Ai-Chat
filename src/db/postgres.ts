@@ -89,6 +89,9 @@ function mapReminder(row: QueryResultRow): ReminderRecord {
     lineUserId: String(row.line_user_id),
     text: String(row.text),
     action: (() => { const value = typeof row.action === "string" ? JSON.parse(row.action) as unknown : row.action; if (value && typeof value === "object" && "type" in value && (value as ScheduledReminderAction).type === "youtube_latest" && typeof (value as ScheduledReminderAction).query === "string") return value as ScheduledReminderAction; return null; })(),
+    actionAttempts: Number(row.action_attempts ?? 0),
+    actionLastError: (row.action_last_error as string | null) ?? null,
+    actionResult: (row.action_result as string | null) ?? null,
     nextFireAt: asDate(row.next_fire_at as Date | string | null),
     recurrence: recurrence === "daily" || recurrence === "weekly" || recurrence === "monthly" ? recurrence : null,
     hour: Number(row.hour),
@@ -451,6 +454,9 @@ export function createPostgresRepository(databaseUrl: string): Repository {
       };
       if (patch.text !== undefined) add("text", patch.text);
       if (patch.action !== undefined) add("action", patch.action ? JSON.stringify(patch.action) : null);
+      if (patch.actionAttempts !== undefined) add("action_attempts", patch.actionAttempts);
+      if (patch.actionLastError !== undefined) add("action_last_error", patch.actionLastError);
+      if (patch.actionResult !== undefined) add("action_result", patch.actionResult);
       if (patch.nextFireAt !== undefined) add("next_fire_at", patch.nextFireAt);
       if (patch.recurrence !== undefined) add("recurrence", patch.recurrence);
       if (patch.hour !== undefined) add("hour", patch.hour);
