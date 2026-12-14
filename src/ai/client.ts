@@ -19,7 +19,7 @@ import {
   withSmartBadge,
   type WebSource,
 } from "@/src/ai/routing";
-import { SEARCH_REPLY_RULES } from "@/src/ai/web-search";
+import { fetchLiveWebResults, formatLiveSearchContext, liveCitationSources, SEARCH_REPLY_RULES } from "@/src/ai/web-search";
 
 export interface ChatTurn {
   role: "user" | "assistant";
@@ -442,7 +442,7 @@ function decorate(input: {
 
 
 interface ExternalSearchResult {
-  provider: "tavily" | "exa" | "tavily+exa";
+  provider: "tavily" | "exa" | "tavily+exa" | "gnews" | "bingnews";
   sources: WebSource[];
   context: string;
 }
@@ -542,7 +542,17 @@ async function searchExternalWeb(query: string, config: AppConfig, fetchImpl: ty
     searchWithExa(datedQuery, config.exaApiKey, fetchImpl),
   ]);
   const results = [tavily, exa].filter((item): item is ExternalSearchResult => Boolean(item));
-  if (results.length === 0) return null;
+  if (results.length === 0) {
+    const rss = await fetchLiveWebResults(datedQuery, fetchImpl);
+    if (rss.source === "none" || rss.items.length === 0) return null;
+    const sources = liveCitationSources(rss.items);
+    if (sources.length === 0) return null;
+    return {
+      provider: rss.source,
+      sources,
+      context: formatLiveSearchContext(rss.items, new Date()),
+    };
+  }
   const seen = new Set<string>();
   const sources = results.flatMap((item) => item.sources).filter((source) => {
     const key = source.url.replace(/#.*$/, "").replace(/\/$/, "").toLowerCase();
