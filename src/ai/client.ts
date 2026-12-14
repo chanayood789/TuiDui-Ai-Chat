@@ -515,7 +515,7 @@ function bangkokDateForSearch(): string {
 
 function isSportsResultsQuery(query: string): boolean {
   const sports = /(ฟุตบอล|ผลบอล|ผลฟุตบอล|ผลการแข่งขัน|สกอร์|score|match result|premier league|พรีเมียร์ลีก|แมนซิตี้|แมนเชสเตอร์ ซิตี้|manchester city|man city|แมนยู|แมนเชสเตอร์ ยูไนเต็ด|manchester united|man united|ลิเวอร์พูล|liverpool|อาร์เซนอล|arsenal|เชลซี|chelsea|tottenham|spurs)/i.test(query);
-  const resultIntent = /(ผล|ผลบอล|สกอร์|ล่าสุด|วันนี้|เมื่อคืน|นัดล่าสุด|ผลการแข่งขัน|แข่งกับ|เจอกับ|vs\\.?|\\b\\d{1,2}\\s*[-–:]\\s*\\d{1,2}\\b|score|result|latest|last match|today|yesterday)/i.test(query);
+  const resultIntent = /(ผล|ผลบอล|สกอร์|ล่าสุด|วันนี้|เมื่อคืน|นัดล่าสุด|ผลการแข่งขัน|แข่งกับ|เจอกับ|vs\.?|\b\d{1,2}\s*[-–:]\s*\d{1,2}\b|score|result|latest|last match|today|yesterday)/i.test(query);
   return sports && resultIntent;
 }
 
@@ -563,7 +563,7 @@ function hasIndependentSportsEvidence(result: ExternalSearchResult): boolean {
   const hosts = new Set<string>();
   for (const source of result.sources) {
     try {
-      hosts.add(new URL(source.url).hostname.toLowerCase().replace(/^www\\./, ""));
+      hosts.add(new URL(source.url).hostname.toLowerCase().replace(/^www\./, ""));
     } catch {
       // Ignore malformed source URLs.
     }
