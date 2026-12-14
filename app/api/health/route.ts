@@ -1,5 +1,6 @@
 import { loadConfig } from "@/src/config";
 import { checkDatabaseConnection } from "@/src/db/postgres";
+import { checkLineApi } from "@/src/ops/health";
 
 export const dynamic = "force-dynamic";
 
@@ -9,7 +10,7 @@ export async function GET(): Promise<Response> {
   const searchConfigured = Boolean(config.geminiApiKeys.length || config.tavilyApiKey || config.exaApiKey);
   const checks: Record<string, { ok: boolean; configured: boolean; detail?: string }> = {
     database: { ok: false, configured: Boolean(config.databaseUrl) },
-    line: { ok: Boolean(config.lineChannelSecret && config.lineChannelAccessToken), configured: Boolean(config.lineChannelSecret && config.lineChannelAccessToken) },
+    line: { ok: false, configured: Boolean(config.lineChannelAccessToken) },
     cron: { ok: Boolean(config.cronSecret), configured: Boolean(config.cronSecret) },
     ai: { ok: aiConfigured, configured: aiConfigured },
     search: { ok: searchConfigured, configured: searchConfigured, detail: "Google Search grounding / Tavily / Exa; RSS is an additional best-effort fallback" },
@@ -18,9 +19,12 @@ export async function GET(): Promise<Response> {
   try {
     await checkDatabaseConnection(config.databaseUrl);
     checks.database.ok = true;
-  } catch (error) {
+  } catch {
     checks.database.detail = "connection_failed";
   }
+  const line = await checkLineApi(config.lineChannelAccessToken);
+  checks.line.ok = line.ok;
+  if (line.status !== undefined && !line.ok) checks.line.detail = "http_" + line.status;
   const ok = checks.database.ok;
   const degraded = Object.entries(checks).some(([key, value]) => key !== "database" && !value.ok);
   return Response.json({
