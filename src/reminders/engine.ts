@@ -3,7 +3,7 @@ import type { ReminderPatch, ReminderRecord } from "@/src/db/types";
 import { advanceRecurrence, nextRegularAfter, type ScheduleRule } from "@/src/reminders/schedule";
 import { reminderNotice, textMessage } from "@/src/line/messages";
 import type { ScheduledReminderAction } from "@/src/db/types";
-import type { LineGateway } from "@/src/line/types";
+import type { LineGateway, LineMessage } from "@/src/line/types";
 
 export const SNOOZE_MS = 60 * 60 * 1000;
 export const URGENT_REPING_MS = 15 * 60 * 1000;
@@ -95,7 +95,7 @@ export async function runDueReminders(input: {
       continue;
     }
     const previous = snapshot(reminder);
-    let notice;
+    let notice: LineMessage;
     let actionResult: string | null = null;
     if (reminder.action) {
       try {
