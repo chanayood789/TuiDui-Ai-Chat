@@ -44,7 +44,7 @@ Cron รับอย่างใดอย่างหนึ่ง:
 | --- | --- | --- |
 | `LINE_CHANNEL_SECRET` | ใช่ | Channel secret จาก LINE Developers |
 | `LINE_CHANNEL_ACCESS_TOKEN` | ใช่ | Channel access token (long-lived) |
-| `PGSSL_REJECT_UNAUTHORIZED` | ไม่ | ตรวจใบรับรอง TLS ของ PostgreSQL (ค่าเริ่มต้น `true`; ตั้ง `false` เฉพาะเมื่อผู้ให้บริการฐานข้อมูลต้องใช้ใบรับรองที่ตรวจสอบไม่ได้) |\n| `DATABASE_URL` | ใช่ | PostgreSQL เช่น Neon, Vercel Postgres, หรือ Supabase ถ้าไม่ใส่ จะใช้ `POSTGRES_URL`, `POSTGRES_PRISMA_URL`, แล้ว `POSTGRES_URL_NON_POOLING` ตามลำดับ |
+| `PGSSL_REJECT_UNAUTHORIZED` | ไม่ | เปิดการตรวจใบรับรอง TLS ของ PostgreSQL (ค่าเริ่มต้น `false` เพื่อคงความเข้ากันได้; ตั้ง `true` เมื่อยืนยันว่าใบรับรองของผู้ให้บริการเชื่อถือได้) |\n| `DATABASE_URL` | ใช่ | PostgreSQL เช่น Neon, Vercel Postgres, หรือ Supabase ถ้าไม่ใส่ จะใช้ `POSTGRES_URL`, `POSTGRES_PRISMA_URL`, แล้ว `POSTGRES_URL_NON_POOLING` ตามลำดับ |
 | `CRON_SECRET` | ใช่ | รหัสลับสำหรับเรียก cron |
 | `GEMINI_API_KEY` | แนะนำ | คีย์ Google AI Studio เมื่อ `AI_PROVIDER=gemini` |
 | `GEMINI_API_KEYS` | ไม่ | รายการคีย์ คั่นด้วยจุลภาคหรือขึ้นบรรทัดใหม่ ถ้ามีจะถูกใช้ก่อน `GEMINI_API_KEY` ระบบลองคีย์ถัดไปเมื่อเจอ 429, 401 หรือ 403 |
