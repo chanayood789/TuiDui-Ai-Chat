@@ -5,7 +5,7 @@ export const DEFAULT_FALLBACK_MODELS = ["gemini-3.5-flash-lite", "gemini-4-hydro
 export interface AppConfig {
  lineChannelSecret:string; lineChannelAccessToken:string; databaseUrl:string;
  r2AccountId:string; r2AccessKeyId:string; r2SecretAccessKey:string; r2BucketName:string; backupEncryptionKey:string;
- cronSecret:string; aiProvider:AiProviderName; geminiApiKey:string; geminiApiKeys:string[];
+ cronSecret:string; monitoringPassword:string; aiProvider:AiProviderName; geminiApiKey:string; geminiApiKeys:string[];
  openaiApiKey:string; openrouterApiKey:string; tavilyApiKey:string; exaApiKey:string; aiModel:string; aiSmartModel:string;
  aiFallbackModels:string[]; aiVisionModel:string; aiMaxOutputTokens:number;
  morningSummaryDefault:string; liffId:string; lineLiffChannelId:string; appBaseUrl:string;
