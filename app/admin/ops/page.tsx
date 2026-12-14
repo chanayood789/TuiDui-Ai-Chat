@@ -37,7 +37,7 @@ export default function OperationsPage() {
   async function load(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!secret.trim()) {
-      setError("กรอก CRON_SECRET ก่อนครับ");
+      setError("กรอก MONITORING_PASSWORD ก่อนครับ");
       return;
     }
     setLoading(true);
@@ -48,7 +48,7 @@ export default function OperationsPage() {
         cache: "no-store",
       });
       const payload = await response.json() as OpsPayload & { error?: string };
-      if (!response.ok) throw new Error(response.status === 401 ? "CRON_SECRET ไม่ถูกต้อง" : payload.error || "โหลดข้อมูลไม่สำเร็จ");
+      if (!response.ok) throw new Error(response.status === 401 ? "MONITORING_PASSWORD ไม่ถูกต้อง" : payload.error || "โหลดข้อมูลไม่สำเร็จ");
       setData(payload);
     } catch (reason) {
       setData(null);
@@ -67,7 +67,7 @@ export default function OperationsPage() {
           type="password"
           value={secret}
           onChange={(event) => setSecret(event.target.value)}
-          placeholder="CRON_SECRET"
+          placeholder="MONITORING_PASSWORD"
           autoComplete="off"
           style={{ flex: "1 1 260px", minWidth: 0, border: "1px solid #cbd5e1", borderRadius: 9, padding: "11px 12px" }}
         />
