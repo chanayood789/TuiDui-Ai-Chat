@@ -5,12 +5,12 @@ describe("PostgreSQL TLS configuration", () => {
   it("keeps the existing remote TLS compatibility default", () => {
     const config = postgresPoolConfig("postgres://user:pass@db.example.com:5432/app?sslmode=require");
     expect(config.connectionString).not.toContain("sslmode");
-    expect(config.ssl).toEqual({ rejectUnauthorized: true });
+    expect(config.ssl).toEqual({ rejectUnauthorized: false });
   });
 
   it("allows explicit certificate verification when the database provider supports it", () => {
     const config = postgresPoolConfig("postgres://user:pass@db.example.com:5432/app", true);
-    expect(config.ssl).toEqual({ rejectUnauthorized: false });
+    expect(config.ssl).toEqual({ rejectUnauthorized: true });
   });
 
   it("does not enable TLS for local databases", () => {
