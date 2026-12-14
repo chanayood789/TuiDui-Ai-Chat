@@ -13,7 +13,7 @@ export async function GET(): Promise<Response> {
     cron: { ok: Boolean(config.cronSecret), configured: Boolean(config.cronSecret) },
     ai: { ok: aiConfigured, configured: aiConfigured },
     search: { ok: searchConfigured, configured: searchConfigured, detail: "Google Search grounding / Tavily / Exa; RSS is an additional best-effort fallback" },
-    backup: { ok: false, configured: false, detail: "ยังไม่ได้ตั้งค่าปลายทางสำรองข้อมูลอัตโนมัติ" },
+    backup: { ok: Boolean(config.backupEncryptionKey && config.r2AccountId && config.r2AccessKeyId && config.r2SecretAccessKey && config.r2BucketName), configured: Boolean(config.backupEncryptionKey && config.r2AccountId && config.r2AccessKeyId && config.r2SecretAccessKey && config.r2BucketName), detail: "สำรองข้อมูลเข้าที่เก็บ R2 แบบเข้ารหัสทุกวันจาก Cron เตือน" },
   };
   try {
     await checkDatabaseConnection(config.databaseUrl);
