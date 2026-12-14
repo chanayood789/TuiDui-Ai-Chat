@@ -47,7 +47,7 @@ export const MIN_EXTRACTED_TEXT = 40;
 export const LIVE_SEARCH_UNAVAILABLE =
   "ตอนนี้ค้นหาข้อมูลสดจากเว็บไม่ได้ชั่วคราวครับ ลองใหม่อีกครั้งในอีกสักครู่นะครับ";
 
-export type SearchSource = "grounding" | "tavily" | "exa" | "external" | "none";
+export type SearchSource = "grounding" | "tavily" | "exa" | "external" | "gnews" | "bingnews" | "none";
 
 export type SummaryMode = "text" | "pdf" | "none";
 
@@ -649,7 +649,7 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
               ],
             });
           }
-          logAi({ provider: external.provider, model: answerModel, fallback: true, search: true, searchSource: "external" });
+          logAi({ provider: external.provider, model: answerModel, fallback: true, search: true, searchSource: external.provider === "gnews" || external.provider === "bingnews" ? external.provider : "external" });
           return withCitations(answer, external.sources);
         } catch (error) {
           console.error("Sports result verification failed", error instanceof Error ? error.message : "unknown error");
@@ -712,7 +712,7 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
               ],
             });
           }
-          logAi({ provider: external.provider, model: answerModel, fallback: true, search: true, searchSource: "external" as SearchSource });
+          logAi({ provider: external.provider, model: answerModel, fallback: true, search: true, searchSource: external.provider === "gnews" || external.provider === "bingnews" ? external.provider : "external" });
           return withCitations(answer, external.sources);
         } catch (fallbackError) {
           console.error("External search answer generation failed", fallbackError instanceof Error ? fallbackError.message : "unknown error");
