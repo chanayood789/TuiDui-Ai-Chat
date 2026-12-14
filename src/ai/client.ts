@@ -523,8 +523,10 @@ function freshnessInstruction(query: string): string {
   const sports = /(ฟุตบอล|ผลบอล|ผลฟุตบอล|ผลการแข่งขัน|สกอร์|score|พรีเมียร์ลีก|premier league|แมนซิตี้|แมนเชสเตอร์ ซิตี้|manchester city|man city|แมนยู|แมนเชสเตอร์ ยูไนเต็ด|manchester united|liverpool|ลิเวอร์พูล|arsenal|อาร์เซนอล|chelsea|เชลซี)/i.test(query);
   return [
     `วันที่ปัจจุบันตามเวลาไทย (Asia/Bangkok): ${today}`,
-    "เมื่อถามคำว่าล่าสุด วันนี้ ผลบอล หรือผลการแข่งขัน ให้ตอบเฉพาะนัดที่แข่งขันจบแล้วใหม่ที่สุด ณ วันที่ปัจจุบัน ไม่ใช่แค่ข่าวที่เพิ่งเผยแพร่",
-    "ต้องตรวจวันที่แข่งขันจริง รายการ และทีมชุดที่เกี่ยวข้อง แยกวันที่แข่งขันออกจากวันที่เผยแพร่ข่าวและวันที่ crawl",
+    "เมื่อถามข่าวหรือขอสรุปข่าวทั่วไป ให้ครอบคลุมประเด็นสำคัญจากหลายหมวดที่มีข่าวจริงในช่วงเวลานั้น เช่น การเมือง เศรษฐกิจ ธุรกิจ เทคโนโลยี วิทยาศาสตร์ สุขภาพ สังคม สิ่งแวดล้อม ต่างประเทศ วัฒนธรรม และกีฬา โดยจัดลำดับตามความสำคัญและความสดใหม่ ไม่ให้น้ำหนักกีฬาหรือฟุตบอลเป็นพิเศษ",
+    "หากผู้ใช้ระบุหัวข้อหรือหมวดข่าว ให้โฟกัสตามหัวข้อนั้น ไม่ดึงกีฬา/ฟุตบอลมาเป็นค่าเริ่มต้น และห้ามเติมหมวดที่ไม่มีข่าวสำคัญจริงเพื่อให้ครบจำนวน",
+    "เมื่อถามคำว่าล่าสุด วันนี้ หรือปัจจุบัน ให้ยึดข้อมูลล่าสุดที่ตรวจสอบได้ ณ วันที่ปัจจุบัน ไม่ใช่แค่ข่าวที่เพิ่งเผยแพร่",
+    "ต้องตรวจวันที่เกิดเหตุ วันที่เผยแพร่ และวันที่ข้อมูลมีผล แยกกันให้ชัดเจน";
     "สำหรับผลฟุตบอลล่าสุด ต้องเทียบผลการแข่งขันของทีมที่ถามกับอย่างน้อย 2 แหล่งข่าวอิสระที่ให้ผลตรงกัน หรือใช้รายงานผลอย่างเป็นทางการจากลีก/สโมสรโดยตรง หากไม่มีหลักฐานพอให้บอกว่ายังยืนยันไม่ได้",
     sports ? "คำถามฟุตบอลที่ไม่ได้ระบุทีมหญิง ให้หมายถึงทีมชายชุดใหญ่เท่านั้น ห้ามใช้ข้อมูลทีมหญิงหรือทีมเยาวชนแทน และต้องระบุวันที่แข่งกับรายการแข่งขัน" : "",
     "ห้ามสรุปว่านัดใดเป็นนัดล่าสุดจากพาดหัวข่าวหรือวันที่เผยแพร่เพียงอย่างเดียว ให้เรียงตามวันแข่งขันจริง",
@@ -533,10 +535,14 @@ function freshnessInstruction(query: string): string {
 }
 
 async function searchExternalWeb(query: string, config: AppConfig, fetchImpl: typeof fetch): Promise<ExternalSearchResult | null> {
-  const sportsOrFresh = /(ผลบอล|ผลฟุตบอล|ผลการแข่งขัน|สกอร์|ฟุตบอล|พรีเมียร์ลีก|premier league|ล่าสุด|วันนี้|เมื่อคืน|นัดล่าสุด|เรียลไทม์|real-?time|แมนซิตี้|แมนเชสเตอร์ ซิตี้|manchester city|man city|แมนยู|แมนเชสเตอร์ ยูไนเต็ด|liverpool|ลิเวอร์พูล|arsenal|อาร์เซนอล|chelsea|เชลซี)/i.test(query);
-  const datedQuery = sportsOrFresh
-    ? `${query} latest completed first-team match result full-time score actual match date as of ${bangkokDateForSearch()} official report ${bangkokDateForSearch().slice(0, 4)}`
-    : query;
+  const sportsQuery = /(กีฬา|ฟุตบอล|ผลบอล|ผลฟุตบอล|พรีเมียร์ลีก|premier league|ลาลีกา|ลา ลีกา|บุนเดสลีกา|กัลโช่|เอ็นบีเอ|nba|บาสเกตบอล|เทนนิส|แบดมินตัน|วอลเลย์บอล|ฟอร์มูล่าวัน|formula 1|f1|แมนซิตี้|แมนเชสเตอร์ ซิตี้|manchester city|man city|แมนยู|แมนเชสเตอร์ ยูไนเต็ด|liverpool|ลิเวอร์พูล|arsenal|อาร์เซนอล|chelsea|เชลซี|ทีมชาติ)/i.test(query);
+  const freshQuery = /(ล่าสุด|วันนี้|เมื่อคืน|ตอนนี้|ปัจจุบัน|เรียลไทม์|real-?time|latest|today|now|current|breaking|ข่าว)/i.test(query);
+  const today = bangkokDateForSearch();
+  const datedQuery = sportsQuery
+    ? `${query} latest sports news and verified event information as of ${today}`
+    : freshQuery
+      ? `${query} latest verified information and news as of ${today}`
+      : query;
   const [tavily, exa] = await Promise.all([
     searchWithTavily(datedQuery, config.tavilyApiKey, fetchImpl),
     searchWithExa(datedQuery, config.exaApiKey, fetchImpl),
