@@ -524,7 +524,7 @@ describe("gemini fallback and search", () => {
           404,
         );
       }
-      return ok("ตอบได้");
+      return ok("ตอบได้", [{ uri: "https://www.premierleague.com/news", title: "Premier League" }]);
     });
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     const ai = createAiClient(geminiConfig(), fetchImpl as typeof fetch);
