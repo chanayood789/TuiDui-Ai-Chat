@@ -514,11 +514,10 @@ function bangkokDateForSearch(): string {
 }
 
 function isSportsResultsQuery(query: string): boolean {
-  const sports = /(ฟุตบอล|ผลบอล|ผลฟุตบอล|ผลการแข่งขัน|สกอร์|score|match result|premier league|พรีเมียร์ลีก|แมนซิตี้|แมนเชสเตอร์ ซิตี้|manchester city|man city|แมนยู|แมนเชสเตอร์ ยูไนเต็ด|manchester united|man united|ลิเวอร์พูล|liverpool|อาร์เซนอล|arsenal|เชลซี|chelsea|tottenham|spurs)/i.test(query);
+  const namedTeam = /(แมนซิตี้|แมนเชสเตอร์ ซิตี้|manchester city|man city|แมนยู|แมนเชสเตอร์ ยูไนเต็ด|manchester united|man united|ลิเวอร์พูล|liverpool|อาร์เซนอล|arsenal|เชลซี|chelsea|ลีดส์|leeds|สเปอร์ส|ท็อตแนม|tottenham|spurs|อาร์เซน่อล|นิวคาสเซิล|newcastle|ไบรท์ตัน|brighton|แอสตัน วิลล่า|aston villa|เวสต์แฮม|west ham|เอฟเวอร์ตัน|everton|ฟูแล่ม|fulham|เบรนท์ฟอร์ด|brentford)/i.test(query);
   const resultIntent = /(ผล|ผลบอล|สกอร์|ล่าสุด|วันนี้|เมื่อคืน|นัดล่าสุด|ผลการแข่งขัน|แข่งกับ|เจอกับ|vs\.?|\b\d{1,2}\s*[-–:]\s*\d{1,2}\b|score|result|latest|last match|today|yesterday)/i.test(query);
-  return sports && resultIntent;
+  return namedTeam && resultIntent;
 }
-
 function freshnessInstruction(query: string): string {
   const today = bangkokDateForSearch();
   const sports = /(ฟุตบอล|ผลบอล|ผลฟุตบอล|ผลการแข่งขัน|สกอร์|score|พรีเมียร์ลีก|premier league|แมนซิตี้|แมนเชสเตอร์ ซิตี้|manchester city|man city|แมนยู|แมนเชสเตอร์ ยูไนเต็ด|manchester united|liverpool|ลิเวอร์พูล|arsenal|อาร์เซนอล|chelsea|เชลซี)/i.test(query);
