@@ -4,6 +4,7 @@ import { runMorningSummaries } from "@/src/cron/morning";
 import { runDueReminders } from "@/src/reminders/engine";
 import { executeScheduledReminderAction } from "@/src/reminders/actions";
 import { recordOpsEvent } from "@/src/ops/monitor";
+import { runDailyDatabaseBackup } from "@/src/ops/backup";
 
 export async function handleCronRequest(input: {
   authorization: string | null;
@@ -33,15 +34,24 @@ export async function handleCronRequest(input: {
             executeAction: (action) => executeScheduledReminderAction(action, input.deps.ai),
           })
         : await runMorningSummaries({ repo: input.deps.repo, line: input.deps.line, now });
-    const ok = result.failed === 0;
+    let backup: { status: string; reason?: string; pathname?: string; bytes?: number; pruned?: number } | null = null;
+    if (input.kind === "reminders") {
+      try {
+        backup = await runDailyDatabaseBackup(input.deps.config, now);
+      } catch (backupError) {
+        backup = { status: "failed" };
+        console.error("daily database backup failed", backupError instanceof Error ? backupError.message : backupError);
+      }
+    }
+    const ok = result.failed === 0 && backup?.status !== "failed";
     await recordOpsEvent({
       kind: `cron:${input.kind}`,
       status: ok ? "ok" : "degraded",
-      details: { ...result, durationMs: Date.now() - startedAt },
+      details: { ...result, ...(backup ? { backup } : {}), durationMs: Date.now() - startedAt },
     });
     return {
       status: ok ? 200 : 503,
-      body: { ok, ...result, durationMs: Date.now() - startedAt },
+      body: { ok, ...result, ...(backup ? { backup } : {}), durationMs: Date.now() - startedAt },
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : "unknown cron failure";
