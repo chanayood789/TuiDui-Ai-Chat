@@ -47,6 +47,7 @@ export const SCHEMA_STATEMENTS: string[] = [
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )`,
+  `ALTER TABLE reminders ADD COLUMN IF NOT EXISTS action JSONB`,
   `CREATE INDEX IF NOT EXISTS reminders_due_idx ON reminders (status, next_fire_at)`,
   `CREATE TABLE IF NOT EXISTS assets (
     id TEXT PRIMARY KEY,
