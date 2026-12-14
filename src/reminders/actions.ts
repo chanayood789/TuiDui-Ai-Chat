@@ -5,15 +5,15 @@ export function parseScheduledReminderAction(text: string): ScheduledReminderAct
   if (!/youtube|ยูทูบ/i.test(text) || !/ล่าสุด|ตอนล่าสุด/i.test(text) || !/ส่งลิงก์|ส่ง link|ส่งคลิป/i.test(text)) {
     return null;
   }
-  const match = /(?:youtube|ยูทูบ)\\s*(?:รายการ)?\\s+(.+?)\\s*(?:ตอนล่าสุด|ล่าสุด)/i.exec(text);
-  const query = match?.[1]?.replace(/^รายการ\\s*/i, "").trim();
+  const match = /(?:youtube|ยูทูบ)\s*(?:รายการ)?\s+(.+?)\s*(?:ตอนล่าสุด|ล่าสุด)/i.exec(text);
+  const query = match?.[1]?.replace(/^รายการ\s*/i, "").trim();
   if (!query || query.length < 3 || query.length > 100) return null;
   return { type: "youtube_latest", query };
 }
 
 function youtubeVideoIds(answer: string): string[] {
   const ids = new Set<string>();
-  const pattern = /https?:\\/\\/(?:www\\.)?(?:youtube\\.com\\/(?:watch\\?[^\\s<>]*?v=|shorts\\/)|youtu\\.be\\/)([A-Za-z0-9_-]{11})/gi;
+  const pattern = /https?:\/\/(?:www\.)?(?:youtube\.com\/(?:watch\?[^\s<>]*?v=|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/gi;
   for (const match of answer.matchAll(pattern)) if (match[1]) ids.add(match[1]);
   return [...ids].slice(0, 5);
 }
