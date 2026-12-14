@@ -19,14 +19,7 @@ import {
   withSmartBadge,
   type WebSource,
 } from "@/src/ai/routing";
-import {
-  SEARCH_REPLY_RULES,
-  fetchLiveWebResults,
-  formatLiveSearchContext,
-  liveCitationSources,
-  type LiveSearchSource,
-  type NewsItem,
-} from "@/src/ai/web-search";
+import { SEARCH_REPLY_RULES } from "@/src/ai/web-search";
 
 export interface ChatTurn {
   role: "user" | "assistant";
@@ -434,19 +427,6 @@ async function geminiWithFallback(input: {
   throw lastError;
 }
 
-function ensureLiveCitations(answer: string, items: NewsItem[]): string {
-  return withCitations(answer, liveCitationSources(items));
-}
-
-function headlineFallback(items: NewsItem[]): string {
-  const lines = items.slice(0, 5).map((item, index) => {
-    const source = item.source ? ` — ${item.source}` : "";
-    const when = item.when ? ` (${item.when})` : "";
-    return `${index + 1}. ${item.title}${source}${when}`;
-  });
-  return `สรุปจากข่าวล่าสุดได้เท่านี้ครับ\n${lines.join("\n")}`;
-}
-
 function decorate(input: {
   text: string;
   raw: unknown;
@@ -474,7 +454,10 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
       smartModel: config.aiSmartModel,
     });
     const userText = decision.cleanedText || input.user.trim();
-    const search = provider === "gemini" && shouldGroundSearch(userText, input.webSearchEnabled !== false);
+    // All substantive factual queries use Gemini's Google Search grounding, even
+    // when the configured conversational provider is OpenAI/OpenRouter. If no
+    // Gemini key is configured, the grounded branch fails closed below.
+    const search = shouldGroundSearch(userText, input.webSearchEnabled !== false);
     const deep =
       decision.explicit === "pro" ||
       decision.reason === "preference-deep" ||
@@ -494,7 +477,7 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
         fetchImpl,
       });
 
-    if (provider === "gemini" && search) {
+    if (search) {
       try {
         const result = await runGemini(`${input.system}\n\n${SEARCH_REPLY_RULES}`, true);
         logAi({
@@ -515,75 +498,23 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
             searchSource: "none",
             keyIndex: result.keyIndex,
           });
-          return "ค้นหาแล้ว แต่ยังไม่พบแหล่งข้อมูลที่ตรวจสอบและใช้อ้างอิงได้เพียงพอ จึงไม่ขอสรุปเป็นข้อเท็จจริงหรือคาดเดาให้ครับ ลองถามใหม่อีกครั้งได้ครับ";
+          return "Google Search ทำงานแล้ว แต่ยังไม่มีแหล่งข้อมูลที่ยืนยันคำตอบนี้ได้เพียงพอ จึงไม่ขอสรุปหรือคาดเดาเป็นข้อเท็จจริงครับ";
         }
         return withCitations(
           withSmartBadge(result.text, decision.explicit === "pro" && result.model === config.aiSmartModel),
           groundedSources,
         );
       } catch (error) {
-        console.error("gemini grounding failed", error instanceof Error ? error.message : error);
-        const live = await fetchLiveWebResults(userText, fetchImpl);
-        if (live.items.length > 0 && live.source !== "none") {
-          const system = `${input.system}\n\n${formatLiveSearchContext(live.items, new Date())}`;
-          try {
-            const result = await runGemini(system, false);
-            logAi({
-              provider: "gemini",
-              model: result.model,
-              fallback: result.fallback,
-              search: false,
-              searchSource: live.source,
-              keyIndex: result.keyIndex,
-            });
-            return ensureLiveCitations(
-              decorate({
-                text: result.text,
-                raw: result.raw,
-                model: result.model,
-                search: false,
-                explicitPro: decision.explicit === "pro",
-                smartModel: config.aiSmartModel,
-              }),
-              live.items,
-            );
-          } catch (synthError) {
-            const exhausted =
-              isTimeoutError(synthError) ||
-              (synthError instanceof ProviderHttpError && isRetryableFailure(synthError.status, synthError.body));
-            const backup = exhausted ? externalBackup(config) : null;
-            if (backup) {
-              try {
-                const text = await openaiGenerate({
-                  provider: backup.provider,
-                  apiKey: backup.apiKey,
-                  model: backup.model,
-                  maxOutputTokens: chatTokens,
-                  temperature: 0.4,
-                  fetchImpl,
-                  messages: [
-                    { role: "system", content: system },
-                    ...input.history.map((turn) => ({ role: turn.role, content: turn.content })),
-                    { role: "user", content: userText },
-                  ],
-                });
-                logAi({
-                  provider: backup.provider,
-                  model: backup.model,
-                  fallback: true,
-                  search: false,
-                  searchSource: live.source,
-                });
-                return ensureLiveCitations(text, live.items);
-              } catch (backupError) {
-                console.error("live search backup failed", backupError instanceof Error ? backupError.message : backupError);
-              }
-            }
-            logAi({ provider: "gemini", model: decision.model, fallback: true, search: false, searchSource: live.source });
-            return ensureLiveCitations(headlineFallback(live.items), live.items);
-          }
-        }
-        logAi({ provider: "gemini", model: decision.model, fallback: true, search: false, searchSource: "none" });
+        console.error("Google Search grounding failed", error instanceof Error ? error.message : error);
+        logAi({
+          provider: "gemini",
+          model: decision.model,
+          fallback: true,
+          search: false,
+          searchSource: "none",
+        });
+        // Fail closed: never replace failed Google Search with an ungrounded
+        // model answer or loosely related news-feed links.
         return LIVE_SEARCH_UNAVAILABLE;
       }
     }
