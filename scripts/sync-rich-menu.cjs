@@ -21,6 +21,10 @@ function appAction(label, query, liffId) {
   return { type: "uri", label, uri: appUri(query, liffId) };
 }
 
+function messageAction(label, text) {
+  return { type: "message", label, text };
+}
+
 function desiredBody(liffId) {
   return {
     size: { width: 2500, height: 1686 },
@@ -29,11 +33,11 @@ function desiredBody(liffId) {
     chatBarText: "เมนูตุ๋ยดุ้ย",
     areas: [
       { bounds: { x: 0, y: 0, width: 1385, height: 1035 }, action: appAction("ตุ๋ยดุ้ยช่วยได้", "", liffId) },
-      { bounds: { x: 1385, y: 0, width: 1115, height: 1035 }, action: appAction("ค้นหาเน็ตเรียลไทม์", "?tab=settings", liffId) },
+      { bounds: { x: 1385, y: 0, width: 1115, height: 1035 }, action: messageAction("ค้นหาเน็ตเรียลไทม์", "ค้นหา") },
       { bounds: { x: 0, y: 1035, width: 625, height: 651 }, action: appAction("วันนี้", "?tab=today", liffId) },
       { bounds: { x: 625, y: 1035, width: 625, height: 651 }, action: appAction("โน้ต/ไฟล์", "?tab=vault", liffId) },
       { bounds: { x: 1250, y: 1035, width: 625, height: 651 }, action: appAction("ตั้งค่า", "?tab=settings", liffId) },
-      { bounds: { x: 1875, y: 1035, width: 625, height: 651 }, action: appAction("วิธีใช้", "", liffId) },
+      { bounds: { x: 1875, y: 1035, width: 625, height: 651 }, action: messageAction("วิธีใช้", "วิธีใช้") },
     ],
   };
 }
