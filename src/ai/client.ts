@@ -442,25 +442,26 @@ function decorate(input: {
 
 
 interface ExternalSearchResult {
-  provider: "tavily" | "exa";
+  provider: "tavily" | "exa" | "tavily+exa";
   sources: WebSource[];
   context: string;
 }
 
-function normalizeSearchSources(rows: Array<{ title?: unknown; url?: unknown; content?: unknown; description?: unknown; text?: unknown; summary?: unknown; highlights?: unknown }>): { sources: WebSource[]; context: string } {
+function normalizeSearchSources(rows: Array<{ title?: unknown; url?: unknown; content?: unknown; description?: unknown; text?: unknown; summary?: unknown; highlights?: unknown; published_date?: unknown; publishedDate?: unknown; date?: unknown }>): { sources: WebSource[]; context: string } {
   const seen = new Set<string>();
   const items = rows.flatMap((row) => {
     const title = typeof row.title === "string" ? row.title.trim() : "";
     const url = typeof row.url === "string" ? row.url.trim() : "";
     const highlights = Array.isArray(row.highlights) ? row.highlights.filter((part): part is string => typeof part === "string").join("\n") : "";
     const summary = typeof row.content === "string" ? row.content.trim() : typeof row.description === "string" ? row.description.trim() : typeof row.summary === "string" ? row.summary.trim() : typeof row.text === "string" ? row.text.trim() : highlights.trim();
+    const publishedDate = typeof row.published_date === "string" ? row.published_date : typeof row.publishedDate === "string" ? row.publishedDate : typeof row.date === "string" ? row.date : "";
     if (!title || !/^https?:\/\//i.test(url) || seen.has(url) || !summary) return [];
     seen.add(url);
-    return [{ title: title.slice(0, 240), url, summary: summary.slice(0, 1800) }];
+    return [{ title: title.slice(0, 240), url, summary: summary.slice(0, 1800), publishedDate }];
   }).slice(0, 6);
   return {
     sources: items.map(({ title, url }) => ({ title, url })),
-    context: items.map((item, index) => `[${index + 1}] ${item.title}\nURL: ${item.url}\nเนื้อหา: ${item.summary}`).join("\n\n"),
+    context: items.map((item, index) => `[${index + 1}] ${item.title}${item.publishedDate ? `\nวันที่เผยแพร่ที่เครื่องมือระบุ: ${item.publishedDate}` : ""}\nURL: ${item.url}\nเนื้อหา: ${item.summary}`).join("\n\n"),
   };
 }
 
@@ -477,7 +478,7 @@ async function searchWithTavily(query: string, apiKey: string, fetchImpl: typeof
       console.warn(JSON.stringify({ scope: "tuidui.search", provider: "tavily", status: response.status }));
       return null;
     }
-    const payload = (await response.json()) as { results?: Array<{ title?: unknown; url?: unknown; content?: unknown }> };
+    const payload = (await response.json()) as { results?: Array<{ title?: unknown; url?: unknown; content?: unknown; published_date?: unknown }> };
     const normalized = normalizeSearchSources(payload.results ?? []);
     return normalized.sources.length ? { provider: "tavily", ...normalized } : null;
   } catch (error) {
@@ -499,7 +500,7 @@ async function searchWithExa(query: string, apiKey: string, fetchImpl: typeof fe
       console.warn(JSON.stringify({ scope: "tuidui.search", provider: "exa", status: response.status }));
       return null;
     }
-    const payload = (await response.json()) as { results?: Array<{ title?: unknown; url?: unknown; text?: unknown; summary?: unknown; highlights?: unknown }> };
+    const payload = (await response.json()) as { results?: Array<{ title?: unknown; url?: unknown; text?: unknown; summary?: unknown; highlights?: unknown; publishedDate?: unknown }> };
     const normalized = normalizeSearchSources(payload.results ?? []);
     return normalized.sources.length ? { provider: "exa", ...normalized } : null;
   } catch (error) {
@@ -512,25 +513,62 @@ function bangkokDateForSearch(): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 }
 
+function isSportsResultsQuery(query: string): boolean {
+  const sports = /(ฟุตบอล|ผลบอล|ผลฟุตบอล|ผลการแข่งขัน|สกอร์|score|match result|premier league|พรีเมียร์ลีก|แมนซิตี้|แมนเชสเตอร์ ซิตี้|manchester city|man city|แมนยู|แมนเชสเตอร์ ยูไนเต็ด|manchester united|man united|ลิเวอร์พูล|liverpool|อาร์เซนอล|arsenal|เชลซี|chelsea|tottenham|spurs)/i.test(query);
+  const resultIntent = /(ผล|ผลบอล|สกอร์|ล่าสุด|วันนี้|เมื่อคืน|นัดล่าสุด|ผลการแข่งขัน|แข่งกับ|เจอกับ|vs\\.?|score|result|latest|last match|today|yesterday)/i.test(query);
+  return sports && resultIntent;
+}
+
 function freshnessInstruction(query: string): string {
   const today = bangkokDateForSearch();
-  const sports = /(ผลบอล|สกอร์|ผลการแข่งขัน|พรีเมียร์ลีก|ฟุตบอล|แมนยู|แมนเชสเตอร์ ยูไนเต็ด|ลิเวอร์พูล|อาร์เซนอล|เชลซี|แมนซิตี้)/i.test(query);
+  const sports = /(ฟุตบอล|ผลบอล|ผลฟุตบอล|ผลการแข่งขัน|สกอร์|score|พรีเมียร์ลีก|premier league|แมนซิตี้|แมนเชสเตอร์ ซิตี้|manchester city|man city|แมนยู|แมนเชสเตอร์ ยูไนเต็ด|manchester united|liverpool|ลิเวอร์พูล|arsenal|อาร์เซนอล|chelsea|เชลซี)/i.test(query);
   return [
-    \`วันที่ปัจจุบันตามเวลาไทย (Asia/Bangkok): \${today}\`,
-    "เมื่อถามคำว่าล่าสุด วันนี้ ผลบอล หรือผลการแข่งขัน ให้ตอบเฉพาะเหตุการณ์/นัดที่ใหม่ที่สุดที่เกิดขึ้นแล้ว ณ วันที่ปัจจุบัน",
-    "ตรวจวันที่แข่งขันจริง ไม่ใช่วันที่ crawl หรือวันที่ค้นพบหน้าเว็บ ห้ามนำข่าวเก่าหลายเดือนมาตอบว่าเป็นผลล่าสุด",
+    `วันที่ปัจจุบันตามเวลาไทย (Asia/Bangkok): ${today}`,
+    "เมื่อถามคำว่าล่าสุด วันนี้ ผลบอล หรือผลการแข่งขัน ให้ตอบเฉพาะนัดที่แข่งขันจบแล้วใหม่ที่สุด ณ วันที่ปัจจุบัน ไม่ใช่แค่ข่าวที่เพิ่งเผยแพร่",
+    "ต้องตรวจวันที่แข่งขันจริง รายการ และทีมชุดที่เกี่ยวข้อง แยกวันที่แข่งขันออกจากวันที่เผยแพร่ข่าวและวันที่ crawl",
+    "สำหรับผลฟุตบอลล่าสุด ต้องเทียบผลการแข่งขันของทีมที่ถามกับอย่างน้อย 2 แหล่งข่าวอิสระที่ให้ผลตรงกัน หรือใช้รายงานผลอย่างเป็นทางการจากลีก/สโมสรโดยตรง หากไม่มีหลักฐานพอให้บอกว่ายังยืนยันไม่ได้",
     sports ? "คำถามฟุตบอลที่ไม่ได้ระบุทีมหญิง ให้หมายถึงทีมชายชุดใหญ่เท่านั้น ห้ามใช้ข้อมูลทีมหญิงหรือทีมเยาวชนแทน และต้องระบุวันที่แข่งกับรายการแข่งขัน" : "",
+    "ห้ามสรุปว่านัดใดเป็นนัดล่าสุดจากพาดหัวข่าวหรือวันที่เผยแพร่เพียงอย่างเดียว ให้เรียงตามวันแข่งขันจริง",
     "ถ้ายืนยันผลล่าสุดไม่ได้ ให้บอกตรงๆ ว่ายังยืนยันไม่ได้ ห้ามแทนด้วยผลเก่า",
   ].filter(Boolean).join("\n");
 }
 
 async function searchExternalWeb(query: string, config: AppConfig, fetchImpl: typeof fetch): Promise<ExternalSearchResult | null> {
-  const sportsOrFresh = /(ผลบอล|สกอร์|ผลการแข่งขัน|พรีเมียร์ลีก|ฟุตบอล|ล่าสุด|วันนี้|ปัจจุบัน|เรียลไทม์|real-?time)/i.test(query);
-  const datedQuery = sportsOrFresh ? \`\${query} ผลล่าสุดที่ยืนยันได้ ณ \${bangkokDateForSearch()} วันที่แข่งขันล่าสุด\` : query;
-  return (
-    (await searchWithTavily(datedQuery, config.tavilyApiKey, fetchImpl)) ??
-    (await searchWithExa(datedQuery, config.exaApiKey, fetchImpl))
-  );
+  const sportsOrFresh = /(ผลบอล|ผลฟุตบอล|ผลการแข่งขัน|สกอร์|ฟุตบอล|พรีเมียร์ลีก|premier league|ล่าสุด|วันนี้|เมื่อคืน|นัดล่าสุด|เรียลไทม์|real-?time|แมนซิตี้|แมนเชสเตอร์ ซิตี้|manchester city|man city|แมนยู|แมนเชสเตอร์ ยูไนเต็ด|liverpool|ลิเวอร์พูล|arsenal|อาร์เซนอล|chelsea|เชลซี)/i.test(query);
+  const datedQuery = sportsOrFresh
+    ? `${query} latest completed first-team match result full-time score actual match date as of ${bangkokDateForSearch()} official report 2026`
+    : query;
+  const [tavily, exa] = await Promise.all([
+    searchWithTavily(datedQuery, config.tavilyApiKey, fetchImpl),
+    searchWithExa(datedQuery, config.exaApiKey, fetchImpl),
+  ]);
+  const results = [tavily, exa].filter((item): item is ExternalSearchResult => Boolean(item));
+  if (results.length === 0) return null;
+  const seen = new Set<string>();
+  const sources = results.flatMap((item) => item.sources).filter((source) => {
+    const key = source.url.replace(/#.*$/, "").replace(/\/$/, "").toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).slice(0, 8);
+  if (sources.length === 0) return null;
+  return {
+    provider: results.length > 1 ? "tavily+exa" : results[0]!.provider,
+    sources,
+    context: results.map((item) => `ผลค้นหาจาก ${item.provider}:\n${item.context}`).join("\n\n"),
+  };
+}
+
+function hasIndependentSportsEvidence(result: ExternalSearchResult): boolean {
+  const hosts = new Set<string>();
+  for (const source of result.sources) {
+    try {
+      hosts.add(new URL(source.url).hostname.toLowerCase().replace(/^www\./, ""));
+    } catch {
+      // Ignore malformed source URLs.
+    }
+  }
+  return hosts.size >= 2;
 }
 
 export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetch): AiClient {
