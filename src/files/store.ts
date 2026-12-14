@@ -86,3 +86,36 @@ export function createFileStore(c:R2Config,withStorageLock?:(operation:()=>Promi
   async remove(pathname){if(!isValidPrivateObjectKey(pathname))return false;try{const response=await r2(c,"DELETE",pathname);if(!response.ok)console.error("R2 delete failed",response.status,(await response.text()).slice(0,200));return response.ok||response.status===404;}catch(error){console.error("R2 delete failed",error instanceof Error?error.message:error);return false;}}
  };
 }
+
+/** Stores an already-encrypted database backup in the private R2 bucket. */
+export async function savePrivateBackup(
+ config: R2Config,
+ bytes: Uint8Array,
+ dateKey: string,
+): Promise<{ pathname: string; pruned: number }> {
+ const ready=Boolean(config.r2AccountId&&config.r2AccessKeyId&&config.r2SecretAccessKey&&config.r2BucketName);
+ if(!ready)throw new Error("R2 backup storage is not configured");
+ const used=await bucketBytes(config);
+ if(used+bytes.byteLength>R2_STORAGE_LIMIT_BYTES)throw new Error("R2 storage limit would be exceeded by backup");
+ const pathname="tuidui/backups/"+dateKey+".tdb.enc";
+ const uploaded=await r2(config,"PUT",pathname,bytes,"application/octet-stream");
+ if(!uploaded.ok)throw new Error("R2 backup upload failed: "+uploaded.status);
+ let pruned=0;
+ const listing=await r2(config,"GET","",undefined,undefined,{"list-type":"2","prefix":"tuidui/backups/","max-keys":"1000"});
+ if(!listing.ok)throw new Error("R2 backup retention listing failed: "+listing.status);
+ const xml=await listing.text();
+ const cutoff=Date.now()-14*24*60*60*1000;
+ for(const match of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)){
+  const block=match[1]??"";
+  const rawKey=/<Key>([\s\S]*?)<\/Key>/.exec(block)?.[1];
+  const rawDate=/<LastModified>([\s\S]*?)<\/LastModified>/.exec(block)?.[1];
+  if(!rawKey||!rawDate)continue;
+  const key=decodeXml(rawKey);
+  const modified=Date.parse(decodeXml(rawDate));
+  if(!key.startsWith("tuidui/backups/")||key===pathname||!Number.isFinite(modified)||modified>=cutoff)continue;
+  const removed=await r2(config,"DELETE",key);
+  if(removed.ok||removed.status===404)pruned+=1;
+  else console.warn("R2 backup retention delete failed",removed.status);
+ }
+ return {pathname,pruned};
+}

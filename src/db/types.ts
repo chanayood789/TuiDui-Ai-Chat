@@ -77,6 +77,9 @@ export interface ReminderRecord {
   lineUserId: string;
   text: string;
   action?: ScheduledReminderAction | null;
+  actionAttempts: number;
+  actionLastError: string | null;
+  actionResult: string | null;
   nextFireAt: Date | null;
   recurrence: Recurrence | null;
   hour: number;
@@ -108,6 +111,9 @@ export interface NewReminder {
 export interface ReminderPatch {
   text?: string;
   action?: ScheduledReminderAction | null;
+  actionAttempts?: number;
+  actionLastError?: string | null;
+  actionResult?: string | null;
   nextFireAt?: Date | null;
   recurrence?: Recurrence | null;
   hour?: number;

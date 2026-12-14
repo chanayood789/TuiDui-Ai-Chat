@@ -23,7 +23,7 @@
 | --- | --- | --- |
 | GET | `/` | หน้าสถานะภาษาไทย |
 | GET | `/app` | แอปมือถือ วันนี้ / คลัง / ตั้งค่า เข้าด้วยลิงก์เซ็นหรือ LINE LIFF |
-| GET | `/api/health` | `{"ok":true,"service":"tuidui"}` |
+| GET | `/api/health` | ตรวจ PostgreSQL จริงและสถานะการตั้งค่า LINE, Cron, AI, Search, Backup |
 | POST | `/api/webhook` | LINE webhook ตรวจลายเซ็น `x-line-signature` |
 | GET | `/api/files/[...path]` | ดาวน์โหลดไฟล์ private ด้วย signed URL อายุ 7 วัน |
 | GET, POST | `/api/cron/reminders` | ส่งเตือนที่ถึงเวลา ต้องมี `CRON_SECRET` |
@@ -63,7 +63,7 @@ Cron รับอย่างใดอย่างหนึ่ง:
 | `R2_ACCOUNT_ID` | ไม่ | Cloudflare Account ID สำหรับ R2 |
 | `R2_ACCESS_KEY_ID` | ไม่ | Access Key ID ของ R2 API Token |
 | `R2_SECRET_ACCESS_KEY` | ไม่ | Secret Access Key ของ R2 API Token |
-| `R2_BUCKET_NAME` | ไม่ | ชื่อ bucket เช่น `tuidui-files`; bucket ต้องเป็น private |
+| `R2_BUCKET_NAME` | ไม่ | ชื่อ bucket เช่น `tuidui-files`; bucket ต้องเป็น private |\n| `BACKUP_ENCRYPTION_KEY` | ไม่ (จำเป็นเมื่อเปิด Backup) | คีย์แยกสำหรับเข้ารหัส PostgreSQL backup สร้างด้วย `openssl rand -hex 32` ห้ามใช้ซ้ำกับ `CRON_SECRET` |
 | `MORNING_SUMMARY_DEFAULT` | ไม่ | ค่าเริ่มต้น `08:00` |
 
 ตารางถูกสร้างอัตโนมัติตอนคำขอแรก (`CREATE TABLE IF NOT EXISTS`) ไม่ต้องรัน migration เอง
@@ -136,7 +136,7 @@ curl -X POST "https://<โดเมน>/api/cron/morning-summary" \
   -H "Authorization: Bearer <CRON_SECRET>"
 ```
 
-เรียกสรุปเช้าทุกนาทีได้ปลอดภัย ระบบจะส่งก็ต่อเมื่อถึงเวลาที่ผู้ใช้ตั้งไว้ และยังไม่เคยส่งในวันนั้น (เวลาไทย) งานเตือนส่งเฉพาะรายการที่ถึงเวลา และกันการส่งซ้ำด้วยคีย์ของรอบนั้น
+เรียกสรุปเช้าทุกนาทีได้ปลอดภัย ระบบจะส่งก็ต่อเมื่อถึงเวลาที่ผู้ใช้ตั้งไว้ และยังไม่เคยส่งในวันนั้น (เวลาไทย) งานเตือนส่งเฉพาะรายการที่ถึงเวลา และกันการส่งซ้ำด้วยคีย์ของรอบนั้น; Cron เตือนจะสร้าง PostgreSQL backup แบบเข้ารหัสลง private R2 วันละครั้งเมื่อกำหนด `BACKUP_ENCRYPTION_KEY` และ R2 ครบ
 
 ใส่ `CRON_SECRET` ใน Vercel ด้วย ไม่งั้นทั้ง Vercel Cron และ cron ภายนอกจะถูกปฏิเสธ
 
@@ -171,3 +171,4 @@ npm run dev
 - `ลบข้อมูลทั้งหมด` แล้วพิมพ์ `ยืนยัน` หรือกดปุ่ม
 
 `ศุกร์นี้` หมายถึงศุกร์ของสัปดาห์นี้ (สัปดาห์เริ่มวันจันทร์) ส่วน `ศุกร์หน้า` หมายถึงศุกร์ของสัปดาห์ถัดไปถ้าศุกร์นี้ยังมาไม่ถึง
+\n\n## Monitoring และ Backup\n\nดูรายละเอียด Health Monitor, Operations API, Smart Retry, Scheduled Action management และวิธีกู้คืนฐานข้อมูลได้ที่ [`docs/operations-backup-recovery.md`](docs/operations-backup-recovery.md)\n

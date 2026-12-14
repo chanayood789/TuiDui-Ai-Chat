@@ -1,0 +1,72 @@
+import { getPool } from "@/src/db/postgres";
+
+export interface OpsEvent {
+  id: number;
+  kind: string;
+  status: string;
+  details: Record<string, unknown>;
+  createdAt: string;
+}
+
+/** Operational history is deliberately metadata-only: never store user messages, tokens, or secrets. */
+export async function recordOpsEvent(input: {
+  kind: string;
+  status: "ok" | "failed" | "degraded";
+  details?: Record<string, unknown>;
+}): Promise<void> {
+  try {
+    const pool = getPool(process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.POSTGRES_PRISMA_URL || process.env.POSTGRES_URL_NON_POOLING || "");
+    await pool.query(
+      "INSERT INTO ops_events (kind, status, details) VALUES ($1, $2, $3::jsonb)",
+      [input.kind.slice(0, 80), input.status, JSON.stringify(input.details ?? {})],
+    );
+    await pool.query("DELETE FROM ops_events WHERE created_at < NOW() - INTERVAL '30 days'");
+  } catch (error) {
+    console.warn("ops event write failed", error instanceof Error ? error.message : "unknown error");
+  }
+}
+
+export async function readOpsEvents(limit = 50): Promise<OpsEvent[]> {
+  const databaseUrl = process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.POSTGRES_PRISMA_URL || process.env.POSTGRES_URL_NON_POOLING || "";
+  const pool = getPool(databaseUrl);
+  const result = await pool.query(
+    "SELECT id, kind, status, details, created_at FROM ops_events ORDER BY created_at DESC LIMIT $1",
+    [Math.max(1, Math.min(100, Math.trunc(limit)))],
+  );
+  return result.rows.map((row) => ({
+    id: Number(row.id),
+    kind: String(row.kind),
+    status: String(row.status),
+    details: row.details && typeof row.details === "object" ? row.details as Record<string, unknown> : {},
+    createdAt: new Date(row.created_at as Date | string).toISOString(),
+  }));
+}
+
+export async function readOpsSummary(): Promise<{ lastHour: { ok: number; failed: number; degraded: number }; lastCron: OpsEvent | null }> {
+  const databaseUrl = process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.POSTGRES_PRISMA_URL || process.env.POSTGRES_URL_NON_POOLING || "";
+  const pool = getPool(databaseUrl);
+  const [counts, latest] = await Promise.all([
+    pool.query(
+      "SELECT status, COUNT(*)::int AS count FROM ops_events WHERE created_at >= NOW() - INTERVAL '1 hour' GROUP BY status",
+    ),
+    pool.query(
+      "SELECT id, kind, status, details, created_at FROM ops_events WHERE kind LIKE 'cron:%' ORDER BY created_at DESC LIMIT 1",
+    ),
+  ]);
+  const totals = { ok: 0, failed: 0, degraded: 0 };
+  for (const row of counts.rows) {
+    const status = String(row.status);
+    if (status === "ok" || status === "failed" || status === "degraded") {
+      totals[status as keyof typeof totals] = Number(row.count);
+    }
+  }
+  const row = latest.rows[0];
+  const lastCron = row ? {
+    id: Number(row.id),
+    kind: String(row.kind),
+    status: String(row.status),
+    details: row.details && typeof row.details === "object" ? row.details as Record<string, unknown> : {},
+    createdAt: new Date(row.created_at as Date | string).toISOString(),
+  } : null;
+  return { lastHour: totals, lastCron };
+}

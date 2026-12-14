@@ -13,10 +13,16 @@ afterEach(() => {
 });
 
 describe("health and deployment guards", () => {
-  it("returns the tuidui liveness payload", async () => {
-    const response = GET();
+  it("returns live readiness checks for the tuidui service", async () => {
+    vi.stubEnv("DATABASE_URL", "postgres://example.invalid/tuidui");
+    vi.mocked(checkDatabaseConnection).mockResolvedValue(undefined);
+    const response = await GET();
+    const payload = await response.json() as { ok: boolean; service: string; checks: { database: { ok: boolean } } };
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ ok: true, service: "tuidui" });
+    expect(payload.ok).toBe(true);
+    expect(payload.service).toBe("tuidui");
+    expect(payload.checks.database.ok).toBe(true);
+    expect(checkDatabaseConnection).toHaveBeenCalledWith("postgres://example.invalid/tuidui");
   });
 
   it("returns ready only when PostgreSQL responds to a read-only probe", async () => {
