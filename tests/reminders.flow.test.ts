@@ -258,7 +258,20 @@ describe("reminder done and snooze flow", () => {
     });
     expect(result).toEqual({ sent: 0, skipped: 0, failed: 1 });
     expect(ctx.line.pushed).toHaveLength(0);
-    expect((await ctx.repo.getReminder((await ctx.repo.listReminders("U1"))[0]!.id))?.nextFireAt?.getTime()).toBe(NOW.getTime() - 1000);
+    const saved = (await ctx.repo.listReminders("U1"))[0]!;
+    expect(saved.nextFireAt?.getTime()).toBe(NOW.getTime() + 60_000);
+    expect(saved.actionAttempts).toBe(1);
+    expect(saved.actionLastError).toBe("not verified");
+    ctx.setNow(new Date(NOW.getTime() + 60_000));
+    await runDueReminders({
+      repo: ctx.repo,
+      line: ctx.line,
+      now: ctx.deps.now(),
+      executeAction: async () => { throw new Error("still unavailable"); },
+    });
+    const retried = await ctx.repo.getReminder(saved.id);
+    expect(retried?.actionAttempts).toBe(2);
+    expect(retried?.nextFireAt?.getTime()).toBe(NOW.getTime() + 60_000 + 5 * 60_000);
   });
 
   it("claims each delivery key only once", async () => {
