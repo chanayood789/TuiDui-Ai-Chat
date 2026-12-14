@@ -12,7 +12,8 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "prebuild": "node scripts/sync-rich-menu.cjs"
+    "prebuild": "node scripts/sync-rich-menu.cjs",
+    "backup:restore": "node scripts/restore-database-backup.cjs"
   },
   "dependencies": {
     "@line/bot-sdk": "^11.5.0",
