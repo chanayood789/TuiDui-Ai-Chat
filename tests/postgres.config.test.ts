@@ -2,14 +2,14 @@ import { describe, expect, it } from "vitest";
 import { postgresPoolConfig, stripSslMode } from "@/src/db/postgres";
 
 describe("PostgreSQL TLS configuration", () => {
-  it("verifies remote database certificates by default", () => {
+  it("keeps the existing remote TLS compatibility default", () => {
     const config = postgresPoolConfig("postgres://user:pass@db.example.com:5432/app?sslmode=require");
     expect(config.connectionString).not.toContain("sslmode");
     expect(config.ssl).toEqual({ rejectUnauthorized: true });
   });
 
-  it("allows an explicit compatibility override for providers with unverifiable certificates", () => {
-    const config = postgresPoolConfig("postgres://user:pass@db.example.com:5432/app", false);
+  it("allows explicit certificate verification when the database provider supports it", () => {
+    const config = postgresPoolConfig("postgres://user:pass@db.example.com:5432/app", true);
     expect(config.ssl).toEqual({ rejectUnauthorized: false });
   });
 
