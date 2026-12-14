@@ -47,7 +47,7 @@ export const MIN_EXTRACTED_TEXT = 40;
 export const LIVE_SEARCH_UNAVAILABLE =
   "ตอนนี้ค้นหาข้อมูลสดจากเว็บไม่ได้ชั่วคราวครับ ลองใหม่อีกครั้งในอีกสักครู่นะครับ";
 
-export type SearchSource = "grounding" | "none";
+export type SearchSource = "grounding" | "tavily" | "brave" | "external" | "none";
 
 export type SummaryMode = "text" | "pdf" | "none";
 
@@ -440,6 +440,83 @@ function decorate(input: {
   return cited;
 }
 
+
+interface ExternalSearchResult {
+  provider: "tavily" | "brave";
+  sources: WebSource[];
+  context: string;
+}
+
+function normalizeSearchSources(rows: Array<{ title?: unknown; url?: unknown; content?: unknown; description?: unknown }>): { sources: WebSource[]; context: string } {
+  const seen = new Set<string>();
+  const items = rows.flatMap((row) => {
+    const title = typeof row.title === "string" ? row.title.trim() : "";
+    const url = typeof row.url === "string" ? row.url.trim() : "";
+    const summary = typeof row.content === "string" ? row.content.trim() : typeof row.description === "string" ? row.description.trim() : "";
+    if (!title || !/^https?:\/\//i.test(url) || seen.has(url) || !summary) return [];
+    seen.add(url);
+    return [{ title: title.slice(0, 240), url, summary: summary.slice(0, 1800) }];
+  }).slice(0, 6);
+  return {
+    sources: items.map(({ title, url }) => ({ title, url })),
+    context: items.map((item, index) => `[${index + 1}] ${item.title}\nURL: ${item.url}\nเนื้อหา: ${item.summary}`).join("\n\n"),
+  };
+}
+
+async function searchWithTavily(query: string, apiKey: string, fetchImpl: typeof fetch): Promise<ExternalSearchResult | null> {
+  if (!apiKey) return null;
+  try {
+    const response = await fetchImpl("https://api.tavily.com/search", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ api_key: apiKey, query, search_depth: "advanced", topic: "general", max_results: 6, include_answer: false }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) {
+      console.warn(JSON.stringify({ scope: "tuidui.search", provider: "tavily", status: response.status }));
+      return null;
+    }
+    const payload = (await response.json()) as { results?: Array<{ title?: unknown; url?: unknown; content?: unknown }> };
+    const normalized = normalizeSearchSources(payload.results ?? []);
+    return normalized.sources.length ? { provider: "tavily", ...normalized } : null;
+  } catch (error) {
+    console.warn("Tavily search failed", error instanceof Error ? error.message : "unknown error");
+    return null;
+  }
+}
+
+async function searchWithBrave(query: string, apiKey: string, fetchImpl: typeof fetch): Promise<ExternalSearchResult | null> {
+  if (!apiKey) return null;
+  try {
+    const url = new URL("https://api.search.brave.com/res/v1/web/search");
+    url.searchParams.set("q", query);
+    url.searchParams.set("count", "6");
+    url.searchParams.set("country", "TH");
+    url.searchParams.set("search_lang", "th");
+    const response = await fetchImpl(url, {
+      headers: { Accept: "application/json", "X-Subscription-Token": apiKey },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) {
+      console.warn(JSON.stringify({ scope: "tuidui.search", provider: "brave", status: response.status }));
+      return null;
+    }
+    const payload = (await response.json()) as { web?: { results?: Array<{ title?: unknown; url?: unknown; description?: unknown }> } };
+    const normalized = normalizeSearchSources(payload.web?.results ?? []);
+    return normalized.sources.length ? { provider: "brave", ...normalized } : null;
+  } catch (error) {
+    console.warn("Brave search failed", error instanceof Error ? error.message : "unknown error");
+    return null;
+  }
+}
+
+async function searchExternalWeb(query: string, config: AppConfig, fetchImpl: typeof fetch): Promise<ExternalSearchResult | null> {
+  return (
+    (await searchWithTavily(query, config.tavilyApiKey, fetchImpl)) ??
+    (await searchWithBrave(query, config.braveSearchApiKey, fetchImpl))
+  );
+}
+
 export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetch): AiClient {
   const key = providerKey(config);
   if (!key) return disabled();
@@ -505,17 +582,41 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
           groundedSources,
         );
       } catch (error) {
-        console.error("Google Search grounding failed", error instanceof Error ? error.message : error);
-        logAi({
-          provider: "gemini",
-          model: decision.model,
-          fallback: true,
-          search: false,
-          searchSource: "none",
-        });
-        // Fail closed: never replace failed Google Search with an ungrounded
-        // model answer or loosely related news-feed links.
-        return LIVE_SEARCH_UNAVAILABLE;
+        console.warn("Google Search grounding unavailable; trying external search", error instanceof Error ? error.message : "unknown error");
+        const external = await searchExternalWeb(userText, config, fetchImpl);
+        if (!external || external.sources.length === 0) {
+          logAi({ provider: "web-search", model: decision.model, fallback: true, search: false, searchSource: "none" });
+          return LIVE_SEARCH_UNAVAILABLE;
+        }
+        try {
+          const evidenceSystem = `${input.system}\n\n${SEARCH_REPLY_RULES}\n\nหลักฐานจากการค้นเว็บภายนอก (${external.provider}):\n${external.context}\n\nให้ตอบโดยอ้างเฉพาะข้อมูลในหลักฐานด้านบน หากหลักฐานไม่พอหรือขัดแย้งกัน ให้ระบุข้อจำกัด ห้ามแต่งข้อเท็จจริงหรืออ้างว่าใช้ Google Search`;
+          let answer: string;
+          let answerModel = config.aiModel;
+          if (provider === "gemini") {
+            const result = await runGemini(evidenceSystem, false);
+            answer = result.text;
+            answerModel = result.model;
+          } else {
+            answer = await openaiGenerate({
+              provider,
+              apiKey: key,
+              model: config.aiModel,
+              maxOutputTokens: chatTokens,
+              temperature: 0.5,
+              fetchImpl,
+              messages: [
+                { role: "system", content: evidenceSystem },
+                ...input.history.map((turn) => ({ role: turn.role, content: turn.content })),
+                { role: "user", content: userText },
+              ],
+            });
+          }
+          logAi({ provider: external.provider, model: answerModel, fallback: true, search: true, searchSource: "external" as SearchSource });
+          return withCitations(answer, external.sources);
+        } catch (fallbackError) {
+          console.error("External search answer generation failed", fallbackError instanceof Error ? fallbackError.message : "unknown error");
+          return LIVE_SEARCH_UNAVAILABLE;
+        }
       }
     }
 
