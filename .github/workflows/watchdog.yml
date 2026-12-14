@@ -20,20 +20,26 @@ jobs:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: Start CronDrive heartbeat
-        if: ${{ secrets.CRONDRIVE_START_URL != '' }}
         env:
           CRONDRIVE_START_URL: ${{ secrets.CRONDRIVE_START_URL }}
           RUNNER_PID: ${{ github.run_id }}
         run: |
-          curl --fail --silent --show-error --max-time 10 "${CRONDRIVE_START_URL}/${RUNNER_PID}"
+          if [ -n "$CRONDRIVE_START_URL" ]; then
+            curl --fail --silent --show-error --max-time 10 "${CRONDRIVE_START_URL}/${RUNNER_PID}"
+          else
+            echo "CRONDRIVE_START_URL is not configured yet."
+          fi
       - name: Check production
-        id: watchdog
         run: bash .github/scripts/watchdog.sh
       - name: Finish CronDrive heartbeat
-        if: ${{ always() && secrets.CRONDRIVE_END_URL != '' }}
+        if: always()
         env:
           CRONDRIVE_END_URL: ${{ secrets.CRONDRIVE_END_URL }}
           RUNNER_PID: ${{ github.run_id }}
           JOB_STATUS: ${{ job.status == 'success' && '0' || '1' }}
         run: |
-          curl --fail --silent --show-error --max-time 10 "${CRONDRIVE_END_URL}/${JOB_STATUS}/${RUNNER_PID}"
+          if [ -n "$CRONDRIVE_END_URL" ]; then
+            curl --fail --silent --show-error --max-time 10 "${CRONDRIVE_END_URL}/${JOB_STATUS}/${RUNNER_PID}"
+          else
+            echo "CRONDRIVE_END_URL is not configured yet."
+          fi
