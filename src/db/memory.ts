@@ -166,6 +166,7 @@ export class MemoryRepository implements Repository {
       id: id(),
       lineUserId: input.lineUserId,
       text: input.text,
+      action: input.action ?? null,
       nextFireAt: input.nextFireAt,
       recurrence: input.recurrence,
       hour: input.hour,
