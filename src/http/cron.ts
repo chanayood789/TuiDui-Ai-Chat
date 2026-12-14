@@ -2,6 +2,7 @@ import type { BotDeps } from "@/src/bot/types";
 import { isAuthorizedCron } from "@/src/cron/auth";
 import { runMorningSummaries } from "@/src/cron/morning";
 import { runDueReminders } from "@/src/reminders/engine";
+import { executeScheduledReminderAction } from "@/src/reminders/actions";
 
 export async function handleCronRequest(input: {
   authorization: string | null;
@@ -21,7 +22,7 @@ export async function handleCronRequest(input: {
   const now = input.deps.now();
   const result =
     input.kind === "reminders"
-      ? await runDueReminders({ repo: input.deps.repo, line: input.deps.line, now })
+      ? await runDueReminders({ repo: input.deps.repo, line: input.deps.line, now, executeAction: (action) => executeScheduledReminderAction(action, input.deps.ai) })
       : await runMorningSummaries({ repo: input.deps.repo, line: input.deps.line, now });
   const ok = result.failed === 0;
   return {
