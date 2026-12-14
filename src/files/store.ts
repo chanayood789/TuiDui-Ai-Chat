@@ -105,10 +105,10 @@ export async function savePrivateBackup(
  if(!listing.ok)throw new Error("R2 backup retention listing failed: "+listing.status);
  const xml=await listing.text();
  const cutoff=Date.now()-14*24*60*60*1000;
- for(const match of xml.matchAll(/<Contents>([\\s\\S]*?)<\\/Contents>/g)){
+ for(const match of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)){
   const block=match[1]??"";
-  const rawKey=/<Key>([\\s\\S]*?)<\\/Key>/.exec(block)?.[1];
-  const rawDate=/<LastModified>([\\s\\S]*?)<\\/LastModified>/.exec(block)?.[1];
+  const rawKey=/<Key>([\s\S]*?)<\/Key>/.exec(block)?.[1];
+  const rawDate=/<LastModified>([\s\S]*?)<\/LastModified>/.exec(block)?.[1];
   if(!rawKey||!rawDate)continue;
   const key=decodeXml(rawKey);
   const modified=Date.parse(decodeXml(rawDate));
