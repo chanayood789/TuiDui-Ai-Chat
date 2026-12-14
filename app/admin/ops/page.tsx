@@ -83,7 +83,9 @@ export default function OperationsPage() {
             {Object.entries(data.health).map(([name, value]) => (
               <div key={name} style={panel}>
                 <div style={muted}>{name}</div>
-                <strong style={{ color: value === "failed" || value === false ? "#b91c1c" : "#15803d" }}>{String(value)}</strong>
+                <strong style={{ color: value === "failed" || value === false || (Boolean(value) && typeof value === "object" && Object.values(value as Record<string, unknown>).some((item) => item === false)) ? "#b91c1c" : "#15803d" }}>
+                {typeof value === "object" && value !== null ? JSON.stringify(value) : String(value)}
+              </strong>
               </div>
             ))}
           </section>
