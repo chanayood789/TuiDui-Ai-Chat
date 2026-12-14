@@ -508,10 +508,28 @@ async function searchWithExa(query: string, apiKey: string, fetchImpl: typeof fe
   }
 }
 
+function bangkokDateForSearch(): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+}
+
+function freshnessInstruction(query: string): string {
+  const today = bangkokDateForSearch();
+  const sports = /(ผลบอล|สกอร์|ผลการแข่งขัน|พรีเมียร์ลีก|ฟุตบอล|แมนยู|แมนเชสเตอร์ ยูไนเต็ด|ลิเวอร์พูล|อาร์เซนอล|เชลซี|แมนซิตี้)/i.test(query);
+  return [
+    \`วันที่ปัจจุบันตามเวลาไทย (Asia/Bangkok): \${today}\`,
+    "เมื่อถามคำว่าล่าสุด วันนี้ ผลบอล หรือผลการแข่งขัน ให้ตอบเฉพาะเหตุการณ์/นัดที่ใหม่ที่สุดที่เกิดขึ้นแล้ว ณ วันที่ปัจจุบัน",
+    "ตรวจวันที่แข่งขันจริง ไม่ใช่วันที่ crawl หรือวันที่ค้นพบหน้าเว็บ ห้ามนำข่าวเก่าหลายเดือนมาตอบว่าเป็นผลล่าสุด",
+    sports ? "คำถามฟุตบอลที่ไม่ได้ระบุทีมหญิง ให้หมายถึงทีมชายชุดใหญ่เท่านั้น ห้ามใช้ข้อมูลทีมหญิงหรือทีมเยาวชนแทน และต้องระบุวันที่แข่งกับรายการแข่งขัน" : "",
+    "ถ้ายืนยันผลล่าสุดไม่ได้ ให้บอกตรงๆ ว่ายังยืนยันไม่ได้ ห้ามแทนด้วยผลเก่า",
+  ].filter(Boolean).join("\n");
+}
+
 async function searchExternalWeb(query: string, config: AppConfig, fetchImpl: typeof fetch): Promise<ExternalSearchResult | null> {
+  const sportsOrFresh = /(ผลบอล|สกอร์|ผลการแข่งขัน|พรีเมียร์ลีก|ฟุตบอล|ล่าสุด|วันนี้|ปัจจุบัน|เรียลไทม์|real-?time)/i.test(query);
+  const datedQuery = sportsOrFresh ? \`\${query} ผลล่าสุดที่ยืนยันได้ ณ \${bangkokDateForSearch()} วันที่แข่งขันล่าสุด\` : query;
   return (
-    (await searchWithTavily(query, config.tavilyApiKey, fetchImpl)) ??
-    (await searchWithExa(query, config.exaApiKey, fetchImpl))
+    (await searchWithTavily(datedQuery, config.tavilyApiKey, fetchImpl)) ??
+    (await searchWithExa(datedQuery, config.exaApiKey, fetchImpl))
   );
 }
 
@@ -554,7 +572,7 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
 
     if (search) {
       try {
-        const result = await runGemini(`${input.system}\n\n${SEARCH_REPLY_RULES}`, true);
+        const result = await runGemini(`${input.system}\n\n${SEARCH_REPLY_RULES}\n\n${freshnessInstruction(userText)}`, true);
         logAi({
           provider: "gemini",
           model: result.model,
@@ -587,7 +605,7 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
           return LIVE_SEARCH_UNAVAILABLE;
         }
         try {
-          const evidenceSystem = `${input.system}\n\n${SEARCH_REPLY_RULES}\n\nหลักฐานจากการค้นเว็บภายนอก (${external.provider}):\n${external.context}\n\nให้ตอบโดยอ้างเฉพาะข้อมูลในหลักฐานด้านบน หากหลักฐานไม่พอหรือขัดแย้งกัน ให้ระบุข้อจำกัด ห้ามแต่งข้อเท็จจริงหรืออ้างว่าใช้ Google Search`;
+          const evidenceSystem = `${input.system}\n\n${SEARCH_REPLY_RULES}\n\n${freshnessInstruction(userText)}\n\nหลักฐานจากการค้นเว็บภายนอก (${external.provider}):\n${external.context}\n\nให้ตอบโดยอ้างเฉพาะข้อมูลในหลักฐานด้านบน หากหลักฐานไม่พอหรือขัดแย้งกัน ให้ระบุข้อจำกัด ห้ามแต่งข้อเท็จจริงหรืออ้างว่าใช้ Google Search`;
           let answer: string;
           let answerModel = config.aiModel;
           if (provider === "gemini") {
