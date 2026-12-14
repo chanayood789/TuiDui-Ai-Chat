@@ -55,7 +55,10 @@ export async function readOpsSummary(): Promise<{ lastHour: { ok: number; failed
   ]);
   const totals = { ok: 0, failed: 0, degraded: 0 };
   for (const row of counts.rows) {
-    if (row.status === "ok" || row.status === "failed" || row.status === "degraded") totals[row.status] = Number(row.count);
+    const status = String(row.status);
+    if (status === "ok" || status === "failed" || status === "degraded") {
+      totals[status as keyof typeof totals] = Number(row.count);
+    }
   }
   const row = latest.rows[0];
   const lastCron = row ? {
