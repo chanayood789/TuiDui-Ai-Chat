@@ -99,11 +99,12 @@ export async function runDueReminders(input: {
     let actionResult: string | null = null;
     if (reminder.action) {
       try {
-        actionResult = reminder.actionResult ?? await (input.executeAction
+        const verifiedResult: string = reminder.actionResult ?? await (input.executeAction
           ? input.executeAction(reminder.action)
           : Promise.reject(new Error("Scheduled action executor is unavailable")));
-        await input.repo.updateReminder(reminder.id, { actionResult, actionLastError: null });
-        notice = textMessage(actionResult);
+        actionResult = verifiedResult;
+        await input.repo.updateReminder(reminder.id, { actionResult: verifiedResult, actionLastError: null });
+        notice = textMessage(verifiedResult);
       } catch (error) {
         const attempts = (reminder.actionAttempts ?? 0) + 1;
         const terminal = attempts >= ACTION_MAX_ATTEMPTS;
