@@ -47,7 +47,7 @@ export const MIN_EXTRACTED_TEXT = 40;
 export const LIVE_SEARCH_UNAVAILABLE =
   "ตอนนี้ค้นหาข้อมูลสดจากเว็บไม่ได้ชั่วคราวครับ ลองใหม่อีกครั้งในอีกสักครู่นะครับ";
 
-export type SearchSource = "grounding" | "tavily" | "brave" | "external" | "none";
+export type SearchSource = "grounding" | "tavily" | "exa" | "external" | "none";
 
 export type SummaryMode = "text" | "pdf" | "none";
 
@@ -442,17 +442,17 @@ function decorate(input: {
 
 
 interface ExternalSearchResult {
-  provider: "tavily" | "brave";
+  provider: "tavily" | "exa";
   sources: WebSource[];
   context: string;
 }
 
-function normalizeSearchSources(rows: Array<{ title?: unknown; url?: unknown; content?: unknown; description?: unknown }>): { sources: WebSource[]; context: string } {
+function normalizeSearchSources(rows: Array<{ title?: unknown; url?: unknown; content?: unknown; description?: unknown; text?: unknown; summary?: unknown; highlights?: unknown }>): { sources: WebSource[]; context: string } {
   const seen = new Set<string>();
   const items = rows.flatMap((row) => {
     const title = typeof row.title === "string" ? row.title.trim() : "";
     const url = typeof row.url === "string" ? row.url.trim() : "";
-    const summary = typeof row.content === "string" ? row.content.trim() : typeof row.description === "string" ? row.description.trim() : "";
+    const highlights = Array.isArray(row.highlights) ? row.highlights.filter((part): part is string => typeof part === "string").join("\n") : "";\n    const summary = typeof row.content === "string" ? row.content.trim() : typeof row.description === "string" ? row.description.trim() : typeof row.summary === "string" ? row.summary.trim() : typeof row.text === "string" ? row.text.trim() : highlights.trim();
     if (!title || !/^https?:\/\//i.test(url) || seen.has(url) || !summary) return [];
     seen.add(url);
     return [{ title: title.slice(0, 240), url, summary: summary.slice(0, 1800) }];
@@ -485,27 +485,24 @@ async function searchWithTavily(query: string, apiKey: string, fetchImpl: typeof
   }
 }
 
-async function searchWithBrave(query: string, apiKey: string, fetchImpl: typeof fetch): Promise<ExternalSearchResult | null> {
+async function searchWithExa(query: string, apiKey: string, fetchImpl: typeof fetch): Promise<ExternalSearchResult | null> {
   if (!apiKey) return null;
   try {
-    const url = new URL("https://api.search.brave.com/res/v1/web/search");
-    url.searchParams.set("q", query);
-    url.searchParams.set("count", "6");
-    url.searchParams.set("country", "TH");
-    url.searchParams.set("search_lang", "th");
-    const response = await fetchImpl(url, {
-      headers: { Accept: "application/json", "X-Subscription-Token": apiKey },
+    const response = await fetchImpl("https://api.exa.ai/search", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-api-key": apiKey },
+      body: JSON.stringify({ query, type: "lite", numResults: 6, contents: { highlights: true } }),
       signal: AbortSignal.timeout(10_000),
     });
     if (!response.ok) {
-      console.warn(JSON.stringify({ scope: "tuidui.search", provider: "brave", status: response.status }));
+      console.warn(JSON.stringify({ scope: "tuidui.search", provider: "exa", status: response.status }));
       return null;
     }
-    const payload = (await response.json()) as { web?: { results?: Array<{ title?: unknown; url?: unknown; description?: unknown }> } };
-    const normalized = normalizeSearchSources(payload.web?.results ?? []);
-    return normalized.sources.length ? { provider: "brave", ...normalized } : null;
+    const payload = (await response.json()) as { results?: Array<{ title?: unknown; url?: unknown; text?: unknown; summary?: unknown; highlights?: unknown }> };
+    const normalized = normalizeSearchSources(payload.results ?? []);
+    return normalized.sources.length ? { provider: "exa", ...normalized } : null;
   } catch (error) {
-    console.warn("Brave search failed", error instanceof Error ? error.message : "unknown error");
+    console.warn("Exa search failed", error instanceof Error ? error.message : "unknown error");
     return null;
   }
 }
@@ -513,7 +510,7 @@ async function searchWithBrave(query: string, apiKey: string, fetchImpl: typeof 
 async function searchExternalWeb(query: string, config: AppConfig, fetchImpl: typeof fetch): Promise<ExternalSearchResult | null> {
   return (
     (await searchWithTavily(query, config.tavilyApiKey, fetchImpl)) ??
-    (await searchWithBrave(query, config.braveSearchApiKey, fetchImpl))
+    (await searchWithExa(query, config.exaApiKey, fetchImpl))
   );
 }
 
