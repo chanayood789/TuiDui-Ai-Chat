@@ -143,13 +143,13 @@ export function wantsLiveInfo(text: string): boolean {
 }
 
 const NON_RESEARCH_REQUEST =
-  /^(?:สวัสดี|หวัดดี|ดีครับ|ดีจ้า|hello|hi|hey|ขอบคุณ|ขอบใจ|โอเค|ok|รับทราบ|555+|ฝันดี|ราตรีสวัสดิ์|บาย|ลาก่อน|กินข้าวหรือยัง|ส่งลิงก์ตัวอย่างให้หน่อย)(?:ครับ|ค่ะ|คับ|จ้า|นะ)?[.!！?？\s]*$/i;
+  /^(?:สวัสดี|หวัดดี|ดีครับ|ดีจ้า|hello|hi|hey|ขอบคุณ|ขอบใจ|โอเค|ok|รับทราบ|555+|ฝันดี|ราตรีสวัสดิ์|บาย|ลาก่อน|กินข้าว(?:หรือ)?ยัง|ส่งลิงก์ตัวอย่างให้หน่อย)(?:ครับ|ค่ะ|คับ|จ้า|นะ)?[.!！?？\s]*$/i;
 const CREATIVE_OR_TRANSFORM_REQUEST =
   /^(?:ช่วย)?\s*(?:แต่ง|เขียน|ร่าง|ปรับคำ|เรียบเรียง|แปล|สรุปข้อความ|สรุปไฟล์|สรุปเอกสาร|ย่อข้อความ|แก้ไวยากรณ์|ตรวจคำผิด|คิดแคปชั่น|คิดชื่อ|สร้างเรื่อง|แต่งเรื่อง|เขียนกลอน|เขียนนิยาย)\b/i;
 
-export function wantsWebSearch(text: string): boolean {
+const ANALYSIS_ONLY_REQUEST = /^(?:ช่วย)?\\s*(?:วิเคราะห์|ประเมิน|ตรวจสอบ|อธิบาย)(?:\\s|$)/i;\n\nexport function wantsWebSearch(text: string): boolean {
   const value = text.trim();
-  if (!value || NON_RESEARCH_REQUEST.test(value) || CREATIVE_OR_TRANSFORM_REQUEST.test(value)) return false;
+  if (!value || NON_RESEARCH_REQUEST.test(value) || CREATIVE_OR_TRANSFORM_REQUEST.test(value)) return false;\n  if (ANALYSIS_ONLY_REQUEST.test(value) && !wantsLiveInfo(value) && !EXPLICIT_SEARCH.test(value)) return false;
   // Search by default for substantive questions and requests. Topic keywords are
   // only hints; factual requests must not be missed just because the topic is new.
   return EXPLICIT_SEARCH.test(value) || wantsLiveInfo(value) || value.length >= 12 || /[?？]/.test(value);
