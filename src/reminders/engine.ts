@@ -1,7 +1,8 @@
 import type { Repository } from "@/src/db/repository";
 import type { ReminderPatch, ReminderRecord } from "@/src/db/types";
 import { advanceRecurrence, nextRegularAfter, type ScheduleRule } from "@/src/reminders/schedule";
-import { reminderNotice } from "@/src/line/messages";
+import { reminderNotice, textMessage } from "@/src/line/messages";
+import type { ScheduledReminderAction } from "@/src/db/types";
 import type { LineGateway } from "@/src/line/types";
 
 export const SNOOZE_MS = 60 * 60 * 1000;
@@ -26,6 +27,7 @@ function ruleOf(reminder: ReminderRecord): ScheduleRule | null {
 export function snapshot(reminder: ReminderRecord): ReminderPatch {
   return {
     text: reminder.text,
+    action: reminder.action ?? null,
     nextFireAt: reminder.nextFireAt,
     recurrence: reminder.recurrence,
     hour: reminder.hour,
@@ -74,6 +76,7 @@ export async function runDueReminders(input: {
   repo: Repository;
   line: LineGateway;
   now: Date;
+  executeAction?: (action: ScheduledReminderAction) => Promise<string>;
 }): Promise<{ sent: number; skipped: number; failed: number }> {
   const due = await input.repo.listDueReminders(input.now);
   let sent = 0;
@@ -87,11 +90,14 @@ export async function runDueReminders(input: {
       continue;
     }
     const previous = snapshot(reminder);
-    // Format first. afterFire moves nextFireAt, and the memory repo writes that patch onto this object.
-    const notice = reminderNotice(reminder, input.now);
-    const next = afterFire(reminder, input.now);
-    await input.repo.updateReminder(reminder.id, next);
     try {
+      const notice = reminder.action
+        ? textMessage(await (input.executeAction
+            ? input.executeAction(reminder.action)
+            : Promise.reject(new Error("Scheduled action executor is unavailable"))))
+        : reminderNotice(reminder, input.now);
+      const next = afterFire(reminder, input.now);
+      await input.repo.updateReminder(reminder.id, next);
       await input.line.push(reminder.lineUserId, [notice]);
       sent += 1;
     } catch (error) {
