@@ -152,7 +152,7 @@ export function stripSslMode(databaseUrl: string): string {
   }
 }
 
-export function postgresPoolConfig(databaseUrl: string, rejectUnauthorized = true): {
+export function postgresPoolConfig(databaseUrl: string, rejectUnauthorized = false): {
   connectionString: string;
   max: number;
   connectionTimeoutMillis: number;
@@ -169,7 +169,7 @@ export function postgresPoolConfig(databaseUrl: string, rejectUnauthorized = tru
 
 export function getPool(databaseUrl: string): Pool {
   if (!sharedPool) {
-    const verifyTls = process.env.PGSSL_REJECT_UNAUTHORIZED?.trim().toLowerCase() !== "false";
+    const verifyTls = process.env.PGSSL_REJECT_UNAUTHORIZED?.trim().toLowerCase() === "true";
     sharedPool = new Pool(postgresPoolConfig(databaseUrl, verifyTls));
   }
   return sharedPool;
