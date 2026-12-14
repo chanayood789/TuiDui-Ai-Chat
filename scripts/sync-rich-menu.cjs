@@ -11,9 +11,9 @@ const BASE_URL =
 
 function appUri(query, liffId) {
   const id = (liffId || "").trim();
-  // LIFF requires a slash after the LIFF ID before additional query data.
-  // Without it, LINE may drop the extra query and open only the endpoint page.
-  if (id) return `https://liff.line.me/${id}/app${query}`;
+  // The LIFF Endpoint URL is configured as /app in LINE Developers.
+  // Keep the LIFF URL path empty and append only the tab query, so /app is not duplicated.
+  if (id) return `https://liff.line.me/${id}/${query}`;
   return new URL(`/app${query}`, BASE_URL).toString();
 }
 
