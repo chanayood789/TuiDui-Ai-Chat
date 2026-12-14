@@ -48,6 +48,11 @@ export const SCHEMA_STATEMENTS: string[] = [
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )`,
   `ALTER TABLE reminders ADD COLUMN IF NOT EXISTS action JSONB`,
+  `ALTER TABLE reminders ADD COLUMN IF NOT EXISTS action_attempts INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE reminders ADD COLUMN IF NOT EXISTS action_last_error TEXT`,
+  `ALTER TABLE reminders ADD COLUMN IF NOT EXISTS action_result TEXT`,
+  `CREATE TABLE IF NOT EXISTS ops_events (\n    id BIGSERIAL PRIMARY KEY,\n    kind TEXT NOT NULL,\n    status TEXT NOT NULL,\n    details JSONB NOT NULL DEFAULT '{}'::jsonb,\n    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()\n  )`,
+  `CREATE INDEX IF NOT EXISTS ops_events_created_idx ON ops_events (created_at DESC)`,
   `CREATE INDEX IF NOT EXISTS reminders_due_idx ON reminders (status, next_fire_at)`,
   `CREATE TABLE IF NOT EXISTS assets (
     id TEXT PRIMARY KEY,
