@@ -505,14 +505,22 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
           searchSource: "grounding",
           keyIndex: result.keyIndex,
         });
-        return decorate({
-          text: result.text,
-          raw: result.raw,
-          model: result.model,
-          search: true,
-          explicitPro: decision.explicit === "pro",
-          smartModel: config.aiSmartModel,
-        });
+        const groundedSources = extractGroundingSources(result.raw);
+        if (groundedSources.length === 0) {
+          logAi({
+            provider: "gemini",
+            model: result.model,
+            fallback: result.fallback,
+            search: true,
+            searchSource: "none",
+            keyIndex: result.keyIndex,
+          });
+          return "ค้นหาแล้ว แต่ยังไม่พบแหล่งข้อมูลที่ตรวจสอบและใช้อ้างอิงได้เพียงพอ จึงไม่ขอสรุปเป็นข้อเท็จจริงหรือคาดเดาให้ครับ ลองถามใหม่อีกครั้งได้ครับ";
+        }
+        return withCitations(
+          withSmartBadge(result.text, decision.explicit === "pro" && result.model === config.aiSmartModel),
+          groundedSources,
+        );
       } catch (error) {
         console.error("gemini grounding failed", error instanceof Error ? error.message : error);
         const live = await fetchLiveWebResults(userText, fetchImpl);
