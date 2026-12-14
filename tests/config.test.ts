@@ -24,13 +24,13 @@ describe("database configuration", () => {
     expect(loadConfig({}).databaseUrl).toBe("");
   });
 
-  it("strips sslmode from non-local URLs so pg accepts the Supabase pooler certificate", () => {
+  it("strips sslmode from non-local URLs and verifies the Supabase pooler certificate", () => {
     const remote = postgresPoolConfig(
       "postgresql://user:pass@aws.pooler.supabase.com:6543/postgres?sslmode=require&pgbouncer=true",
     );
     expect(remote.connectionString).not.toContain("sslmode");
     expect(remote.connectionString).toContain("pgbouncer=true");
-    expect(remote.ssl).toEqual({ rejectUnauthorized: false });
+    expect(remote.ssl).toEqual({ rejectUnauthorized: true });
 
     const local = postgresPoolConfig("postgres://localhost:5432/tuidui?sslmode=disable");
     expect(local.connectionString).toContain("sslmode=disable");
