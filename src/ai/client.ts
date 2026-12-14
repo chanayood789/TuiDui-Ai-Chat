@@ -452,7 +452,8 @@ function normalizeSearchSources(rows: Array<{ title?: unknown; url?: unknown; co
   const items = rows.flatMap((row) => {
     const title = typeof row.title === "string" ? row.title.trim() : "";
     const url = typeof row.url === "string" ? row.url.trim() : "";
-    const highlights = Array.isArray(row.highlights) ? row.highlights.filter((part): part is string => typeof part === "string").join("\n") : "";\n    const summary = typeof row.content === "string" ? row.content.trim() : typeof row.description === "string" ? row.description.trim() : typeof row.summary === "string" ? row.summary.trim() : typeof row.text === "string" ? row.text.trim() : highlights.trim();
+    const highlights = Array.isArray(row.highlights) ? row.highlights.filter((part): part is string => typeof part === "string").join("\n") : "";
+    const summary = typeof row.content === "string" ? row.content.trim() : typeof row.description === "string" ? row.description.trim() : typeof row.summary === "string" ? row.summary.trim() : typeof row.text === "string" ? row.text.trim() : highlights.trim();
     if (!title || !/^https?:\/\//i.test(url) || seen.has(url) || !summary) return [];
     seen.add(url);
     return [{ title: title.slice(0, 240), url, summary: summary.slice(0, 1800) }];
