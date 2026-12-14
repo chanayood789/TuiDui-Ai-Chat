@@ -515,7 +515,7 @@ function bangkokDateForSearch(): string {
 
 function isSportsResultsQuery(query: string): boolean {
   const sports = /(ฟุตบอล|ผลบอล|ผลฟุตบอล|ผลการแข่งขัน|สกอร์|score|match result|premier league|พรีเมียร์ลีก|แมนซิตี้|แมนเชสเตอร์ ซิตี้|manchester city|man city|แมนยู|แมนเชสเตอร์ ยูไนเต็ด|manchester united|man united|ลิเวอร์พูล|liverpool|อาร์เซนอล|arsenal|เชลซี|chelsea|tottenham|spurs)/i.test(query);
-  const resultIntent = /(ผล|ผลบอล|สกอร์|ล่าสุด|วันนี้|เมื่อคืน|นัดล่าสุด|ผลการแข่งขัน|แข่งกับ|เจอกับ|vs\\.?|score|result|latest|last match|today|yesterday)/i.test(query);
+  const resultIntent = /(ผล|ผลบอล|สกอร์|ล่าสุด|วันนี้|เมื่อคืน|นัดล่าสุด|ผลการแข่งขัน|แข่งกับ|เจอกับ|vs\\.?|\\b\\d{1,2}\\s*[-–:]\\s*\\d{1,2}\\b|score|result|latest|last match|today|yesterday)/i.test(query);
   return sports && resultIntent;
 }
 
@@ -563,12 +563,13 @@ function hasIndependentSportsEvidence(result: ExternalSearchResult): boolean {
   const hosts = new Set<string>();
   for (const source of result.sources) {
     try {
-      hosts.add(new URL(source.url).hostname.toLowerCase().replace(/^www\./, ""));
+      hosts.add(new URL(source.url).hostname.toLowerCase().replace(/^www\\./, ""));
     } catch {
       // Ignore malformed source URLs.
     }
   }
-  return hosts.size >= 2;
+  const officialHosts = ["premierleague.com", "mancity.com", "manutd.com", "arsenal.com", "liverpoolfc.com", "chelseafc.com", "tottenhamhotspur.com"];
+  return hosts.size >= 2 || [...hosts].some((host) => officialHosts.some((official) => host === official || host.endsWith(`.${official}`)));
 }
 
 export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetch): AiClient {
@@ -617,7 +618,7 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
           return external ? withCitations(message, external.sources) : LIVE_SEARCH_UNAVAILABLE;
         }
         try {
-          const evidenceSystem = `${input.system}\\n\\n${SEARCH_REPLY_RULES}\\n\\n${freshnessInstruction(userText)}\\n\\nหลักฐานจากการค้นเว็บภายนอก (${external.provider}):\\n${external.context}\\n\\nให้ตรวจวันแข่งขันจริงและเทียบผลจากโดเมนอิสระก่อนตอบ ระบุผลของนัดที่แข่งขันจบแล้วล่าสุดเท่านั้น ห้ามใช้วันที่เผยแพร่ข่าวแทนวันที่แข่งขัน ห้ามใช้ผลของทีมอื่นหรือทีมหญิง หากหลักฐานไม่ตรงกันหรือไม่พอ ให้บอกว่ายังยืนยันไม่ได้ และห้ามเดาผล`;
+          const evidenceSystem = `${input.system}\n\n${SEARCH_REPLY_RULES}\n\n${freshnessInstruction(userText)}\n\nหลักฐานจากการค้นเว็บภายนอก (${external.provider}):\n${external.context}\n\nให้ตรวจวันแข่งขันจริงและเทียบผลจากโดเมนอิสระก่อนตอบ ระบุผลของนัดที่แข่งขันจบแล้วล่าสุดเท่านั้น ห้ามใช้วันที่เผยแพร่ข่าวแทนวันที่แข่งขัน ห้ามใช้ผลของทีมอื่นหรือทีมหญิง หากหลักฐานไม่ตรงกันหรือไม่พอ ให้บอกว่ายังยืนยันไม่ได้ และห้ามเดาผล`;
           let answer: string;
           let answerModel = config.aiModel;
           if (provider === "gemini") {
