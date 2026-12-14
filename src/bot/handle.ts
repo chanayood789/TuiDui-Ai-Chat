@@ -13,6 +13,7 @@ import { describeReminder, formatReminderList } from "@/src/reminders/format";
 import { latestAckable, markDone, snoozeReminder } from "@/src/reminders/engine";
 import { formatBkk } from "@/src/time/bangkok";
 import { cleanTaskFromSchedule, parseSchedule } from "@/src/reminders/parse";
+import { parseScheduledReminderAction } from "@/src/reminders/actions";
 
 const PENDING_MS = 10 * 60 * 1000;
 
@@ -183,6 +184,7 @@ async function dispatch(userId: string, text: string, intent: Intent, deps: BotD
       const reminder = await deps.repo.addReminder({
         lineUserId: userId,
         text: intent.draft.text,
+        action: parseScheduledReminderAction(intent.draft.text),
         nextFireAt: intent.draft.nextFireAt,
         recurrence: intent.draft.recurrence,
         hour: intent.draft.hour,
@@ -192,7 +194,8 @@ async function dispatch(userId: string, text: string, intent: Intent, deps: BotD
         urgent: intent.draft.urgent,
       });
       const urgent = reminder.urgent ? "\nโหมดด่วนครับ ถ้ายังไม่กดเรียบร้อย ตุ๋ยดุ้ยจะทวงซ้ำ" : "";
-      return [textMessage(`ตั้งเตือนให้แล้วครับ\n${reminder.text}\n${describeReminder(reminder)}${urgent}`)];
+      const actionNote = reminder.action ? "\nถึงเวลาแล้วจะค้นหาคลิป YouTube ล่าสุดและส่งลิงก์ที่ตรวจสอบได้ให้ครับ" : "";
+      return [textMessage(`ตั้งเตือนให้แล้วครับ\n${reminder.text}\n${describeReminder(reminder)}${actionNote}${urgent}`)];
     }
     case "memory_save": {
       const memory = await deps.repo.addMemory(userId, intent.content);
