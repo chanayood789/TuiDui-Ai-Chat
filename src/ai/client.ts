@@ -47,7 +47,7 @@ export const MIN_EXTRACTED_TEXT = 40;
 export const LIVE_SEARCH_UNAVAILABLE =
   "ตอนนี้ค้นหาข้อมูลสดจากเว็บไม่ได้ชั่วคราวครับ ลองใหม่อีกครั้งในอีกสักครู่นะครับ";
 
-export type SearchSource = "grounding" | LiveSearchSource;
+export type SearchSource = "grounding" | "none";
 
 export type SummaryMode = "text" | "pdf" | "none";
 
