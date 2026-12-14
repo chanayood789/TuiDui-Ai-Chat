@@ -254,17 +254,33 @@ async function searchAssets(deps: BotDeps, userId: string, query: string, kind: 
   return formatHits(`เจอ${label}ครับ`, ranked.map((row) => snippet(row.item)));
 }
 
+async function deleteStoredAsset(deps: BotDeps, userId: string, asset: AssetRecord): Promise<boolean> {
+  if (asset.blobPathname) {
+    const removed = await deps.files.remove?.(asset.blobPathname);
+    if (!removed) return false;
+  }
+  return deps.repo.deleteAsset(userId, asset.id);
+}
+
 async function deleteAssets(deps: BotDeps, userId: string, now: Date, query: string, kind: AssetKind): Promise<LineMessage[]> {
   const assets = (await deps.repo.listAssets(userId)).filter((asset) => asset.kind === kind);
   if (!query || query === "ทั้งหมด") {
-    for (const asset of assets) await deps.repo.deleteAsset(userId, asset.id);
-    return [textMessage(assets.length ? `ลบ${kind === "note" ? "โน้ต" : "รายการ"} ${assets.length} รายการแล้วครับ` : "ไม่มีรายการให้ลบครับ")];
+    let deleted = 0;
+    let failed = 0;
+    for (const asset of assets) {
+      if (await deleteStoredAsset(deps, userId, asset)) deleted += 1;
+      else failed += 1;
+    }
+    if (failed > 0) return [textMessage(`ลบสำเร็จ ${deleted} รายการ แต่ลบไฟล์จากพื้นที่จัดเก็บไม่สำเร็จอีก ${failed} รายการ จึงเก็บรายการเหล่านั้นไว้ในคลังให้ลองใหม่ครับ`)];
+    return [textMessage(assets.length ? `ลบ${kind === "note" ? "โน้ต" : "รายการ"} ${deleted} รายการแล้วครับ` : "ไม่มีรายการให้ลบครับ")];
   }
   const ranked = rankByQuery(assets, query, assetText, 5);
   const picked = await pickOne(deps, userId, now, "delete_asset", ranked, snippet, "ไม่เจอรายการนั้นครับ");
   if (!picked.chosen) return picked.messages;
-  await deps.repo.deleteAsset(userId, picked.chosen.id);
-  return [textMessage(`ลบ "${picked.chosen.title || picked.chosen.filename || "รายการ"}" แล้วครับ`)];
+  const deleted = await deleteStoredAsset(deps, userId, picked.chosen);
+  return [textMessage(deleted
+    ? `ลบ "${picked.chosen.title || picked.chosen.filename || "รายการ"}" แล้วครับ`
+    : "ลบไฟล์จากพื้นที่จัดเก็บไม่สำเร็จครับ รายการยังอยู่ในคลัง ลองใหม่อีกครั้งนะครับ")];
 }
 
 async function searchEverything(deps: BotDeps, userId: string, query: string): Promise<LineMessage[]> {
@@ -328,8 +344,11 @@ async function applyPick(deps: BotDeps, userId: string, pending: Extract<Pending
     return [textMessage(memory ? `ลบความจำ "${memory.content}" แล้วครับ` : "ลบความจำแล้วครับ")];
   }
   const asset = (await deps.repo.listAssets(userId)).find((item) => item.id === id);
-  await deps.repo.deleteAsset(userId, id);
-  return [textMessage(asset ? `ลบ "${asset.title || asset.filename || "รายการ"}" แล้วครับ` : "ลบรายการแล้วครับ")];
+  if (!asset) return [textMessage("ไม่เจอรายการนั้นแล้วครับ")];
+  const deleted = await deleteStoredAsset(deps, userId, asset);
+  return [textMessage(deleted
+    ? `ลบ "${asset.title || asset.filename || "รายการ"}" แล้วครับ`
+    : "ลบไฟล์จากพื้นที่จัดเก็บไม่สำเร็จครับ รายการยังอยู่ในคลัง ลองใหม่อีกครั้งนะครับ")];
 }
 
 async function routeText(userId: string, text: string, deps: BotDeps): Promise<LineMessage[]> {
@@ -374,6 +393,21 @@ export async function handleText(userId: string, rawText: string, deps: BotDeps)
 }
 
 async function wipeUserData(deps: BotDeps, userId: string): Promise<LineMessage[]> {
+  const [assets, user, pendingImage] = await Promise.all([
+    deps.repo.listAssets(userId),
+    deps.repo.ensureUser(userId, { morningSummaryTime: deps.config.morningSummaryDefault }),
+    deps.repo.getPendingImage(userId),
+  ]);
+  const paths = new Set<string>();
+  for (const asset of assets) if (asset.blobPathname) paths.add(asset.blobPathname);
+  if (user.pendingAction?.type === "media") paths.add(user.pendingAction.blobPathname);
+  if (pendingImage?.blobPathname) paths.add(pendingImage.blobPathname);
+  for (const pathname of paths) {
+    const removed = await deps.files.remove?.(pathname);
+    if (!removed) {
+      return [textMessage("ลบข้อมูลทั้งหมดไม่สำเร็จ เพราะลบไฟล์บางรายการจากพื้นที่จัดเก็บไม่ได้ครับ ข้อมูลในคลังยังอยู่ กรุณาลองใหม่อีกครั้ง")];
+    }
+  }
   await deps.repo.wipeUser(userId);
   await deps.repo.ensureUser(userId, { morningSummaryTime: deps.config.morningSummaryDefault });
   return [textMessage("ลบข้อมูลทั้งหมดแล้วครับ ตุ๋ยดุ้ยเริ่มใหม่กับคุณได้เลย")];
