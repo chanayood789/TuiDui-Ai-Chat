@@ -147,7 +147,9 @@ const NON_RESEARCH_REQUEST =
 const CREATIVE_OR_TRANSFORM_REQUEST =
   /^(?:ช่วย)?\s*(?:แต่ง|เขียน|ร่าง|ปรับคำ|เรียบเรียง|แปล|สรุปข้อความ|สรุปไฟล์|สรุปเอกสาร|ย่อข้อความ|แก้ไวยากรณ์|ตรวจคำผิด|คิดแคปชั่น|คิดชื่อ|สร้างเรื่อง|แต่งเรื่อง|เขียนกลอน|เขียนนิยาย)\b/i;
 
-const ANALYSIS_ONLY_REQUEST = /^(?:ช่วย)?\\s*(?:วิเคราะห์|ประเมิน|ตรวจสอบ|อธิบาย)(?:\\s|$)/i;\n\nexport function wantsWebSearch(text: string): boolean {
+const ANALYSIS_ONLY_REQUEST = /^(?:ช่วย)?\s*(?:วิเคราะห์|ประเมิน|ตรวจสอบ|อธิบาย)(?:\s|$)/i;
+
+export function wantsWebSearch(text: string): boolean {
   const value = text.trim();
   if (!value || NON_RESEARCH_REQUEST.test(value) || CREATIVE_OR_TRANSFORM_REQUEST.test(value)) return false;\n  if (ANALYSIS_ONLY_REQUEST.test(value) && !wantsLiveInfo(value) && !EXPLICIT_SEARCH.test(value)) return false;
   // Search by default for substantive questions and requests. Topic keywords are
