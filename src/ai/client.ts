@@ -536,7 +536,7 @@ function freshnessInstruction(query: string): string {
 async function searchExternalWeb(query: string, config: AppConfig, fetchImpl: typeof fetch): Promise<ExternalSearchResult | null> {
   const sportsOrFresh = /(ผลบอล|ผลฟุตบอล|ผลการแข่งขัน|สกอร์|ฟุตบอล|พรีเมียร์ลีก|premier league|ล่าสุด|วันนี้|เมื่อคืน|นัดล่าสุด|เรียลไทม์|real-?time|แมนซิตี้|แมนเชสเตอร์ ซิตี้|manchester city|man city|แมนยู|แมนเชสเตอร์ ยูไนเต็ด|liverpool|ลิเวอร์พูล|arsenal|อาร์เซนอล|chelsea|เชลซี)/i.test(query);
   const datedQuery = sportsOrFresh
-    ? `${query} latest completed first-team match result full-time score actual match date as of ${bangkokDateForSearch()} official report 2026`
+    ? `${query} latest completed first-team match result full-time score actual match date as of ${bangkokDateForSearch()} official report ${bangkokDateForSearch().slice(0, 4)}`
     : query;
   const [tavily, exa] = await Promise.all([
     searchWithTavily(datedQuery, config.tavilyApiKey, fetchImpl),
@@ -609,6 +609,43 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
       });
 
     if (search) {
+      if (isSportsResultsQuery(userText)) {
+        const external = await searchExternalWeb(userText, config, fetchImpl);
+        if (!external || !hasIndependentSportsEvidence(external)) {
+          const message = "ยังยืนยันผลการแข่งขันล่าสุดจากแหล่งข้อมูลอิสระอย่างน้อย 2 แหล่งไม่ได้ครับ จึงไม่ขอเดาผลหรือใช้ข่าวเก่ามาแทน";
+          logAi({ provider: "web-search", model: decision.model, fallback: true, search: false, searchSource: "none" });
+          return external ? withCitations(message, external.sources) : LIVE_SEARCH_UNAVAILABLE;
+        }
+        try {
+          const evidenceSystem = `${input.system}\\n\\n${SEARCH_REPLY_RULES}\\n\\n${freshnessInstruction(userText)}\\n\\nหลักฐานจากการค้นเว็บภายนอก (${external.provider}):\\n${external.context}\\n\\nให้ตรวจวันแข่งขันจริงและเทียบผลจากโดเมนอิสระก่อนตอบ ระบุผลของนัดที่แข่งขันจบแล้วล่าสุดเท่านั้น ห้ามใช้วันที่เผยแพร่ข่าวแทนวันที่แข่งขัน ห้ามใช้ผลของทีมอื่นหรือทีมหญิง หากหลักฐานไม่ตรงกันหรือไม่พอ ให้บอกว่ายังยืนยันไม่ได้ และห้ามเดาผล`;
+          let answer: string;
+          let answerModel = config.aiModel;
+          if (provider === "gemini") {
+            const result = await runGemini(evidenceSystem, false);
+            answer = result.text;
+            answerModel = result.model;
+          } else {
+            answer = await openaiGenerate({
+              provider,
+              apiKey: key,
+              model: config.aiModel,
+              maxOutputTokens: chatTokens,
+              temperature: 0.3,
+              fetchImpl,
+              messages: [
+                { role: "system", content: evidenceSystem },
+                ...input.history.map((turn) => ({ role: turn.role, content: turn.content })),
+                { role: "user", content: userText },
+              ],
+            });
+          }
+          logAi({ provider: external.provider, model: answerModel, fallback: true, search: true, searchSource: "external" });
+          return withCitations(answer, external.sources);
+        } catch (error) {
+          console.error("Sports result verification failed", error instanceof Error ? error.message : "unknown error");
+          return LIVE_SEARCH_UNAVAILABLE;
+        }
+      }
       try {
         const result = await runGemini(`${input.system}\n\n${SEARCH_REPLY_RULES}\n\n${freshnessInstruction(userText)}`, true);
         logAi({
