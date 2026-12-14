@@ -8,6 +8,8 @@ import type { LineGateway } from "@/src/line/types";
 export const SNOOZE_MS = 60 * 60 * 1000;
 export const URGENT_REPING_MS = 15 * 60 * 1000;
 export const URGENT_FOLLOWUPS = 3;
+export const ACTION_MAX_ATTEMPTS = 5;
+export const ACTION_RETRY_DELAYS_MS = [60_000, 5 * 60_000, 15 * 60_000, 30 * 60_000] as const;
 
 export function deliveryKey(reminder: ReminderRecord): string {
   return `${reminder.id}@${reminder.nextFireAt?.toISOString() ?? "none"}`;
@@ -28,6 +30,9 @@ export function snapshot(reminder: ReminderRecord): ReminderPatch {
   return {
     text: reminder.text,
     action: reminder.action ?? null,
+    actionAttempts: reminder.actionAttempts ?? 0,
+    actionLastError: reminder.actionLastError ?? null,
+    actionResult: reminder.actionResult ?? null,
     nextFireAt: reminder.nextFireAt,
     recurrence: reminder.recurrence,
     hour: reminder.hour,
@@ -90,19 +95,65 @@ export async function runDueReminders(input: {
       continue;
     }
     const previous = snapshot(reminder);
+    let notice;
+    let actionResult: string | null = null;
+    if (reminder.action) {
+      try {
+        actionResult = reminder.actionResult ?? await (input.executeAction
+          ? input.executeAction(reminder.action)
+          : Promise.reject(new Error("Scheduled action executor is unavailable")));
+        await input.repo.updateReminder(reminder.id, { actionResult, actionLastError: null });
+        notice = textMessage(actionResult);
+      } catch (error) {
+        const attempts = (reminder.actionAttempts ?? 0) + 1;
+        const terminal = attempts >= ACTION_MAX_ATTEMPTS;
+        const retryDelay = ACTION_RETRY_DELAYS_MS[Math.min(attempts - 1, ACTION_RETRY_DELAYS_MS.length - 1)]!;
+        const message = error instanceof Error ? error.message : String(error);
+        await input.repo.updateReminder(reminder.id, {
+          actionAttempts: attempts,
+          actionLastError: message.slice(0, 500),
+          actionResult: null,
+          nextFireAt: terminal ? null : new Date(input.now.getTime() + retryDelay),
+          status: terminal ? "done" : "active",
+        });
+        failed += 1;
+        if (terminal) {
+          try {
+            await input.line.push(reminder.lineUserId, [textMessage(
+              "ขออภัยครับ ผมลองค้นหางานที่ตั้งเวลาไว้อย่างปลอดภัยครบ 5 ครั้งแล้ว แต่ยังยืนยันผลลัพธ์ไม่ได้ จึงหยุดลองอัตโนมัติเพื่อไม่ให้เรียก AI ซ้ำไม่สิ้นสุดครับ"
+            )]);
+            sent += 1;
+          } catch (pushError) {
+            console.error("scheduled action final notice failed", reminder.id, pushError instanceof Error ? pushError.message : pushError);
+          }
+        } else {
+          await input.repo.releaseDelivery(key);
+        }
+        console.error("scheduled action attempt failed", reminder.id, attempts, message);
+        continue;
+      }
+    } else {
+      notice = reminderNotice(reminder, input.now);
+    }
+
     try {
-      const notice = reminder.action
-        ? textMessage(await (input.executeAction
-            ? input.executeAction(reminder.action)
-            : Promise.reject(new Error("Scheduled action executor is unavailable"))))
-        : reminderNotice(reminder, input.now);
       const next = afterFire(reminder, input.now);
-      await input.repo.updateReminder(reminder.id, next);
+      await input.repo.updateReminder(reminder.id, {
+        ...next,
+        actionAttempts: 0,
+        actionLastError: null,
+        actionResult: null,
+      });
       await input.line.push(reminder.lineUserId, [notice]);
       sent += 1;
     } catch (error) {
       failed += 1;
-      await input.repo.updateReminder(reminder.id, previous);
+      await input.repo.updateReminder(reminder.id, {
+        ...previous,
+        ...(reminder.action && actionResult
+          ? { actionResult, actionLastError: null, nextFireAt: new Date(input.now.getTime() + 60_000) }
+          : {}),
+      });
       await input.repo.releaseDelivery(key);
       console.error("reminder push failed", reminder.id, error instanceof Error ? error.message : error);
     }
