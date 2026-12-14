@@ -417,7 +417,8 @@ describe("reference formatting", () => {
   it("omits a copy-paste reference block when nothing was found", () => {
     const text = formatLiveSearchContext([], NOW);
     expect(text).toContain("ผลการค้นหา");
-    expect(text).toContain("ห้ามเขียนส่วนอ้างอิงท้ายคำตอบ");
+    expect(text).toContain("ห้ามเขียนรายการ URL หรือหัวข้อแหล่งอ้างอิงเอง");
+    expect(text).toContain("ผลฟุตบอลต้องมีหลักฐานจากอย่างน้อย 2 เว็บไซต์อิสระ");
     expect(text).not.toContain("แหล่งอ้างอิง:");
     expect(text).not.toContain("ต่อท้ายคำตอบด้วยแหล่งอ้างอิง");
   });
