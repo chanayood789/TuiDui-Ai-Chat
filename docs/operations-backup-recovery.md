@@ -8,7 +8,7 @@
 
 ## Operations dashboard API
 
-Open `/admin/ops`, enter `CRON_SECRET` in the password field, then load the dashboard. The underlying `GET /api/admin/ops` also accepts `Authorization: Bearer $CRON_SECRET` (or `x-cron-secret`). It returns the last 50 operational events, counts for the last hour, the latest Cron run, and integration readiness. Never put the Cron secret in a URL or browser query string.
+Open `/admin/ops`, enter `MONITORING_PASSWORD` in the password field, then load the dashboard. The underlying `GET /api/admin/ops` also accepts `Authorization: Bearer $MONITORING_PASSWORD`. It returns the last 50 operational events, counts for the last hour, the latest Cron run, and integration readiness. Never put the Cron secret in a URL or browser query string.
 
 Cron execution records contain only aggregate counts, duration, and status. They do not store LINE user IDs, message text, API keys, or tokens. Records older than 30 days are pruned. AI provider/model/search-source records continue to be emitted as structured Vercel runtime logs with scope `tuidui.ai`.
 
