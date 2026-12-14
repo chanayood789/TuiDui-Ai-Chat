@@ -1,13 +1,49 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { GET } from "@/app/api/health/route";
+import { GET as readyGET } from "@/app/api/health/ready/route";
+import { checkDatabaseConnection } from "@/src/db/postgres";
 import { SCHEMA_STATEMENTS } from "@/src/db/schema";
 
+vi.mock("@/src/db/postgres", () => ({ checkDatabaseConnection: vi.fn() }));
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.clearAllMocks();
+});
+
 describe("health and deployment guards", () => {
-  it("returns the tuidui health payload", async () => {
+  it("returns the tuidui liveness payload", async () => {
     const response = GET();
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true, service: "tuidui" });
+  });
+
+  it("returns ready only when PostgreSQL responds to a read-only probe", async () => {
+    vi.stubEnv("DATABASE_URL", "postgres://example.invalid/tuidui");
+    vi.mocked(checkDatabaseConnection).mockResolvedValue(undefined);
+
+    const response = await readyGET();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      ok: true,
+      service: "tuidui",
+      checks: { database: "ok" },
+    });
+    expect(checkDatabaseConnection).toHaveBeenCalledWith("postgres://example.invalid/tuidui");
+  });
+
+  it("returns 503 when PostgreSQL is unavailable", async () => {
+    vi.stubEnv("DATABASE_URL", "postgres://example.invalid/tuidui");
+    vi.mocked(checkDatabaseConnection).mockRejectedValue(new Error("database unavailable"));
+
+    const response = await readyGET();
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({
+      ok: false,
+      service: "tuidui",
+      checks: { database: "error" },
+    });
   });
 
   it("creates tables idempotently and schedules daily Hobby crons", () => {
