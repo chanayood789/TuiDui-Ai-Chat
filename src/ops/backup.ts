@@ -67,11 +67,21 @@ export async function runDailyDatabaseBackup(config: AppConfig, now = new Date()
   try {
     const tables: Record<string, unknown[]> = {};
     let rawBytes = 0;
-    for (const table of BACKUP_TABLES) {
-      const result = await pool.query(`SELECT * FROM ${table}`);
-      tables[table] = result.rows;
-      rawBytes += Buffer.byteLength(JSON.stringify(result.rows));
-      if (rawBytes > MAX_RAW_BYTES) throw new Error("database backup exceeds the 40 MB safety limit");
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+      for (const table of BACKUP_TABLES) {
+        const result = await client.query(`SELECT * FROM ${table}`);
+        tables[table] = result.rows;
+        rawBytes += Buffer.byteLength(JSON.stringify(result.rows));
+        if (rawBytes > MAX_RAW_BYTES) throw new Error("database backup exceeds the 40 MB safety limit");
+      }
+      await client.query("COMMIT");
+    } catch (snapshotError) {
+      await client.query("ROLLBACK");
+      throw snapshotError;
+    } finally {
+      client.release();
     }
     const snapshot = Buffer.from(JSON.stringify({
       format: "tuidui-postgres-json-v1",
