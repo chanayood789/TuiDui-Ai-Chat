@@ -151,7 +151,8 @@ const ANALYSIS_ONLY_REQUEST = /^(?:ช่วย)?\s*(?:วิเคราะห�
 
 export function wantsWebSearch(text: string): boolean {
   const value = text.trim();
-  if (!value || NON_RESEARCH_REQUEST.test(value) || CREATIVE_OR_TRANSFORM_REQUEST.test(value)) return false;\n  if (ANALYSIS_ONLY_REQUEST.test(value) && !wantsLiveInfo(value) && !EXPLICIT_SEARCH.test(value)) return false;
+  if (!value || NON_RESEARCH_REQUEST.test(value) || CREATIVE_OR_TRANSFORM_REQUEST.test(value)) return false;
+  if (ANALYSIS_ONLY_REQUEST.test(value) && !wantsLiveInfo(value) && !EXPLICIT_SEARCH.test(value)) return false;
   // Search by default for substantive questions and requests. Topic keywords are
   // only hints; factual requests must not be missed just because the topic is new.
   return EXPLICIT_SEARCH.test(value) || wantsLiveInfo(value) || value.length >= 12 || /[?？]/.test(value);
