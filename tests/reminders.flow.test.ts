@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { handlePostback, handleText } from "@/src/bot/handle";
 import { REMINDER_HONESTY_RULES } from "@/src/bot/persona";
 import { runDueReminders } from "@/src/reminders/engine";
+import { parseScheduledReminderAction } from "@/src/reminders/actions";
 import { bkkDateTime } from "@/src/time/bangkok";
 import { NOW, createTestDeps, plain } from "./helpers";
 
@@ -211,6 +212,53 @@ describe("reminder done and snooze flow", () => {
     const listed = await handleText("U1", "มีเตือนอะไรบ้าง", ctx.deps);
     expect(plain(listed)).toContain("ปิดเตา");
     expect(plain(listed)).toContain("ทดสอบการ์ดใหม่");
+  });
+
+  it("stores and executes a delayed latest-YouTube action exactly once", async () => {
+    const ctx = createTestDeps(NOW);
+    const text = "อีก 10 นาทีส่งลิงก์ใน YouTube รายการ I Want to Believe ตอนล่าสุดมาให้";
+    const created = await handleText("U1", text, ctx.deps);
+    expect(plain(created)).toContain("ค้นหาคลิป YouTube ล่าสุด");
+    const reminder = (await ctx.repo.listReminders("U1"))[0];
+    expect(reminder?.action).toEqual({ type: "youtube_latest", query: "I Want to Believe" });
+    expect(parseScheduledReminderAction("ส่งลิงก์ YouTube รายการ I Want to Believe ตอนล่าสุด")).toEqual({
+      type: "youtube_latest",
+      query: "I Want to Believe",
+    });
+
+    ctx.setNow(new Date(NOW.getTime() + 11 * 60_000));
+    const executeAction = async () => "คลิปล่าสุดที่ตรวจสอบแล้ว\\nhttps://www.youtube.com/watch?v=abcdefghijk";
+    const first = await runDueReminders({ repo: ctx.repo, line: ctx.line, now: ctx.deps.now(), executeAction });
+    const second = await runDueReminders({ repo: ctx.repo, line: ctx.line, now: ctx.deps.now(), executeAction });
+    expect(first).toEqual({ sent: 1, skipped: 0, failed: 0 });
+    expect(second).toEqual({ sent: 0, skipped: 0, failed: 0 });
+    expect(ctx.line.pushed).toHaveLength(1);
+    expect(plain(ctx.line.pushed[0]?.messages ?? [])).toContain("https://www.youtube.com/watch?v=abcdefghijk");
+  });
+
+  it("keeps a scheduled action pending when its search cannot be verified", async () => {
+    const ctx = createTestDeps(NOW);
+    await ctx.repo.addReminder({
+      lineUserId: "U1",
+      text: "ส่งลิงก์ YouTube รายการ I Want to Believe ตอนล่าสุด",
+      action: { type: "youtube_latest", query: "I Want to Believe" },
+      nextFireAt: new Date(NOW.getTime() - 1000),
+      recurrence: null,
+      hour: 9,
+      minute: 0,
+      weekday: null,
+      dayOfMonth: null,
+      urgent: false,
+    });
+    const result = await runDueReminders({
+      repo: ctx.repo,
+      line: ctx.line,
+      now: NOW,
+      executeAction: async () => { throw new Error("not verified"); },
+    });
+    expect(result).toEqual({ sent: 0, skipped: 0, failed: 1 });
+    expect(ctx.line.pushed).toHaveLength(0);
+    expect((await ctx.repo.getReminder((await ctx.repo.listReminders("U1"))[0]!.id))?.nextFireAt?.getTime()).toBe(NOW.getTime() - 1000);
   });
 
   it("claims each delivery key only once", async () => {
