@@ -1,5 +1,6 @@
 export type Recurrence = "daily" | "weekly" | "monthly";
 export type ReminderStatus = "active" | "done" | "cancelled";
+export type ScheduledReminderAction = { type: "youtube_latest"; query: string };
 export type AssetKind = "note" | "image" | "file";
 export type AiMode = "auto" | "fast" | "deep";
 export type TalkTone = "friendly" | "close" | "bestie";
@@ -75,6 +76,7 @@ export interface ReminderRecord {
   id: string;
   lineUserId: string;
   text: string;
+  action?: ScheduledReminderAction | null;
   nextFireAt: Date | null;
   recurrence: Recurrence | null;
   hour: number;
@@ -93,6 +95,7 @@ export interface ReminderRecord {
 export interface NewReminder {
   lineUserId: string;
   text: string;
+  action?: ScheduledReminderAction | null;
   nextFireAt: Date | null;
   recurrence: Recurrence | null;
   hour: number;
@@ -104,6 +107,7 @@ export interface NewReminder {
 
 export interface ReminderPatch {
   text?: string;
+  action?: ScheduledReminderAction | null;
   nextFireAt?: Date | null;
   recurrence?: Recurrence | null;
   hour?: number;
