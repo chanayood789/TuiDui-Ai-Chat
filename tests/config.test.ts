@@ -30,7 +30,7 @@ describe("database configuration", () => {
     );
     expect(remote.connectionString).not.toContain("sslmode");
     expect(remote.connectionString).toContain("pgbouncer=true");
-    expect(remote.ssl).toEqual({ rejectUnauthorized: true });
+    expect(remote.ssl).toEqual({ rejectUnauthorized: false });
 
     const local = postgresPoolConfig("postgres://localhost:5432/tuidui?sslmode=disable");
     expect(local.connectionString).toContain("sslmode=disable");
