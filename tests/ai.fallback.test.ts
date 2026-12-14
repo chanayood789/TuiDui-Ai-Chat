@@ -900,4 +900,56 @@ describe("gemini multi-key failover", () => {
     expect(disabled.enabled).toBe(false);
     await expect(disabled.chat({ system: "sys", history: [], user: "สวัสดี" })).rejects.toThrow(/not configured/);
   });
+  it("cross-checks the latest result for a named football team with Tavily and Exa", async () => {
+    const seen: string[] = [];
+    const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+      const href = String(url);
+      seen.push(href);
+      if (href.includes("api.tavily.com/search")) {
+        return jsonResponse({
+          results: [{
+            title: "Manchester City official match report",
+            url: "https://www.mancity.com/news/mens/man-city-chelsea-report",
+            content: "Premier League, 12 December 2026: Manchester City drew 3-3 with Chelsea.",
+            published_date: "2026-12-12",
+          }],
+        });
+      }
+      if (href.includes("api.exa.ai/search")) {
+        return jsonResponse({
+          results: [{
+            title: "Premier League match report",
+            url: "https://www.premierleague.com/en/news/man-city-chelsea",
+            highlights: ["12 December 2026: Manchester City 3-3 Chelsea, full time."],
+            publishedDate: "2026-12-12",
+          }],
+        });
+      }
+      const body = JSON.parse(String(init?.body)) as {
+        tools?: unknown;
+        systemInstruction?: { parts?: Array<{ text?: string }> };
+      };
+      expect(body.tools).toBeUndefined();
+      expect(body.systemInstruction?.parts?.[0]?.text).toContain("อย่างน้อย 2 แหล่ง");
+      expect(body.systemInstruction?.parts?.[0]?.text).toContain("12 December 2026");
+      return ok("แมนเชสเตอร์ ซิตี้เสมอเชลซี 3-3 ในพรีเมียร์ลีก วันที่ 12 ธันวาคม 2026");
+    });
+    const ai = createAiClient(
+      geminiConfig({ TAVILY_API_KEY: "tavily-test-key", EXA_API_KEY: "exa-test-key" }),
+      fetchImpl as typeof fetch,
+    );
+    const answer = await ai.chat({
+      system: "sys",
+      history: [],
+      user: "แมนซิตี้แข่งล่าสุดผลเท่าไหร่",
+      aiMode: "fast",
+      webSearchEnabled: true,
+    });
+    expect(answer).toContain("3-3");
+    expect(answer).toContain("https://www.mancity.com/news/mens/man-city-chelsea-report");
+    expect(answer).toContain("https://www.premierleague.com/en/news/man-city-chelsea");
+    expect(seen.some((url) => url.includes("api.tavily.com/search"))).toBe(true);
+    expect(seen.some((url) => url.includes("api.exa.ai/search"))).toBe(true);
+  });
+
 });
