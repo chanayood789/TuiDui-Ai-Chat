@@ -28,7 +28,7 @@ export async function GET(request: Request): Promise<Response> {
         lineConfigured: Boolean(config.lineChannelSecret && config.lineChannelAccessToken),
         aiConfigured: deps.ai.enabled,
         searchConfigured: Boolean(config.geminiApiKeys.length || config.tavilyApiKey || config.exaApiKey),
-        backupConfigured: false,
+        backupConfigured: Boolean(config.backupEncryptionKey && config.r2AccountId && config.r2AccessKeyId && config.r2SecretAccessKey && config.r2BucketName),
       },
       summary,
       events,
