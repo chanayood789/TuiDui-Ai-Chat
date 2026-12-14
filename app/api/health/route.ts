@@ -19,7 +19,7 @@ export async function GET(): Promise<Response> {
     await checkDatabaseConnection(config.databaseUrl);
     checks.database.ok = true;
   } catch (error) {
-    checks.database.detail = error instanceof Error ? error.message.slice(0, 160) : "database probe failed";
+    checks.database.detail = "connection_failed";
   }
   const ok = checks.database.ok;
   const degraded = Object.entries(checks).some(([key, value]) => key !== "database" && !value.ok);
