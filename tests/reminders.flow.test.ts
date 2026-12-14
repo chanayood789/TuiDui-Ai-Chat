@@ -274,6 +274,45 @@ describe("reminder done and snooze flow", () => {
     expect(retried?.nextFireAt?.getTime()).toBe(NOW.getTime() + 60_000 + 5 * 60_000);
   });
 
+  it("reuses a verified action result when LINE delivery fails", async () => {
+    const ctx = createTestDeps(NOW);
+    const reminder = await ctx.repo.addReminder({
+      lineUserId: "U1",
+      text: "ส่งลิงก์คลิป YouTube ล่าสุด",
+      action: { type: "youtube_latest", query: "I Want to Believe" },
+      nextFireAt: new Date(NOW.getTime() - 1000),
+      recurrence: null,
+      hour: 10,
+      minute: 0,
+      weekday: null,
+      dayOfMonth: null,
+      urgent: false,
+    });
+    let searches = 0;
+    const push = ctx.line.push.bind(ctx.line);
+    ctx.line.push = async () => { throw new Error("LINE unavailable"); };
+    await runDueReminders({
+      repo: ctx.repo,
+      line: ctx.line,
+      now: NOW,
+      executeAction: async () => { searches += 1; return "verified YouTube link"; },
+    });
+    const pending = await ctx.repo.getReminder(reminder.id);
+    expect(pending?.actionResult).toBe("verified YouTube link");
+    expect(pending?.nextFireAt?.getTime()).toBe(NOW.getTime() + 60_000);
+    ctx.line.push = push;
+    ctx.setNow(new Date(NOW.getTime() + 60_000));
+    const retried = await runDueReminders({
+      repo: ctx.repo,
+      line: ctx.line,
+      now: ctx.deps.now(),
+      executeAction: async () => { searches += 1; return "unexpected second search"; },
+    });
+    expect(retried).toEqual({ sent: 1, skipped: 0, failed: 0 });
+    expect(searches).toBe(1);
+    expect(ctx.line.pushed).toHaveLength(1);
+    expect(plain(ctx.line.pushed[0]?.messages ?? [])).toContain("verified YouTube link");
+  });
   it("claims each delivery key only once", async () => {
     const ctx = createTestDeps(NOW);
     expect(await ctx.repo.claimDelivery("rem@time", "rem")).toBe(true);
