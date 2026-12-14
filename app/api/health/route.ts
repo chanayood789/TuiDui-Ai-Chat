@@ -24,7 +24,8 @@ export async function GET(): Promise<Response> {
   }
   const line = await checkLineApi(config.lineChannelAccessToken);
   checks.line.ok = line.ok && Boolean(config.lineChannelSecret);
-  if (!config.lineChannelSecret) checks.line.detail = "missing_channel_secret";\n  else if (line.status !== undefined && !line.ok) checks.line.detail = "http_" + line.status;
+  if (!config.lineChannelSecret) checks.line.detail = "missing_channel_secret";
+  else if (line.status !== undefined && !line.ok) checks.line.detail = "http_" + line.status;
   const ok = checks.database.ok;
   const degraded = Object.entries(checks).some(([key, value]) => key !== "database" && !value.ok);
   return Response.json({
