@@ -654,7 +654,12 @@ export function parseReminder(text: string, now: Date): ParseReminderResult {
   if (isNonCreateReminderMention(normalized) || EDIT_OR_CANCEL_PREFIX.test(normalized)) return { kind: "none" };
   const cued = hasCue(normalized);
   const schedule = parseSchedule(normalized, now);
-  if (!cued && !schedule?.recurrence) return { kind: "none" };
+  // Natural delayed actions such as "อีก 10 นาทีส่งลิงก์..." imply a reminder
+  // even when the user does not explicitly say "เตือน". Keep this narrow:
+  // require a relative-time phrase and an explicit action verb.
+  const implicitRelativeCue = bestRelative(collectRelative(normalized)) != null
+    && /(?:ส่ง|โทร|ทัก|ซื้อ|จ่าย|เช็ก|ตรวจ|เปิด|ปิด|กิน|รับ|ไปรับ|ไปส่ง|ประชุม|เริ่ม|หยุด|บันทึก|สำรอง|อัปเดต|ทำ|ส่งงาน|ยื่น|จอง)/.test(normalized);
+  if (!cued && !schedule?.recurrence && !implicitRelativeCue) return { kind: "none" };
   const urgent = isUrgentText(normalized);
   const removable = [...cueSpans(normalized), ...urgentSpans(normalized), ...(schedule?.spans ?? [])];
   const task = cleanTask(cutSpans(normalized, removable)) || "เตือนความจำ";
