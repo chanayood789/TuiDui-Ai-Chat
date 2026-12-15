@@ -127,8 +127,8 @@ export function enforceMaleVoice(text: string, tone: TalkTone, nickname?: string
   // Enforce the selected friendly/close style even when older chat history contains slang.
   const userReference = nickname?.trim() || "คุณ";
   return voicedText
-    .replace(/(?<![\p{L}\p{N}_])(?:มึง|มรึง)(?![\p{L}\p{N}_])/gu, userReference)
-    .replace(/(?<![\p{L}\p{N}_])(?:กู|กรู)(?![\p{L}\p{N}_])/gu, "ตุ๋ยดุ้ย");
+    .replace(/มึง|มรึง/gu, userReference)
+    .replace(/กู|กรู/gu, "ตุ๋ยดุ้ย");
 }
 
 export function buildSystemPrompt(input: {
