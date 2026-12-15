@@ -31,7 +31,11 @@ export async function handleCronRequest(input: {
             repo: input.deps.repo,
             line: input.deps.line,
             now,
-            executeAction: (action) => executeScheduledReminderAction(action, input.deps.ai),
+            executeAction: async (action, lineUserId) => executeScheduledReminderAction(
+              action,
+              input.deps.ai,
+              await input.deps.repo.recentMessages(lineUserId, 16),
+            ),
           })
         : await runMorningSummaries({ repo: input.deps.repo, line: input.deps.line, now });
     let backup: { status: string; reason?: string; pathname?: string; bytes?: number; pruned?: number } | null = null;

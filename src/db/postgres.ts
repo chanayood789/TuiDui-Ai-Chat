@@ -88,7 +88,23 @@ function mapReminder(row: QueryResultRow): ReminderRecord {
     id: String(row.id),
     lineUserId: String(row.line_user_id),
     text: String(row.text),
-    action: (() => { const value = typeof row.action === "string" ? JSON.parse(row.action) as unknown : row.action; if (value && typeof value === "object" && "type" in value && (value as ScheduledReminderAction).type === "youtube_latest" && typeof (value as ScheduledReminderAction).query === "string") return value as ScheduledReminderAction; return null; })(),
+    action: (() => {
+      let value: unknown = row.action;
+      if (typeof value === "string") {
+        try { value = JSON.parse(value) as unknown; } catch { return null; }
+      }
+      if (!value || typeof value !== "object" || !("type" in value)) return null;
+      const candidate = value as Record<string, unknown>;
+      if ((candidate.type === "youtube_latest" || candidate.type === "sports_latest_result") &&
+          typeof candidate.query === "string" && candidate.query.length > 0) {
+        return candidate as ScheduledReminderAction;
+      }
+      if (candidate.type === "assistant_task" && typeof candidate.instruction === "string" &&
+          candidate.instruction.length > 0) {
+        return candidate as ScheduledReminderAction;
+      }
+      return null;
+    })(),
     actionAttempts: Number(row.action_attempts ?? 0),
     actionLastError: (row.action_last_error as string | null) ?? null,
     actionResult: (row.action_result as string | null) ?? null,

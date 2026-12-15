@@ -14,6 +14,12 @@ export function parseScheduledReminderAction(text: string): ScheduledReminderAct
     const query = text.replace(/^(?:ช่วย)?\s*(?:ส่ง|บอก|รายงาน|แจ้ง)\s*/i, "").replace(/\s*(?:มาให้หน่อย|มาให้|ให้หน่อย|หน่อย|มา|ด้วยนะครับ|ด้วยครับ|ด้วย)$/i, "").trim();
     if (query.length >= 4 && query.length <= 240) return { type: "sports_latest_result", query };
   }
+  // General executable tasks: keep ordinary personal reminders (call, buy, pay, eat, etc.) as reminders.
+  // Require a concrete information/delivery verb so a broad phrase is not silently executed.
+  const executableIntent = /(?:ให้\s*)?(?:ส่ง\s*(?:ลิงก์|link|ข้อมูล|รายงาน|สรุป|ผล|ข่าว|ไฟล์)|ค้นหา|หาข้อมูล|สรุป(?:ข่าว|ข้อมูล|เรื่อง)|รายงาน(?:ข่าว|ผล|ข้อมูล)|ตรวจสอบข้อมูล|เช็กข้อมูล|เปรียบเทียบ)/i;
+  if (executableIntent.test(text) && text.trim().length >= 5 && text.trim().length <= 500) {
+    return { type: "assistant_task", instruction: text.trim().replace(/^ให้\s*/i, "") };
+  }
   return null;
 }
 
@@ -43,8 +49,22 @@ async function verifyVideo(id: string, query: string): Promise<{ title: string; 
 export async function executeScheduledReminderAction(
   action: ScheduledReminderAction,
   ai: AiClient,
+  history: Array<{ role: "user" | "assistant"; content: string }> = [],
 ): Promise<string> {
   if (!ai.enabled) throw new Error("AI search is unavailable");
+  if (action.type === "assistant_task") {
+    const answer = await ai.chat({
+      system: "คุณคือผู้ช่วยที่ต้องทำคำสั่งตามเวลาที่ผู้ใช้ตั้งไว้ให้สำเร็จ ใช้ประวัติสนทนาที่ให้มาเพื่อค้นหาข้อมูลเดิม เช่น ลิงก์ประชุม ห้ามแต่ง URL ลิงก์ ตัวเลข หรือข้อเท็จจริงขึ้นเอง หากข้อมูลที่จำเป็นไม่มีในประวัติหรือค้นหายืนยันไม่ได้ ให้บอกตรงๆ ว่าขาดข้อมูลอะไรและขอให้ผู้ใช้ส่งข้อมูลนั้นอีกครั้ง อย่าตอบว่าทำการส่งไปยังบุคคลหรือระบบภายนอกแล้ว หากคุณทำได้เพียงส่งผลลัพธ์กลับใน LINE ให้ระบุผลลัพธ์นั้นอย่างชัดเจน สำหรับข้อมูลปัจจุบันให้ใช้ web search และแนบแหล่งอ้างอิงอย่างน้อย 2 แหล่งเมื่อทำได้",
+      history: history.slice(-16),
+      user: action.instruction,
+      aiMode: "deep",
+      webSearchEnabled: true,
+    });
+    if (answer.trim() === LIVE_SEARCH_UNAVAILABLE || answer.includes("ค้นหาข้อมูลสดจากเว็บไม่ได้")) {
+      throw new Error("Live search is temporarily unavailable");
+    }
+    return answer;
+  }
   if (action.type === "sports_latest_result") {
     const answer = await ai.chat({
       system: "คุณเป็นผู้ช่วยรายงานผลฟุตบอลจากข้อมูลสดเท่านั้น ต้องตรวจผลการแข่งขันของทีมที่ผู้ใช้ระบุจากแหล่งข้อมูลเว็บอย่างน้อย 2 แหล่งที่เป็นอิสระกัน ตรวจวันแข่งขันและเลือกเฉพาะนัดล่าสุดที่แข่งจบแล้ว ระบุคู่แข่ง สกอร์ รายการ และวันที่แข่ง พร้อมแหล่งอ้างอิง ห้ามเดาหรือใช้ข่าวเก่าแทนผลล่าสุด หากยืนยันไม่ได้ให้บอกตรงๆ",

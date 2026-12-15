@@ -198,7 +198,9 @@ async function dispatch(userId: string, text: string, intent: Intent, deps: BotD
         ? "\nถึงเวลาแล้วจะค้นหาคลิป YouTube ล่าสุดและส่งลิงก์ที่ตรวจสอบได้ให้ครับ"
         : reminder.action?.type === "sports_latest_result"
           ? "\nถึงเวลาแล้วจะค้นหาผลการแข่งขันล่าสุดจากเว็บและส่งผลพร้อมแหล่งอ้างอิงให้ครับ"
-          : "";
+          : reminder.action?.type === "assistant_task"
+            ? "\nถึงเวลาแล้วจะลงมือทำตามคำสั่ง โดยใช้ข้อมูลจากบทสนทนาที่เกี่ยวข้องและจะไม่แต่งข้อมูลขึ้นเองครับ"
+            : "";
       return [textMessage(`ตั้งเตือนให้แล้วครับ\n${reminder.text}\n${describeReminder(reminder)}${actionNote}${urgent}`)];
     }
     case "memory_save": {

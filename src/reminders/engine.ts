@@ -81,7 +81,7 @@ export async function runDueReminders(input: {
   repo: Repository;
   line: LineGateway;
   now: Date;
-  executeAction?: (action: ScheduledReminderAction) => Promise<string>;
+  executeAction?: (action: ScheduledReminderAction, lineUserId: string) => Promise<string>;
 }): Promise<{ sent: number; skipped: number; failed: number }> {
   const due = await input.repo.listDueReminders(input.now);
   let sent = 0;
@@ -100,7 +100,7 @@ export async function runDueReminders(input: {
     if (reminder.action) {
       try {
         const verifiedResult: string = reminder.actionResult ?? await (input.executeAction
-          ? input.executeAction(reminder.action)
+          ? input.executeAction(reminder.action, reminder.lineUserId)
           : Promise.reject(new Error("Scheduled action executor is unavailable")));
         actionResult = verifiedResult;
         await input.repo.updateReminder(reminder.id, { actionResult: verifiedResult, actionLastError: null });
