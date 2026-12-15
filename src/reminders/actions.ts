@@ -1,14 +1,20 @@
 import type { ScheduledReminderAction } from "@/src/db/types";
-import type { AiClient } from "@/src/ai/client";
+import { LIVE_SEARCH_UNAVAILABLE, type AiClient } from "@/src/ai/client";
 
 export function parseScheduledReminderAction(text: string): ScheduledReminderAction | null {
-  if (!/youtube|ยูทูบ/i.test(text) || !/ล่าสุด|ตอนล่าสุด/i.test(text) || !/ส่งลิงก์|ส่ง link|ส่งคลิป/i.test(text)) {
-    return null;
+  if (/youtube|ยูทูบ/i.test(text) && /ล่าสุด|ตอนล่าสุด/i.test(text) && /ส่งลิงก์|ส่ง link|ส่งคลิป/i.test(text)) {
+    const match = /(?:youtube|ยูทูบ)\s*(?:รายการ)?\s+(.+?)\s*(?:ตอนล่าสุด|ล่าสุด)/i.exec(text);
+    const query = match?.[1]?.replace(/^รายการ\s*/i, "").trim();
+    if (query && query.length >= 3 && query.length <= 100) return { type: "youtube_latest", query };
   }
-  const match = /(?:youtube|ยูทูบ)\s*(?:รายการ)?\s+(.+?)\s*(?:ตอนล่าสุด|ล่าสุด)/i.exec(text);
-  const query = match?.[1]?.replace(/^รายการ\s*/i, "").trim();
-  if (!query || query.length < 3 || query.length > 100) return null;
-  return { type: "youtube_latest", query };
+
+  const namedTeam = /(แมนซิตี้|แมนเชสเตอร์ ซิตี้|manchester city|man city|แมนยู|แมนเชสเตอร์ ยูไนเต็ด|manchester united|man united|ลิเวอร์พูล|liverpool|อาร์เซนอล|arsenal|เชลซี|chelsea|ลีดส์|leeds|สเปอร์ส|ท็อตแนม|tottenham|spurs|นิวคาสเซิล|newcastle|ไบรท์ตัน|brighton|แอสตัน วิลล่า|aston villa|เวสต์แฮม|west ham|เอฟเวอร์ตัน|everton|ฟูแล่ม|fulham|เบรนท์ฟอร์ด|brentford)/i.test(text);
+  const resultIntent = /(ผลการแข่งขัน|ผลแข่ง|ผลบอล|สกอร์|ล่าสุด|นัดล่าสุด|ผล)/i.test(text);
+  if (namedTeam && resultIntent && /ส่ง|บอก|รายงาน|แจ้ง/i.test(text)) {
+    const query = text.replace(/^(?:ช่วย)?\s*(?:ส่ง|บอก|รายงาน|แจ้ง)\s*/i, "").replace(/\s*(?:มาให้หน่อย|มาให้|ให้หน่อย|หน่อย|มา|ด้วยนะครับ|ด้วยครับ|ด้วย)$/i, "").trim();
+    if (query.length >= 4 && query.length <= 240) return { type: "sports_latest_result", query };
+  }
+  return null;
 }
 
 function youtubeVideoIds(answer: string): string[] {
@@ -38,8 +44,21 @@ export async function executeScheduledReminderAction(
   action: ScheduledReminderAction,
   ai: AiClient,
 ): Promise<string> {
-  if (action.type !== "youtube_latest") throw new Error("Unsupported scheduled action");
   if (!ai.enabled) throw new Error("AI search is unavailable");
+  if (action.type === "sports_latest_result") {
+    const answer = await ai.chat({
+      system: "คุณเป็นผู้ช่วยรายงานผลฟุตบอลจากข้อมูลสดเท่านั้น ต้องตรวจผลการแข่งขันของทีมที่ผู้ใช้ระบุจากแหล่งข้อมูลเว็บอย่างน้อย 2 แหล่งที่เป็นอิสระกัน ตรวจวันแข่งขันและเลือกเฉพาะนัดล่าสุดที่แข่งจบแล้ว ระบุคู่แข่ง สกอร์ รายการ และวันที่แข่ง พร้อมแหล่งอ้างอิง ห้ามเดาหรือใช้ข่าวเก่าแทนผลล่าสุด หากยืนยันไม่ได้ให้บอกตรงๆ",
+      history: [],
+      user: action.query,
+      aiMode: "deep",
+      webSearchEnabled: true,
+    });
+    if (answer.trim() === LIVE_SEARCH_UNAVAILABLE || answer.includes("ค้นหาข้อมูลสดจากเว็บไม่ได้")) {
+      throw new Error("Live sports search is temporarily unavailable");
+    }
+    return answer;
+  }
+  if (action.type !== "youtube_latest") throw new Error("Unsupported scheduled action");
   const answer = await ai.chat({
     system: "คุณเป็นผู้ช่วยค้นหาวิดีโอ YouTube เท่านั้น ต้องใช้การค้นหาเว็บจริง ห้ามเดาลิงก์หรือชื่อคลิป เลือกคลิปล่าสุดจากช่องทางการของ Thairath ที่ตรงกับรายการที่ผู้ใช้ระบุ ตอบชื่อคลิปและ URL YouTube ที่ค้นพบเท่านั้น หากไม่พบผลที่ยืนยันได้ให้บอกว่าไม่พบ",
     history: [],
