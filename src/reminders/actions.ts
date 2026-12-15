@@ -11,7 +11,7 @@ export function parseScheduledReminderAction(text: string): ScheduledReminderAct
   const namedTeam = /(แมนซิตี้|แมนเชสเตอร์ ซิตี้|manchester city|man city|แมนยู|แมนเชสเตอร์ ยูไนเต็ด|manchester united|man united|ลิเวอร์พูล|liverpool|อาร์เซนอล|arsenal|เชลซี|chelsea|ลีดส์|leeds|สเปอร์ส|ท็อตแนม|tottenham|spurs|นิวคาสเซิล|newcastle|ไบรท์ตัน|brighton|แอสตัน วิลล่า|aston villa|เวสต์แฮม|west ham|เอฟเวอร์ตัน|everton|ฟูแล่ม|fulham|เบรนท์ฟอร์ด|brentford)/i.test(text);
   const resultIntent = /(ผลการแข่งขัน|ผลแข่ง|ผลบอล|สกอร์|ล่าสุด|นัดล่าสุด|ผล)/i.test(text);
   if (namedTeam && resultIntent && /ส่ง|บอก|รายงาน|แจ้ง/i.test(text)) {
-    const query = text.replace(/^(?:ช่วย)?\s*(?:ส่ง|บอก|รายงาน|แจ้ง)\s*/i, "").replace(/\s*(?:มาให้|ให้หน่อย|หน่อย|ด้วยนะครับ|ด้วยครับ|ด้วย)$/i, "").trim();
+    const query = text.replace(/^(?:ช่วย)?\s*(?:ส่ง|บอก|รายงาน|แจ้ง)\s*/i, "").replace(/\s*(?:มาให้หน่อย|มาให้|ให้หน่อย|หน่อย|มา|ด้วยนะครับ|ด้วยครับ|ด้วย)$/i, "").trim();
     if (query.length >= 4 && query.length <= 240) return { type: "sports_latest_result", query };
   }
   return null;
