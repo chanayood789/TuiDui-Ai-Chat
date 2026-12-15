@@ -117,11 +117,18 @@ export function dateTimeText(now: Date, nickname?: string | null, tone?: TalkTon
   return name ? `ตอนนี้${when} ${particle} ${name}` : `ตอนนี้${when} ${particle}`;
 }
 
-export function enforceMaleVoice(text: string, tone: TalkTone): string {
-  return text.replace(/นะคะ|ค่ะ|คะ(?=$|[\s,.!?！？。…"'”）)])/gu, (particle) => {
+export function enforceMaleVoice(text: string, tone: TalkTone, nickname?: string | null): string {
+  const voicedText = text.replace(/นะคะ|ค่ะ|คะ(?=$|[\\s,.!?！？。…"'”）)])/gu, (particle) => {
     if (tone === "bestie") return particle === "นะคะ" ? "นะเว้ย" : "ว่ะ";
     return particle === "นะคะ" ? "นะครับ" : "ครับ";
   });
+  if (tone === "bestie") return voicedText;
+
+  // Enforce the selected friendly/close style even when older chat history contains slang.
+  const userReference = nickname?.trim() || "คุณ";
+  return voicedText
+    .replace(/(?<![\\p{L}\\p{N}_])(?:มึง|มรึง)(?![\\p{L}\\p{N}_])/gu, userReference)
+    .replace(/(?<![\\p{L}\\p{N}_])(?:กู|กรู)(?![\\p{L}\\p{N}_])/gu, "ตุ๋ยดุ้ย");
 }
 
 export function buildSystemPrompt(input: {
@@ -139,7 +146,7 @@ export function buildSystemPrompt(input: {
       ? BESTIE_TONE_RULES
       : input.tone === "close"
         ? "สไตล์การคุย: ผู้ชายแบบเพื่อนสนิท อบอุ่น เป็นธรรมชาติ ใช้ครับ/นะครับ ไม่ใช้คำลงท้ายแบบผู้หญิง"
-        : "สไตล์การคุย: ผู้ชาย สุภาพเป็นกันเอง ใช้ครับ/นะครับ อย่างเป็นธรรมชาติ";
+        : "สไตล์การคุย: ผู้ชาย สุภาพเป็นกันเอง ใช้ครับ/นะครับ อย่างเป็นธรรมชาติ ห้ามใช้คำว่า มึง/กู หรือสรรพนามหยาบทุกกรณี แม้ประวัติแชทก่อนหน้าจะใช้ก็ตาม ให้ยึดการตั้งค่านี้เหนือประวัติแชทเสมอ แทนตัวเองว่าตุ๋ยดุ้ยหรือผม และเรียกผู้ใช้ว่าคุณหรือชื่อเล่นเท่านั้น";
   const nameLine = input.nickname?.trim()
     ? `ชื่อเล่นที่ให้เรียกผู้ใช้: ${input.nickname.trim()}`
     : input.tone === "bestie"
