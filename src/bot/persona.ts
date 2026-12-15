@@ -118,7 +118,7 @@ export function dateTimeText(now: Date, nickname?: string | null, tone?: TalkTon
 }
 
 export function enforceMaleVoice(text: string, tone: TalkTone, nickname?: string | null): string {
-  const voicedText = text.replace(/นะคะ|ค่ะ|คะ(?=$|[\\s,.!?！？。…"'”）)])/gu, (particle) => {
+  const voicedText = text.replace(/นะคะ|ค่ะ|คะ(?=$|[\s,.!?！？。…"'”）)])/gu, (particle) => {
     if (tone === "bestie") return particle === "นะคะ" ? "นะเว้ย" : "ว่ะ";
     return particle === "นะคะ" ? "นะครับ" : "ครับ";
   });
@@ -127,8 +127,8 @@ export function enforceMaleVoice(text: string, tone: TalkTone, nickname?: string
   // Enforce the selected friendly/close style even when older chat history contains slang.
   const userReference = nickname?.trim() || "คุณ";
   return voicedText
-    .replace(/(?<![\\p{L}\\p{N}_])(?:มึง|มรึง)(?![\\p{L}\\p{N}_])/gu, userReference)
-    .replace(/(?<![\\p{L}\\p{N}_])(?:กู|กรู)(?![\\p{L}\\p{N}_])/gu, "ตุ๋ยดุ้ย");
+    .replace(/(?<![\p{L}\p{N}_])(?:มึง|มรึง)(?![\p{L}\p{N}_])/gu, userReference)
+    .replace(/(?<![\p{L}\p{N}_])(?:กู|กรู)(?![\p{L}\p{N}_])/gu, "ตุ๋ยดุ้ย");
 }
 
 export function buildSystemPrompt(input: {
