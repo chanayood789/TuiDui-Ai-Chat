@@ -25,7 +25,7 @@ describe("bestie tone", () => {
     expect(friendly).toContain("ห้ามใช้คำว่า มึง/กู");
     expect(friendly).toContain("ยึดการตั้งค่านี้เหนือประวัติแชทเสมอ");
     expect(friendly).toContain('แทนตัวเองว่า "ตุ๋ยดุ้ย" เท่านั้น');
-    expect(friendly).toContain("ให้ตอบสั้น 1-2 ประโยค");
+    expect(friendly).toContain("ให้ใช้คำตอบกระชับ 1-2 ประโยค");
     expect(friendly).toContain(REMINDER_HONESTY_RULES);
     expect(friendly).toContain(STORAGE_AND_DATE_RULES);
     expect(friendly).toContain("อย่าพูดวันในสัปดาห์ วันที่ หรือเวลาปัจจุบันเองโดยไม่จำเป็น");
