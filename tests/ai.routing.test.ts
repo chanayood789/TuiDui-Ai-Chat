@@ -108,6 +108,9 @@ describe("model routing", () => {
     expect(wantsWebSearch("เช็กเน็ตราคาหุ้น")).toBe(true);
     expect(wantsWebSearch("ปี 2026 มีอะไร")).toBe(true);
     expect(wantsWebSearch("กินข้าวหรือยัง")).toBe(false);
+    expect(wantsWebSearch("มึงชื่ออะไรวะ")).toBe(false);
+    expect(wantsWebSearch("คุณชื่ออะไร")).toBe(false);
+    expect(wantsWebSearch("ตุ๋ยดุ้ยเป็นใคร")).toBe(false);
 
     const sources = extractGroundingSources({
       candidates: [
