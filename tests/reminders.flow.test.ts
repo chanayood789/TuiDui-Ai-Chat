@@ -236,6 +236,33 @@ describe("reminder done and snooze flow", () => {
     expect(plain(ctx.line.pushed[0]?.messages ?? [])).toContain("https://www.youtube.com/watch?v=abcdefghijk");
   });
 
+  it("stores and executes a delayed latest football result action", async () => {
+    const ctx = createTestDeps(NOW);
+    const text = "อีก 1 นาที ส่งผลการแข่งขันของแมนยูล่าสุดมาให้หน่อย";
+    const created = await handleText("U1", text, ctx.deps);
+    expect(plain(created)).toContain("ค้นหาผลการแข่งขันล่าสุด");
+    const reminder = (await ctx.repo.listReminders("U1"))[0];
+    expect(reminder?.action).toEqual({
+      type: "sports_latest_result",
+      query: "ผลการแข่งขันของแมนยูล่าสุด",
+    });
+    expect(reminder?.nextFireAt?.getTime()).toBe(NOW.getTime() + 60_000);
+    expect(parseScheduledReminderAction("ส่งผลการแข่งขันของแมนยูล่าสุดมาให้")).toEqual({
+      type: "sports_latest_result",
+      query: "ผลการแข่งขันของแมนยูล่าสุด",
+    });
+
+    ctx.setNow(new Date(NOW.getTime() + 60_000));
+    const first = await runDueReminders({
+      repo: ctx.repo,
+      line: ctx.line,
+      now: ctx.deps.now(),
+      executeAction: async () => "ผลนัดล่าสุด: แมนเชสเตอร์ ยูไนเต็ด 2-1 คู่แข่ง\\nแหล่งอ้างอิง: https://example.com",
+    });
+    expect(first).toEqual({ sent: 1, skipped: 0, failed: 0 });
+    expect(plain(ctx.line.pushed[0]?.messages ?? [])).toContain("แมนเชสเตอร์ ยูไนเต็ด 2-1");
+  });
+
   it("keeps a scheduled action pending when its search cannot be verified", async () => {
     const ctx = createTestDeps(NOW);
     await ctx.repo.addReminder({
