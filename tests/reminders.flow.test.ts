@@ -263,6 +263,41 @@ describe("reminder done and snooze flow", () => {
     expect(plain(ctx.line.pushed[0]?.messages ?? [])).toContain("แมนเชสเตอร์ ยูไนเต็ด 2-1");
   });
 
+  it("schedules general delayed tasks without the word เตือน and executes them with conversation context", async () => {
+    const ctx = createTestDeps(NOW);
+    await ctx.repo.addMessage("U1", "user", "ลิงก์ประชุมวันนี้ https://meet.google.com/abc-defg-hij");
+    await ctx.repo.addMessage("U1", "assistant", "รับทราบครับ เก็บลิงก์ประชุมไว้แล้ว");
+    const created = await handleText("U1", "อีก 5 นาทีให้ส่งลิงก์ประชุม", ctx.deps);
+    expect(plain(created)).toContain("ลงมือทำตามคำสั่ง");
+    const reminder = (await ctx.repo.listReminders("U1"))[0];
+    expect(reminder?.action).toEqual({ type: "assistant_task", instruction: "ส่งลิงก์ประชุม" });
+    expect(reminder?.nextFireAt?.getTime()).toBe(NOW.getTime() + 5 * 60_000);
+
+    ctx.setNow(new Date(NOW.getTime() + 5 * 60_000));
+    const result = await runDueReminders({
+      repo: ctx.repo,
+      line: ctx.line,
+      now: ctx.deps.now(),
+      executeAction: async (action, lineUserId) => {
+        expect(action).toEqual({ type: "assistant_task", instruction: "ส่งลิงก์ประชุม" });
+        expect(lineUserId).toBe("U1");
+        const history = await ctx.repo.recentMessages(lineUserId, 16);
+        expect(history.some((message) => message.content.includes("https://meet.google.com/abc-defg-hij"))).toBe(true);
+        return "ลิงก์ประชุมที่บันทึกไว้: https://meet.google.com/abc-defg-hij";
+      },
+    });
+    expect(result).toEqual({ sent: 1, skipped: 0, failed: 0 });
+    expect(plain(ctx.line.pushed[0]?.messages ?? [])).toContain("https://meet.google.com/abc-defg-hij");
+  });
+
+  it("keeps ordinary delayed personal reminders as reminders, not executable AI actions", async () => {
+    const ctx = createTestDeps(NOW);
+    await handleText("U1", "อีก 5 นาทีเตือนให้โทรหาแม่", ctx.deps);
+    const reminder = (await ctx.repo.listReminders("U1"))[0];
+    expect(reminder?.action ?? null).toBeNull();
+    expect(reminder?.text).toContain("โทรหาแม่");
+  });
+
   it("keeps a scheduled action pending when its search cannot be verified", async () => {
     const ctx = createTestDeps(NOW);
     await ctx.repo.addReminder({
