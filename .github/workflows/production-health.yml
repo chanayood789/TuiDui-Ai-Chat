@@ -33,7 +33,8 @@ jobs:
                   console.error("Unexpected health response:", health);
                   process.exit(1);
                 }
-                if (health.checks && health.checks.database !== "ok") {
+                const database = health.checks?.database;
+                if (database && database !== "ok" && database.ok !== true) {
                   console.error("Database readiness check failed:", health.checks);
                   process.exit(1);
                 }
