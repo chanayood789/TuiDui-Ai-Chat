@@ -328,7 +328,7 @@ async function chat(deps: BotDeps, userId: string, text: string): Promise<LineMe
       aiMode: user.aiMode,
       webSearchEnabled: user.webSearchEnabled,
     });
-    return [textMessage(enforceMaleVoice(answer, user.tone))];
+    return [textMessage(enforceMaleVoice(answer, user.tone, user.nickname))];
   } catch (error) {
     console.error("ai chat failed", error instanceof Error ? error.message : error);
     return [textMessage("ตุ๋ยดุ้ยติดขัดตอนคิดคำตอบครับ ลองใหม่อีกครั้งนะครับ")];
