@@ -22,6 +22,8 @@ describe("bestie tone", () => {
     expect(friendly).toContain("สไตล์การคุย: ผู้ชาย สุภาพเป็นกันเอง ใช้ครับ/นะครับ");
     expect(friendly).toContain("ห้ามใช้ \"ค่ะ\" \"คะ\" \"นะคะ\"");
     expect(friendly).not.toContain(BESTIE_TONE_RULES);
+    expect(friendly).toContain("ห้ามใช้คำว่า มึง/กู");
+    expect(friendly).toContain("ยึดการตั้งค่านี้เหนือประวัติแชทเสมอ");
     expect(friendly).toContain(REMINDER_HONESTY_RULES);
     expect(friendly).toContain(STORAGE_AND_DATE_RULES);
     expect(friendly).toContain("อย่าพูดวันในสัปดาห์ วันที่ หรือเวลาปัจจุบันเองโดยไม่จำเป็น");
@@ -63,6 +65,10 @@ describe("bestie tone", () => {
     expect(enforceMaleVoice("ได้รับแล้วนะคะ", "close")).toBe("ได้รับแล้วนะครับ");
     expect(enforceMaleVoice("ได้แล้วค่ะ มึงเอาไงต่อ", "bestie")).toBe("ได้แล้วว่ะ มึงเอาไงต่อ");
     expect(enforceMaleVoice("ชอบกินคะน้า", "friendly")).toBe("ชอบกินคะน้า");
+    expect(enforceMaleVoice("อ้าว มึงลืมกูแล้วเหรอ", "friendly")).toBe("อ้าว คุณลืมตุ๋ยดุ้ยแล้วเหรอ");
+    expect(enforceMaleVoice("มึงเอาไงต่อ กูช่วยได้", "friendly", "แป้ง")).toBe("แป้งเอาไงต่อ ตุ๋ยดุ้ยช่วยได้");
+    expect(enforceMaleVoice("มึงเอาไงต่อ กูช่วยได้", "close")).toBe("คุณเอาไงต่อ ตุ๋ยดุ้ยช่วยได้");
+    expect(enforceMaleVoice("มึงเอาไงต่อ กูช่วยได้", "bestie")).toBe("มึงเอาไงต่อ กูช่วยได้");
   });
 
   it("switches to bestie from slash commands and natural phrases, then back to polite", async () => {
