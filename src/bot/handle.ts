@@ -194,7 +194,11 @@ async function dispatch(userId: string, text: string, intent: Intent, deps: BotD
         urgent: intent.draft.urgent,
       });
       const urgent = reminder.urgent ? "\nโหมดด่วนครับ ถ้ายังไม่กดเรียบร้อย ตุ๋ยดุ้ยจะทวงซ้ำ" : "";
-      const actionNote = reminder.action?.type === "youtube_latest"\n        ? "\\nถึงเวลาแล้วจะค้นหาคลิป YouTube ล่าสุดและส่งลิงก์ที่ตรวจสอบได้ให้ครับ"\n        : reminder.action?.type === "sports_latest_result"\n          ? "\\nถึงเวลาแล้วจะค้นหาผลการแข่งขันล่าสุดจากเว็บและส่งผลพร้อมแหล่งอ้างอิงให้ครับ"\n          : "";
+      const actionNote = reminder.action?.type === "youtube_latest"
+        ? "\nถึงเวลาแล้วจะค้นหาคลิป YouTube ล่าสุดและส่งลิงก์ที่ตรวจสอบได้ให้ครับ"
+        : reminder.action?.type === "sports_latest_result"
+          ? "\nถึงเวลาแล้วจะค้นหาผลการแข่งขันล่าสุดจากเว็บและส่งผลพร้อมแหล่งอ้างอิงให้ครับ"
+          : "";
       return [textMessage(`ตั้งเตือนให้แล้วครับ\n${reminder.text}\n${describeReminder(reminder)}${actionNote}${urgent}`)];
     }
     case "memory_save": {
