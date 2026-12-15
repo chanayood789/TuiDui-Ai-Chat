@@ -16,9 +16,9 @@ export function parseScheduledReminderAction(text: string): ScheduledReminderAct
   }
   // General executable tasks: keep ordinary personal reminders (call, buy, pay, eat, etc.) as reminders.
   // Require a concrete information/delivery verb so a broad phrase is not silently executed.
-  const executableIntent = /(?:ส่ง\\s*(?:ลิงก์|link|ข้อมูล|รายงาน|สรุป|ผล|ข่าว|ไฟล์)|ค้นหา|หาข้อมูล|สรุป(?:ข่าว|ข้อมูล|เรื่อง)|รายงาน(?:ข่าว|ผล|ข้อมูล)|ตรวจสอบข้อมูล|เช็กข้อมูล|เปรียบเทียบ)/i;
+  const executableIntent = /(?:ให้\\s*)?(?:ส่ง\\s*(?:ลิงก์|link|ข้อมูล|รายงาน|สรุป|ผล|ข่าว|ไฟล์)|ค้นหา|หาข้อมูล|สรุป(?:ข่าว|ข้อมูล|เรื่อง)|รายงาน(?:ข่าว|ผล|ข้อมูล)|ตรวจสอบข้อมูล|เช็กข้อมูล|เปรียบเทียบ)/i;
   if (executableIntent.test(text) && text.trim().length >= 5 && text.trim().length <= 500) {
-    return { type: "assistant_task", instruction: text.trim() };
+    return { type: "assistant_task", instruction: text.trim().replace(/^ให้\\s*/i, "") };
   }
   return null;
 }
