@@ -24,6 +24,8 @@ describe("bestie tone", () => {
     expect(friendly).not.toContain(BESTIE_TONE_RULES);
     expect(friendly).toContain("ห้ามใช้คำว่า มึง/กู");
     expect(friendly).toContain("ยึดการตั้งค่านี้เหนือประวัติแชทเสมอ");
+    expect(friendly).toContain('แทนตัวเองว่า "ตุ๋ยดุ้ย" เท่านั้น');
+    expect(friendly).toContain("ให้ตอบสั้น 1-2 ประโยค");
     expect(friendly).toContain(REMINDER_HONESTY_RULES);
     expect(friendly).toContain(STORAGE_AND_DATE_RULES);
     expect(friendly).toContain("อย่าพูดวันในสัปดาห์ วันที่ หรือเวลาปัจจุบันเองโดยไม่จำเป็น");
@@ -66,6 +68,7 @@ describe("bestie tone", () => {
     expect(enforceMaleVoice("ได้แล้วค่ะ มึงเอาไงต่อ", "bestie")).toBe("ได้แล้วว่ะ มึงเอาไงต่อ");
     expect(enforceMaleVoice("ชอบกินคะน้า", "friendly")).toBe("ชอบกินคะน้า");
     expect(enforceMaleVoice("อ้าว มึงลืมกูแล้วเหรอ", "friendly")).toBe("อ้าว คุณลืมตุ๋ยดุ้ยแล้วเหรอ");
+    expect(enforceMaleVoice("ผมชื่อ ตุ๋ยดุ้ยครับ", "friendly")).toBe("ตุ๋ยดุ้ยชื่อ ตุ๋ยดุ้ยครับ");
     expect(enforceMaleVoice("มึงเอาไงต่อ กูช่วยได้", "friendly", "แป้ง")).toBe("แป้งเอาไงต่อ ตุ๋ยดุ้ยช่วยได้");
     expect(enforceMaleVoice("มึงเอาไงต่อ กูช่วยได้", "close")).toBe("คุณเอาไงต่อ ตุ๋ยดุ้ยช่วยได้");
     expect(enforceMaleVoice("มึงเอาไงต่อ กูช่วยได้", "bestie")).toBe("มึงเอาไงต่อ กูช่วยได้");
