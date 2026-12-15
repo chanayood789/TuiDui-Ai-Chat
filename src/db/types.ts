@@ -2,7 +2,8 @@ export type Recurrence = "daily" | "weekly" | "monthly";
 export type ReminderStatus = "active" | "done" | "cancelled";
 export type ScheduledReminderAction =
   | { type: "youtube_latest"; query: string }
-  | { type: "sports_latest_result"; query: string };
+  | { type: "sports_latest_result"; query: string }
+  | { type: "assistant_task"; instruction: string };
 export type AssetKind = "note" | "image" | "file";
 export type AiMode = "auto" | "fast" | "deep";
 export type TalkTone = "friendly" | "close" | "bestie";
