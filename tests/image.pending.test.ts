@@ -60,6 +60,28 @@ describe("LINE image confirmation flow", () => {
     expect(await ctx.repo.listPendingImages("U1", 10)).toHaveLength(0);
   });
 
+  it("saves every staged image when the user says only 'เก็บเข้าคลัง'", async () => {
+    const ctx = createTestDeps();
+    await stage(ctx, "batch-1", Buffer.from([1, 2, 3]));
+    ctx.setNow(new Date(ctx.deps.now().getTime() + 1000));
+    await stage(ctx, "batch-2", Buffer.from([4, 5, 6]));
+    const saved = await handleText("U1", "เก็บเข้าคลัง", ctx.deps);
+    expect(plain(saved)).toContain("เก็บรูปเข้าคลังเรียบร้อย 2 รูป");
+    expect(await ctx.repo.listAssets("U1")).toHaveLength(2);
+    expect(await ctx.repo.listPendingImages("U1", 10)).toHaveLength(0);
+  });
+
+  it("still saves only the newest image when the user explicitly says 'รูปนี้'", async () => {
+    const ctx = createTestDeps();
+    await stage(ctx, "single-1", Buffer.from([1, 2, 3]));
+    ctx.setNow(new Date(ctx.deps.now().getTime() + 1000));
+    await stage(ctx, "single-2", Buffer.from([4, 5, 6]));
+    const saved = await handleText("U1", "เก็บรูปนี้เข้าคลัง", ctx.deps);
+    expect(plain(saved)).toContain("เก็บรูปเข้าคลังเรียบร้อย 1 รูป");
+    expect(await ctx.repo.listAssets("U1")).toHaveLength(1);
+    expect((await ctx.repo.listPendingImages("U1", 10)).map((image) => image.lineMessageId)).toEqual(["single-1"]);
+  });
+
   it("can clear one staged image without deleting the others", async () => {
     const ctx = createTestDeps();
     await stage(ctx, "img1");
