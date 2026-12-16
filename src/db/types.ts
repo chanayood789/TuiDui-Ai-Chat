@@ -158,7 +158,7 @@ export interface NewAsset {
   lineMessageId?: string | null;
 }
 
-/** One staged LINE image per user. Survives a new serverless invocation. */
+/** A staged LINE image. Multiple images per user are supported. */
 export interface PendingImageRecord {
   lineUserId: string;
   lineMessageId: string;
