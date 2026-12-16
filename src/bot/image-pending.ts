@@ -568,7 +568,7 @@ export async function consumePendingImageText(userId: string, text: string, deps
     }
   }
 
-  if (follow === "save" && active.length === 0) {
+  if (follow === "save" && active.length === 0 && /รูป|ภาพ|คลัง/u.test(softenImageText(text))) {
     const user = await loadUser(deps, userId);
     return [textMessage(voiced(
       user.tone,
