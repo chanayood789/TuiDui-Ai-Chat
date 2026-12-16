@@ -3,7 +3,6 @@ import { resolveGeminiApiKeys, type AppConfig, type AiProviderName } from "@/src
 import {
   GEMINI_KEY_COOLDOWN_MS,
   chainForConfig,
-  externalBackup,
   extractGroundingSources,
   geminiKeyAttemptOrder,
   isHydrogenModel,
@@ -93,9 +92,12 @@ function disabled(): AiClient {
 }
 
 function providerKey(config: AppConfig): string {
-  if (config.aiProvider === "openai") return config.openaiApiKey;
-  if (config.aiProvider === "openrouter") return config.openrouterApiKey;
-  return resolveGeminiApiKeys(config)[0] ?? "";
+  const primary = config.aiProvider === "openai"
+    ? config.openaiApiKey
+    : config.aiProvider === "openrouter"
+      ? config.openrouterApiKey
+      : resolveGeminiApiKeys(config)[0];
+  return primary || config.groqApiKey || config.typhoonApiKey || config.openrouterApiKey || config.openaiApiKey || "";
 }
 
 async function readError(response: Response): Promise<string> {
@@ -279,7 +281,7 @@ async function geminiOnce(input: {
 }
 
 async function openaiGenerate(input: {
-  provider: "openai" | "openrouter";
+  provider: "openai" | "openrouter" | "groq" | "typhoon";
   apiKey: string;
   model: string;
   messages: unknown[];
@@ -287,10 +289,12 @@ async function openaiGenerate(input: {
   temperature: number;
   fetchImpl: typeof fetch;
 }): Promise<string> {
-  const url =
-    input.provider === "openrouter"
-      ? "https://openrouter.ai/api/v1/chat/completions"
-      : "https://api.openai.com/v1/chat/completions";
+  const url = {
+    openrouter: "https://openrouter.ai/api/v1/chat/completions",
+    openai: "https://api.openai.com/v1/chat/completions",
+    groq: "https://api.groq.com/openai/v1/chat/completions",
+    typhoon: "https://api.opentyphoon.ai/v1/chat/completions",
+  }[input.provider];
   const tokenField = input.provider === "openai" ? "max_completion_tokens" : "max_tokens";
   let response: Response;
   try {
@@ -300,7 +304,7 @@ async function openaiGenerate(input: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${input.apiKey}`,
         ...(input.provider === "openrouter"
-          ? { "HTTP-Referer": "https://tuidui.app", "X-Title": "TuiDui" }
+          ? { "HTTP-Referer": "https://tuidui-ai-chat.vercel.app", "X-Title": "TuiDui AI" }
           : {}),
       },
       body: JSON.stringify({
@@ -320,6 +324,64 @@ async function openaiGenerate(input: {
   const text = payload.choices?.[0]?.message?.content?.trim() ?? "";
   if (!text) throw new Error(`${input.provider} returned an empty response`);
   return text;
+}
+
+type FallbackProvider = { provider: "groq" | "typhoon" | "openrouter" | "openai"; apiKey: string; model: string };
+
+const PROVIDER_COOLDOWN_MS = 60_000;
+const providerCooldownUntil = new Map<string, number>();
+
+
+function fallbackProviders(config: AppConfig, exclude: string[] = []): FallbackProvider[] {
+  const providers: FallbackProvider[] = [
+    ...(config.groqApiKey ? [{ provider: "groq" as const, apiKey: config.groqApiKey, model: config.groqModel }] : []),
+    ...(config.typhoonApiKey ? [{ provider: "typhoon" as const, apiKey: config.typhoonApiKey, model: config.typhoonModel }] : []),
+    ...(config.openrouterApiKey ? [{ provider: "openrouter" as const, apiKey: config.openrouterApiKey, model: "google/gemini-2.5-flash" }] : []),
+    ...(config.openaiApiKey ? [{ provider: "openai" as const, apiKey: config.openaiApiKey, model: "gpt-4o-mini" }] : []),
+  ];
+  return providers.filter((target) => !exclude.includes(target.provider));
+}
+
+async function generateWithFallback(input: {
+  config: AppConfig;
+  messages: unknown[];
+  maxOutputTokens: number;
+  temperature: number;
+  fetchImpl: typeof fetch;
+  exclude?: string[];
+}): Promise<{ text: string; provider: FallbackProvider["provider"]; model: string }> {
+  let lastError: unknown = new Error("No fallback AI provider is configured");
+  for (const target of fallbackProviders(input.config, input.exclude)) {
+    const cooldownUntil = providerCooldownUntil.get(target.provider) ?? 0;
+    if (cooldownUntil > Date.now()) continue;
+    if (cooldownUntil) providerCooldownUntil.delete(target.provider);
+    try {
+      const text = await openaiGenerate({
+        provider: target.provider,
+        apiKey: target.apiKey,
+        model: target.model,
+        messages: input.messages,
+        maxOutputTokens: input.maxOutputTokens,
+        temperature: input.temperature,
+        fetchImpl: input.fetchImpl,
+      });
+      logAi({ provider: target.provider, model: target.model, fallback: true, search: false, searchSource: "none" });
+      return { text, provider: target.provider, model: target.model };
+    } catch (error) {
+      lastError = error;
+      if (isTimeoutError(error) || (error instanceof ProviderHttpError && (error.status === 429 || error.status >= 500))) {
+        providerCooldownUntil.set(target.provider, Date.now() + PROVIDER_COOLDOWN_MS);
+      }
+      console.warn(JSON.stringify({
+        scope: "tuidui.ai",
+        message: "fallback provider failed",
+        provider: target.provider,
+        model: target.model,
+        status: error instanceof ProviderHttpError ? error.status : undefined,
+      }));
+    }
+  }
+  throw lastError;
 }
 
 function historyParts(history: ChatTurn[], user: string): unknown[] {
@@ -624,6 +686,19 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
         chat: true,
         fetchImpl,
       });
+    const runTextFallback = (system: string, temperature: number) =>
+      generateWithFallback({
+        config,
+        messages: [
+          { role: "system", content: system },
+          ...input.history.map((turn) => ({ role: turn.role, content: turn.content })),
+          { role: "user", content: userText },
+        ],
+        maxOutputTokens: chatTokens,
+        temperature,
+        fetchImpl,
+        exclude: provider === "gemini" ? [] : [provider],
+      });
 
     if (search) {
       if (isSportsResultsQuery(userText)) {
@@ -633,8 +708,8 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
           logAi({ provider: "web-search", model: decision.model, fallback: true, search: false, searchSource: "none" });
           return external ? withCitations(message, external.sources) : LIVE_SEARCH_UNAVAILABLE;
         }
+        const evidenceSystem = `${input.system}\n\n${SEARCH_REPLY_RULES}\n\n${freshnessInstruction(userText)}\n\nหลักฐานจากการค้นเว็บภายนอก (${external.provider}):\n${external.context}\n\nให้ตรวจวันแข่งขันจริงและเทียบผลจากโดเมนอิสระก่อนตอบ ระบุผลของนัดที่แข่งขันจบแล้วล่าสุดเท่านั้น ห้ามใช้วันที่เผยแพร่ข่าวแทนวันที่แข่งขัน ห้ามใช้ผลของทีมอื่นหรือทีมหญิง หากหลักฐานไม่ตรงกันหรือไม่พอ ให้บอกว่ายังยืนยันไม่ได้ และห้ามเดาผล`;
         try {
-          const evidenceSystem = `${input.system}\n\n${SEARCH_REPLY_RULES}\n\n${freshnessInstruction(userText)}\n\nหลักฐานจากการค้นเว็บภายนอก (${external.provider}):\n${external.context}\n\nให้ตรวจวันแข่งขันจริงและเทียบผลจากโดเมนอิสระก่อนตอบ ระบุผลของนัดที่แข่งขันจบแล้วล่าสุดเท่านั้น ห้ามใช้วันที่เผยแพร่ข่าวแทนวันที่แข่งขัน ห้ามใช้ผลของทีมอื่นหรือทีมหญิง หากหลักฐานไม่ตรงกันหรือไม่พอ ให้บอกว่ายังยืนยันไม่ได้ และห้ามเดาผล`;
           let answer: string;
           let answerModel = config.aiModel;
           if (provider === "gemini") {
@@ -659,8 +734,15 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
           logAi({ provider: external.provider, model: answerModel, fallback: true, search: true, searchSource: external.provider === "gnews" || external.provider === "bingnews" ? external.provider : "external" });
           return withCitations(answer, external.sources);
         } catch (error) {
-          console.error("Sports result verification failed", error instanceof Error ? error.message : "unknown error");
-          return LIVE_SEARCH_UNAVAILABLE;
+          console.warn("Sports answer provider failed; trying AI fallbacks", error instanceof Error ? error.message : "unknown error");
+          try {
+            const fallback = await runTextFallback(evidenceSystem, 0.3);
+            logAi({ provider: external.provider, model: fallback.model, fallback: true, search: true, searchSource: "external" });
+            return withCitations(fallback.text, external.sources);
+          } catch (fallbackError) {
+            console.error("Sports result verification failed", fallbackError instanceof Error ? fallbackError.message : "unknown error");
+            return LIVE_SEARCH_UNAVAILABLE;
+          }
         }
       }
       try {
@@ -696,8 +778,8 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
           logAi({ provider: "web-search", model: decision.model, fallback: true, search: false, searchSource: "none" });
           return LIVE_SEARCH_UNAVAILABLE;
         }
+        const evidenceSystem = `${input.system}\n\n${SEARCH_REPLY_RULES}\n\n${freshnessInstruction(userText)}\n\nหลักฐานจากการค้นเว็บภายนอก (${external.provider}):\n${external.context}\n\nให้ตอบโดยอ้างเฉพาะข้อมูลในหลักฐานด้านบน หากหลักฐานไม่พอหรือขัดแย้งกัน ให้ระบุข้อจำกัด ห้ามแต่งข้อเท็จจริงหรืออ้างว่าใช้ Google Search`;
         try {
-          const evidenceSystem = `${input.system}\n\n${SEARCH_REPLY_RULES}\n\n${freshnessInstruction(userText)}\n\nหลักฐานจากการค้นเว็บภายนอก (${external.provider}):\n${external.context}\n\nให้ตอบโดยอ้างเฉพาะข้อมูลในหลักฐานด้านบน หากหลักฐานไม่พอหรือขัดแย้งกัน ให้ระบุข้อจำกัด ห้ามแต่งข้อเท็จจริงหรืออ้างว่าใช้ Google Search`;
           let answer: string;
           let answerModel = config.aiModel;
           if (provider === "gemini") {
@@ -722,8 +804,15 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
           logAi({ provider: external.provider, model: answerModel, fallback: true, search: true, searchSource: external.provider === "gnews" || external.provider === "bingnews" ? external.provider : "external" });
           return withCitations(answer, external.sources);
         } catch (fallbackError) {
-          console.error("External search answer generation failed", fallbackError instanceof Error ? fallbackError.message : "unknown error");
-          return LIVE_SEARCH_UNAVAILABLE;
+          console.warn("External search answer provider failed; trying AI fallbacks", fallbackError instanceof Error ? fallbackError.message : "unknown error");
+          try {
+            const fallback = await runTextFallback(evidenceSystem, 0.5);
+            logAi({ provider: external.provider, model: fallback.model, fallback: true, search: true, searchSource: external.provider === "gnews" || external.provider === "bingnews" ? external.provider : "external" });
+            return withCitations(fallback.text, external.sources);
+          } catch (lastError) {
+            console.error("External search answer generation failed", lastError instanceof Error ? lastError.message : "unknown error");
+            return LIVE_SEARCH_UNAVAILABLE;
+          }
         }
       }
     }
@@ -749,43 +838,38 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
         });
       } catch (error) {
         const exhausted =
+          resolveGeminiApiKeys(config).length === 0 ||
           isTimeoutError(error) ||
           (error instanceof ProviderHttpError && isRetryableFailure(error.status, error.body));
-        const backup = exhausted ? externalBackup(config) : null;
-        if (!backup) throw error;
-        const text = await openaiGenerate({
-          provider: backup.provider,
-          apiKey: backup.apiKey,
-          model: backup.model,
-          maxOutputTokens: chatTokens,
-          temperature: 0.7,
-          fetchImpl,
-          messages: [
-            { role: "system", content: input.system },
-            ...input.history.map((turn) => ({ role: turn.role, content: turn.content })),
-            { role: "user", content: userText },
-          ],
-        });
+        if (!exhausted || fallbackProviders(config).length === 0) throw error;
+        const backup = await runTextFallback(input.system, 0.7);
         logAi({ provider: backup.provider, model: backup.model, fallback: true, search: false, searchSource: "none" });
-        return text;
+        return backup.text;
       }
     }
 
-    const text = await openaiGenerate({
-      provider,
-      apiKey: key,
-      model: config.aiModel,
-      maxOutputTokens: chatTokens,
-      temperature: 0.7,
-      fetchImpl,
-      messages: [
-        { role: "system", content: input.system },
-        ...input.history.map((turn) => ({ role: turn.role, content: turn.content })),
-        { role: "user", content: userText },
-      ],
-    });
-    logAi({ provider, model: config.aiModel, fallback: false, search: false, searchSource: "none" });
-    return text;
+    try {
+      const text = await openaiGenerate({
+        provider,
+        apiKey: key,
+        model: config.aiModel,
+        maxOutputTokens: chatTokens,
+        temperature: 0.7,
+        fetchImpl,
+        messages: [
+          { role: "system", content: input.system },
+          ...input.history.map((turn) => ({ role: turn.role, content: turn.content })),
+          { role: "user", content: userText },
+        ],
+      });
+      logAi({ provider, model: config.aiModel, fallback: false, search: false, searchSource: "none" });
+      return text;
+    } catch (error) {
+      if (fallbackProviders(config, [provider]).length === 0) throw error;
+      const backup = await runTextFallback(input.system, 0.7);
+      logAi({ provider: backup.provider, model: backup.model, fallback: true, search: false, searchSource: "none" });
+      return backup.text;
+    }
   };
 
   return {
