@@ -27,7 +27,7 @@ describe("LINE image confirmation flow", () => {
     expect((await ctx.repo.getPendingImage("U1"))?.lineMessageId).toBe("img1");
     expect(plain(asked)).toContain("ได้รับรูปแล้ว");
     expect(plain(asked)).not.toContain("https://");
-    expect(plain(asked)).toContain("ต้องการให้ทำอะไรกับรูปนี้");
+    expect(plain(asked)).toContain("เก็บรูปทั้งหมด");
     const message = asked[0];
     expect(message?.type).toBe("text");
     if (message?.type === "text") {
@@ -52,10 +52,19 @@ describe("LINE image confirmation flow", () => {
     await stage(ctx, "img1", Buffer.from([1, 2, 3]));
     await stage(ctx, "img2", Buffer.from([4, 5, 6]));
     expect((await ctx.repo.listPendingImages("U1", 10)).map((image) => image.lineMessageId)).toEqual(["img2", "img1"]);
+    expect((await ctx.repo.getPendingImageByMessage("U1", "img1"))?.lineMessageId).toBe("img1");
     const saved = await handleText("U1", "ให้เก็บรูป 2 รูปเมื่อกี้เข้าคลังให้หน่อย", ctx.deps);
     expect(plain(saved)).toContain("เก็บรูปเข้าคลังเรียบร้อย 2 รูป");
     expect(await ctx.repo.listAssets("U1")).toHaveLength(2);
     expect(await ctx.repo.listPendingImages("U1", 10)).toHaveLength(0);
+  });
+
+  it("can clear one staged image without deleting the others", async () => {
+    const ctx = createTestDeps();
+    await stage(ctx, "img1");
+    await stage(ctx, "img2");
+    await ctx.repo.clearPendingImage("U1", "img2");
+    expect((await ctx.repo.listPendingImages("U1", 10)).map((image) => image.lineMessageId)).toEqual(["img1"]);
   });
 
   it("does not claim that an image was saved when no staged image exists", async () => {
