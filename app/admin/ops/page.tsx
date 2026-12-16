@@ -16,6 +16,7 @@ interface OpsPayload {
   summary: {
     lastHour: { ok: number; failed: number; degraded: number };
     lastCron: OpsEvent | null;
+    cronWatchdog: { status: "healthy" | "stale" | "unknown"; ageSeconds: number | null; staleAfterSeconds: number };
   };
   events: OpsEvent[];
 }
@@ -79,6 +80,15 @@ export default function OperationsPage() {
       {data ? (
         <>
           <p style={{ ...muted, marginTop: 14 }}>ตรวจล่าสุด: {new Date(data.checkedAt).toLocaleString("th-TH")}</p>
+          <section style={{ ...panel, marginTop: 14, borderColor: data.summary.cronWatchdog.status === "healthy" ? "#86efac" : "#fca5a5" }}>
+            <strong>Cron Watchdog: {data.summary.cronWatchdog.status.toUpperCase()}</strong>
+            <p style={muted}>
+              {data.summary.cronWatchdog.ageSeconds === null
+                ? "ยังไม่มีประวัติ Cron ที่บันทึกได้"
+                : `Cron ล่าสุดเมื่อ ${data.summary.cronWatchdog.ageSeconds} วินาทีก่อน (เกณฑ์แจ้งเตือน ${data.summary.cronWatchdog.staleAfterSeconds} วินาที)`}
+            </p>
+            <p style={muted}>ตัวตรวจนี้อ่านเวลาการทำงานล่าสุดเมื่อเปิด Dashboard ไม่ได้ส่งการแจ้งเตือนอัตโนมัติ</p>
+          </section>
           <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 10, marginTop: 14 }}>
             {Object.entries(data.health).map(([name, value]) => (
               <div key={name} style={panel}>
