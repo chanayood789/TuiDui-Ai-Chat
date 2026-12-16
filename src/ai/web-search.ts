@@ -43,24 +43,6 @@ const MAX_FUTURE_HOURS = 3;
 const TRUSTED_POINTS = 4 * POINT_PER_HOUR;
 const CATEGORY_POINTS = 6 * POINT_PER_HOUR;
 
-function queryEvidenceMatch(query: string, evidence: string): boolean {
-  const normalize = (value: string) => value.toLocaleLowerCase("th").replace(/[^\p{L}\p{N}]+/gu, "");
-  const q = normalize(query);
-  const e = normalize(evidence);
-  if (!q || !e) return false;
-  if (q.length <= 4) return e.includes(q);
-  const grams = (value: string) => {
-    const result = new Set<string>();
-    for (let i = 0; i < value.length - 1; i += 1) result.add(value.slice(i, i + 2));
-    return result;
-  };
-  const wanted = grams(q);
-  const available = grams(e);
-  let overlap = 0;
-  for (const gram of wanted) if (available.has(gram)) overlap += 1;
-  return overlap >= 2 && overlap / wanted.size >= 0.12;
-}
-
 function fromCode(code: number): string {
   if (!Number.isFinite(code) || code < 0 || code > 0x10ffff) return "";
   try {
@@ -306,7 +288,7 @@ async function fetchRss(url: string, fetchImpl: typeof fetch): Promise<string | 
 }
 
 function rankedItems(xml: string, query: string, now: Date): NewsItem[] {
-  return rankNewsItems(parseNewsRss(xml, RANK_POOL).filter((item) => queryEvidenceMatch(query, `${item.title} ${item.description} ${item.source}`)), query, now).slice(0, MAX_ITEMS);
+  return rankNewsItems(parseNewsRss(xml, RANK_POOL), query, now).slice(0, MAX_ITEMS);
 }
 
 /**
