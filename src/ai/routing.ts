@@ -467,7 +467,26 @@ function splitSmartBadge(answer: string): { body: string; badge: boolean } {
   return { body: trimmed.slice(0, -SMART_BADGE.length).trim(), badge: true };
 }
 
-export function extractGroundingSources(payload: unknown, limit = MAX_VISIBLE_SOURCES): WebSource[] {
+
+function groundingTitleMatchesQuery(query: string, title: string): boolean {
+  const normalize = (value: string) => value.toLocaleLowerCase("th").replace(/[^\\p{L}\\p{N}]+/gu, "");
+  const q = normalize(query);
+  const t = normalize(title);
+  if (!q || !t) return false;
+  if (q.length <= 4) return t.includes(q);
+  const grams = (value: string) => {
+    const result = new Set<string>();
+    for (let i = 0; i < value.length - 1; i += 1) result.add(value.slice(i, i + 2));
+    return result;
+  };
+  const wanted = grams(q);
+  const available = grams(t);
+  let overlap = 0;
+  for (const gram of wanted) if (available.has(gram)) overlap += 1;
+  return overlap >= 2 && overlap / wanted.size >= 0.12;
+}
+
+export function extractGroundingSources(payload: unknown, limit = MAX_VISIBLE_SOURCES, query?: string): WebSource[] {
   if (!payload || typeof payload !== "object") return [];
   const candidates = (payload as { candidates?: unknown[] }).candidates;
   const first = candidates?.[0];
@@ -481,7 +500,7 @@ export function extractGroundingSources(payload: unknown, limit = MAX_VISIBLE_SO
     const url = typeof web?.uri === "string" ? web.uri.trim() : "";
     if (!url) continue;
     const title = typeof web?.title === "string" && web.title.trim() ? web.title.trim() : url;
-    raw.push({ title, url });
+    if (query && !groundingTitleMatchesQuery(query, title)) continue;\n    raw.push({ title, url });
   }
   return selectTopSources(raw, limit);
 }
