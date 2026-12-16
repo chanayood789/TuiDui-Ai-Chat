@@ -38,6 +38,7 @@ function ok(text: string, chunks?: Array<{ uri: string; title: string }>): Respo
           ? {
               groundingMetadata: {
                 groundingChunks: chunks.map((chunk) => ({ web: { uri: chunk.uri, title: chunk.title } })),
+                groundingSupports: chunks.map((_, index) => ({ groundingChunkIndices: [index] })),
               },
             }
           : {}),
@@ -343,7 +344,15 @@ describe("gemini fallback and search", () => {
         systemInstruction?: { parts?: Array<{ text?: string }> };
       };
       if (body.tools) return jsonResponse({ error: { status: "RESOURCE_EXHAUSTED", message: "quota" } }, 429);
-      systems.push(body.systemInstruction?.parts?.[0]?.text ?? "");
+      const systemText = body.systemInstruction?.parts?.[0]?.text ?? "";
+      if (systemText.includes("คุณคือผู้ตรวจสอบหลักฐาน")) {
+        return ok(JSON.stringify({
+          verdict: "supported",
+          approvedSourceUrls: ["https://news.example/gold"],
+          unsupportedClaims: [],
+        }));
+      }
+      systems.push(systemText);
       return ok("ราคาทองวันนี้อยู่ที่ 42,000 บาทค่ะ");
     });
     const info = vi.spyOn(console, "info").mockImplementation(() => {});
@@ -399,8 +408,21 @@ describe("gemini fallback and search", () => {
       const href = String(url);
       if (href.includes("news.google.com")) return new Response(rss, { status: 200 });
       if (href.includes("bing.com")) return new Response("unused", { status: 500 });
-      const body = JSON.parse(String(init?.body)) as { tools?: unknown };
+      const body = JSON.parse(String(init?.body)) as {
+        tools?: unknown;
+        systemInstruction?: { parts?: Array<{ text?: string }> };
+      };
       if (body.tools) return jsonResponse({ error: { status: "RESOURCE_EXHAUSTED" } }, 429);
+      if (body.systemInstruction?.parts?.[0]?.text?.includes("คุณคือผู้ตรวจสอบหลักฐาน")) {
+        return ok(JSON.stringify({
+          verdict: "supported",
+          approvedSourceUrls: [
+            "https://news.google.com/rss/articles/ONE",
+            "https://news.google.com/rss/articles/TWO",
+          ],
+          unsupportedClaims: [],
+        }));
+      }
       return ok(
         [
           "สวัสดีค่ะคุณเทอร์โบ สำหรับงาน Tomorrowland Thailand 2026 จัดขึ้นที่ Wisdom Valley จ.ชลบุรีค่ะ",
@@ -849,7 +871,15 @@ describe("gemini multi-key failover", () => {
         systemInstruction?: { parts?: Array<{ text?: string }> };
       };
       if (body.tools) return jsonResponse({ error: { status: "RESOURCE_EXHAUSTED", message: "quota" } }, 429);
-      systems.push(body.systemInstruction?.parts?.[0]?.text ?? "");
+      const systemText = body.systemInstruction?.parts?.[0]?.text ?? "";
+      if (systemText.includes("คุณคือผู้ตรวจสอบหลักฐาน")) {
+        return ok(JSON.stringify({
+          verdict: "supported",
+          approvedSourceUrls: ["https://news.example/gold"],
+          unsupportedClaims: [],
+        }));
+      }
+      systems.push(systemText);
       return ok("ราคาทองวันนี้อยู่ที่ 42,000 บาทค่ะ");
     });
     const logs = silenceLogs();
@@ -930,8 +960,19 @@ describe("gemini multi-key failover", () => {
         systemInstruction?: { parts?: Array<{ text?: string }> };
       };
       expect(body.tools).toBeUndefined();
-      expect(body.systemInstruction?.parts?.[0]?.text).toContain("อย่างน้อย 2 แหล่ง");
-      expect(body.systemInstruction?.parts?.[0]?.text).toContain("12 December 2026");
+      const systemText = body.systemInstruction?.parts?.[0]?.text ?? "";
+      if (systemText.includes("คุณคือผู้ตรวจสอบหลักฐาน")) {
+        return ok(JSON.stringify({
+          verdict: "supported",
+          approvedSourceUrls: [
+            "https://www.mancity.com/news/mens/man-city-chelsea-report",
+            "https://www.premierleague.com/en/news/man-city-chelsea",
+          ],
+          unsupportedClaims: [],
+        }));
+      }
+      expect(systemText).toContain("อย่างน้อย 2 แหล่ง");
+      expect(systemText).toContain("12 December 2026");
       return ok("แมนเชสเตอร์ ซิตี้เสมอเชลซี 3-3 ในพรีเมียร์ลีก วันที่ 12 ธันวาคม 2026");
     });
     const ai = createAiClient(
