@@ -133,7 +133,7 @@ export function imageAnalyzeInstruction(raw: string | undefined): string | undef
 
 function imageChoices(messageId: string, _saveOnly = false) {
   return [
-    { label: "เก็บเข้าคลัง", data: imagePostbackData("img_save", messageId), displayText: "เก็บเข้าคลัง" },
+    { label: "เก็บรูปนี้เข้าคลัง", data: imagePostbackData("img_save", messageId), displayText: "เก็บรูปนี้เข้าคลัง" },
     { label: "วิเคราะห์รูป", data: imagePostbackData("img_analyze", messageId), displayText: "วิเคราะห์รูป" },
   ];
 }
