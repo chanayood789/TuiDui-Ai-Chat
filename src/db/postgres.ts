@@ -541,8 +541,7 @@ export function createPostgresRepository(databaseUrl: string): Repository {
         `INSERT INTO pending_images (
            line_user_id, line_message_id, content_type, blob_url, blob_pathname, created_at
          ) VALUES ($1,$2,$3,$4,$5,$6)
-         ON CONFLICT (line_user_id) DO UPDATE SET
-           line_message_id = EXCLUDED.line_message_id,
+         ON CONFLICT (line_user_id, line_message_id) DO UPDATE SET
            content_type = EXCLUDED.content_type,
            blob_url = EXCLUDED.blob_url,
            blob_pathname = EXCLUDED.blob_pathname,
@@ -562,8 +561,29 @@ export function createPostgresRepository(databaseUrl: string): Repository {
 
     async getPendingImage(lineUserId) {
       await ensure();
-      const result = await pool.query("SELECT * FROM pending_images WHERE line_user_id = $1", [lineUserId]);
+      const result = await pool.query(
+        "SELECT * FROM pending_images WHERE line_user_id = $1 ORDER BY created_at DESC LIMIT 1",
+        [lineUserId],
+      );
       return result.rows[0] ? mapPendingImage(result.rows[0]) : null;
+    },
+
+    async getPendingImageByMessage(lineUserId, lineMessageId) {
+      await ensure();
+      const result = await pool.query(
+        "SELECT * FROM pending_images WHERE line_user_id = $1 AND line_message_id = $2 LIMIT 1",
+        [lineUserId, lineMessageId],
+      );
+      return result.rows[0] ? mapPendingImage(result.rows[0]) : null;
+    },
+
+    async listPendingImages(lineUserId, limit = 10) {
+      await ensure();
+      const result = await pool.query(
+        "SELECT * FROM pending_images WHERE line_user_id = $1 ORDER BY created_at DESC LIMIT $2",
+        [lineUserId, Math.max(1, Math.min(50, limit))],
+      );
+      return result.rows.map(mapPendingImage);
     },
 
     async clearPendingImage(lineUserId, lineMessageId) {
