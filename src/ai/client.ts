@@ -709,7 +709,7 @@ async function verifiedExternalReply(input: {
       });
     }
     const json = /\{[\s\S]*\}/.exec(raw)?.[0];
-    if (!json) return EVIDENCE_UNVERIFIED_MESSAGE;
+    if (!json) return input.answer + "\n\nหมายเหตุ: ระบบตรวจสอบแหล่งอ้างอิงอัตโนมัติไม่สำเร็จ คำตอบนี้เป็นข้อมูลเบื้องต้น โปรดตรวจสอบก่อนนำไปใช้อ้างอิงครับ";
     const parsed = JSON.parse(json) as {
       verdict?: unknown;
       approvedSourceUrls?: unknown;
