@@ -3,7 +3,6 @@ import { resolveGeminiApiKeys, type AppConfig, type AiProviderName } from "@/src
 import {
   GEMINI_KEY_COOLDOWN_MS,
   chainForConfig,
-  externalBackup,
   extractGroundingSources,
   geminiKeyAttemptOrder,
   isHydrogenModel,
@@ -95,7 +94,7 @@ function disabled(): AiClient {
 function providerKey(config: AppConfig): string {
   if (config.aiProvider === "openai") return config.openaiApiKey;
   if (config.aiProvider === "openrouter") return config.openrouterApiKey;
-  return resolveGeminiApiKeys(config)[0] ?? "";
+  return resolveGeminiApiKeys(config)[0] ?? config.groqApiKey ?? config.typhoonApiKey ?? config.openrouterApiKey ?? config.openaiApiKey;
 }
 
 async function readError(response: Response): Promise<string> {
@@ -279,7 +278,7 @@ async function geminiOnce(input: {
 }
 
 async function openaiGenerate(input: {
-  provider: "openai" | "openrouter";
+  provider: "openai" | "openrouter" | "groq" | "typhoon";
   apiKey: string;
   model: string;
   messages: unknown[];
@@ -287,10 +286,12 @@ async function openaiGenerate(input: {
   temperature: number;
   fetchImpl: typeof fetch;
 }): Promise<string> {
-  const url =
-    input.provider === "openrouter"
-      ? "https://openrouter.ai/api/v1/chat/completions"
-      : "https://api.openai.com/v1/chat/completions";
+  const url = {
+    openrouter: "https://openrouter.ai/api/v1/chat/completions",
+    openai: "https://api.openai.com/v1/chat/completions",
+    groq: "https://api.groq.com/openai/v1/chat/completions",
+    typhoon: "https://api.opentyphoon.ai/v1/chat/completions",
+  }[input.provider];
   const tokenField = input.provider === "openai" ? "max_completion_tokens" : "max_tokens";
   let response: Response;
   try {
@@ -300,7 +301,7 @@ async function openaiGenerate(input: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${input.apiKey}`,
         ...(input.provider === "openrouter"
-          ? { "HTTP-Referer": "https://tuidui.app", "X-Title": "TuiDui" }
+          ? { "HTTP-Referer": "https://tuidui-ai-chat.vercel.app", "X-Title": "TuiDui AI" }
           : {}),
       },
       body: JSON.stringify({
@@ -320,6 +321,54 @@ async function openaiGenerate(input: {
   const text = payload.choices?.[0]?.message?.content?.trim() ?? "";
   if (!text) throw new Error(`${input.provider} returned an empty response`);
   return text;
+}
+
+type FallbackProvider = { provider: "groq" | "typhoon" | "openrouter" | "openai"; apiKey: string; model: string };
+
+function fallbackProviders(config: AppConfig, exclude: string[] = []): FallbackProvider[] {
+  const providers: FallbackProvider[] = [
+    ...(config.groqApiKey ? [{ provider: "groq" as const, apiKey: config.groqApiKey, model: config.groqModel }] : []),
+    ...(config.typhoonApiKey ? [{ provider: "typhoon" as const, apiKey: config.typhoonApiKey, model: config.typhoonModel }] : []),
+    ...(config.openrouterApiKey ? [{ provider: "openrouter" as const, apiKey: config.openrouterApiKey, model: "google/gemini-2.5-flash" }] : []),
+    ...(config.openaiApiKey ? [{ provider: "openai" as const, apiKey: config.openaiApiKey, model: "gpt-4o-mini" }] : []),
+  ];
+  return providers.filter((target) => !exclude.includes(target.provider));
+}
+
+async function generateWithFallback(input: {
+  config: AppConfig;
+  messages: unknown[];
+  maxOutputTokens: number;
+  temperature: number;
+  fetchImpl: typeof fetch;
+  exclude?: string[];
+}): Promise<{ text: string; provider: FallbackProvider["provider"]; model: string }> {
+  let lastError: unknown = new Error("No fallback AI provider is configured");
+  for (const target of fallbackProviders(input.config, input.exclude)) {
+    try {
+      const text = await openaiGenerate({
+        provider: target.provider,
+        apiKey: target.apiKey,
+        model: target.model,
+        messages: input.messages,
+        maxOutputTokens: input.maxOutputTokens,
+        temperature: input.temperature,
+        fetchImpl: input.fetchImpl,
+      });
+      logAi({ provider: target.provider, model: target.model, fallback: true, search: false, searchSource: "none" });
+      return { text, provider: target.provider, model: target.model };
+    } catch (error) {
+      lastError = error;
+      console.warn(JSON.stringify({
+        scope: "tuidui.ai",
+        message: "fallback provider failed",
+        provider: target.provider,
+        model: target.model,
+        status: error instanceof ProviderHttpError ? error.status : undefined,
+      }));
+    }
+  }
+  throw lastError;
 }
 
 function historyParts(history: ChatTurn[], user: string): unknown[] {
