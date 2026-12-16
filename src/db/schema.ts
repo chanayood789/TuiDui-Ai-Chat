@@ -71,13 +71,15 @@ export const SCHEMA_STATEMENTS: string[] = [
   )`,
   `CREATE INDEX IF NOT EXISTS assets_user_created_idx ON assets (line_user_id, created_at DESC)`,
   `CREATE TABLE IF NOT EXISTS pending_images (
-    line_user_id TEXT PRIMARY KEY REFERENCES users(line_user_id) ON DELETE CASCADE,
+    line_user_id TEXT NOT NULL REFERENCES users(line_user_id) ON DELETE CASCADE,
     line_message_id TEXT NOT NULL,
     content_type TEXT,
     blob_url TEXT,
     blob_pathname TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )`,
+  `ALTER TABLE pending_images DROP CONSTRAINT IF EXISTS pending_images_pkey`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS pending_images_user_message_idx ON pending_images (line_user_id, line_message_id)`,
   `CREATE TABLE IF NOT EXISTS reminder_deliveries (
     delivery_key TEXT PRIMARY KEY,
     reminder_id TEXT NOT NULL,
