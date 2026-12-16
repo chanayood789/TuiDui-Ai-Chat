@@ -38,6 +38,7 @@ function ok(text: string, chunks?: Array<{ uri: string; title: string }>): Respo
           ? {
               groundingMetadata: {
                 groundingChunks: chunks.map((chunk) => ({ web: { uri: chunk.uri, title: chunk.title } })),
+                groundingSupports: chunks.map((_, index) => ({ groundingChunkIndices: [index] })),
               },
             }
           : {}),
