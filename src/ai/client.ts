@@ -1,5 +1,5 @@
 import type { AiMode } from "@/src/db/types";
-import { resolveGeminiApiKeys, type AppConfig, type AiProviderName } from "@/src/config";
+import { resolveGeminiApiKeys, type AppConfig, type AiProviderName, type CompatibleAiProvider } from "@/src/config";
 import {
   GEMINI_KEY_COOLDOWN_MS,
   chainForConfig,
@@ -658,7 +658,7 @@ async function verifiedExternalReply(input: {
   query: string;
   external: ExternalSearchResult;
   config: AppConfig;
-  provider: AiProviderName;
+  provider: "gemini" | CompatibleAiProvider;
   model: string;
   fetchImpl: typeof fetch;
 }): Promise<string> {
