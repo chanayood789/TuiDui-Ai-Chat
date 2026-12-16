@@ -201,13 +201,18 @@ export async function stageIncomingImage(
       "รับรูปไว้ชั่วคราวไม่ได้ว่ะ ระบบ R2 ยังไม่พร้อม ลองส่งใหม่ทีหลัง",
     ))];
   }
+  const latest = await deps.repo.getPendingImage(userId);
+  const now = deps.now();
+  const createdAt = latest && latest.createdAt.getTime() >= now.getTime()
+    ? new Date(latest.createdAt.getTime() + 1)
+    : now;
   await deps.repo.upsertPendingImage({
     lineUserId: userId,
     lineMessageId: messageId,
     contentType,
     blobUrl: stored.url,
     blobPathname: stored.pathname,
-    createdAt: deps.now(),
+    createdAt,
   });
   return [textWithPostbacks(receivedImageText(user.tone, user.nickname), imageChoices(messageId))];
 }
