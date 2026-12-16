@@ -841,7 +841,7 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
           resolveGeminiApiKeys(config).length === 0 ||
           isTimeoutError(error) ||
           (error instanceof ProviderHttpError && isRetryableFailure(error.status, error.body));
-        if (!exhausted) throw error;
+        if (!exhausted || fallbackProviders(config).length === 0) throw error;
         const backup = await runTextFallback(input.system, 0.7);
         logAi({ provider: backup.provider, model: backup.model, fallback: true, search: false, searchSource: "none" });
         return backup.text;
@@ -865,6 +865,7 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
       logAi({ provider, model: config.aiModel, fallback: false, search: false, searchSource: "none" });
       return text;
     } catch (error) {
+      if (fallbackProviders(config, [provider]).length === 0) throw error;
       const backup = await runTextFallback(input.system, 0.7);
       logAi({ provider: backup.provider, model: backup.model, fallback: true, search: false, searchSource: "none" });
       return backup.text;
