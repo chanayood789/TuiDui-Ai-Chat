@@ -123,6 +123,10 @@ describe("model routing", () => {
               { web: { uri: "https://wx.example/c", title: "อากาศ" } },
               { web: { uri: "https://extra.example/d", title: "เกิน" } },
             ],
+            groundingSupports: [
+              { groundingChunkIndices: [0] },
+              { groundingChunkIndices: [2] },
+            ],
           },
         },
       ],
