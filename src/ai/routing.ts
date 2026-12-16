@@ -473,10 +473,24 @@ export function extractGroundingSources(payload: unknown, limit = MAX_VISIBLE_SO
   const candidates = (payload as { candidates?: unknown[] }).candidates;
   const first = candidates?.[0];
   if (!first || typeof first !== "object") return [];
-  const chunks = (first as { groundingMetadata?: { groundingChunks?: unknown[] } }).groundingMetadata?.groundingChunks;
-  if (!Array.isArray(chunks)) return [];
+  const metadata = (first as { groundingMetadata?: { groundingChunks?: unknown[]; groundingSupports?: unknown[] } }).groundingMetadata;
+  const chunks = metadata?.groundingChunks;
+  const supports = metadata?.groundingSupports;
+  if (!Array.isArray(chunks) || !Array.isArray(supports)) return [];
+  // Cite only chunks linked to grounded answer segments, never every search result.
+  const supportedIndexes = new Set<number>();
+  for (const support of supports) {
+    if (!support || typeof support !== "object") continue;
+    const indexes = (support as { groundingChunkIndices?: unknown }).groundingChunkIndices;
+    if (!Array.isArray(indexes)) continue;
+    for (const index of indexes) {
+      if (Number.isInteger(index) && Number(index) >= 0 && Number(index) < chunks.length) supportedIndexes.add(Number(index));
+    }
+  }
+  if (supportedIndexes.size === 0) return [];
   const raw: WebSource[] = [];
-  for (const chunk of chunks) {
+  for (const [chunkIndex, chunk] of chunks.entries()) {
+    if (!supportedIndexes.has(chunkIndex)) continue;
     if (!chunk || typeof chunk !== "object") continue;
     const web = (chunk as { web?: { uri?: unknown; title?: unknown } }).web;
     const url = typeof web?.uri === "string" ? web.uri.trim() : "";
