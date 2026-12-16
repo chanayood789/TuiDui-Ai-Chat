@@ -871,7 +871,15 @@ describe("gemini multi-key failover", () => {
         systemInstruction?: { parts?: Array<{ text?: string }> };
       };
       if (body.tools) return jsonResponse({ error: { status: "RESOURCE_EXHAUSTED", message: "quota" } }, 429);
-      systems.push(body.systemInstruction?.parts?.[0]?.text ?? "");
+      const systemText = body.systemInstruction?.parts?.[0]?.text ?? "";
+      if (systemText.includes("คุณคือผู้ตรวจสอบหลักฐาน")) {
+        return ok(JSON.stringify({
+          verdict: "supported",
+          approvedSourceUrls: ["https://news.example/gold"],
+          unsupportedClaims: [],
+        }));
+      }
+      systems.push(systemText);
       return ok("ราคาทองวันนี้อยู่ที่ 42,000 บาทค่ะ");
     });
     const logs = silenceLogs();
