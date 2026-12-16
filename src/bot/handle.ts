@@ -402,15 +402,15 @@ export async function handleText(userId: string, rawText: string, deps: BotDeps)
 }
 
 async function wipeUserData(deps: BotDeps, userId: string): Promise<LineMessage[]> {
-  const [assets, user, pendingImage] = await Promise.all([
+  const [assets, user, pendingImages] = await Promise.all([
     deps.repo.listAssets(userId),
     deps.repo.ensureUser(userId, { morningSummaryTime: deps.config.morningSummaryDefault }),
-    deps.repo.getPendingImage(userId),
+    deps.repo.listPendingImages(userId, 50),
   ]);
   const paths = new Set<string>();
   for (const asset of assets) if (asset.blobPathname) paths.add(asset.blobPathname);
   if (user.pendingAction?.type === "media") paths.add(user.pendingAction.blobPathname);
-  if (pendingImage?.blobPathname) paths.add(pendingImage.blobPathname);
+  for (const image of pendingImages) if (image.blobPathname) paths.add(image.blobPathname);
   for (const pathname of paths) {
     const removed = await deps.files.remove?.(pathname);
     if (!removed) {
