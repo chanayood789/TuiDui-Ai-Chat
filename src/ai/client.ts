@@ -673,6 +673,19 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
         chat: true,
         fetchImpl,
       });
+    const runTextFallback = (system: string, temperature: number) =>
+      generateWithFallback({
+        config,
+        messages: [
+          { role: "system", content: system },
+          ...input.history.map((turn) => ({ role: turn.role, content: turn.content })),
+          { role: "user", content: userText },
+        ],
+        maxOutputTokens: chatTokens,
+        temperature,
+        fetchImpl,
+        exclude: provider === "gemini" ? [] : [provider],
+      });
 
     if (search) {
       if (isSportsResultsQuery(userText)) {
@@ -708,8 +721,15 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
           logAi({ provider: external.provider, model: answerModel, fallback: true, search: true, searchSource: external.provider === "gnews" || external.provider === "bingnews" ? external.provider : "external" });
           return withCitations(answer, external.sources);
         } catch (error) {
-          console.error("Sports result verification failed", error instanceof Error ? error.message : "unknown error");
-          return LIVE_SEARCH_UNAVAILABLE;
+          console.warn("Sports answer provider failed; trying AI fallbacks", error instanceof Error ? error.message : "unknown error");
+          try {
+            const fallback = await runTextFallback(evidenceSystem, 0.3);
+            logAi({ provider: external.provider, model: fallback.model, fallback: true, search: true, searchSource: "external" });
+            return withCitations(fallback.text, external.sources);
+          } catch (fallbackError) {
+            console.error("Sports result verification failed", fallbackError instanceof Error ? fallbackError.message : "unknown error");
+            return LIVE_SEARCH_UNAVAILABLE;
+          }
         }
       }
       try {
@@ -771,8 +791,15 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
           logAi({ provider: external.provider, model: answerModel, fallback: true, search: true, searchSource: external.provider === "gnews" || external.provider === "bingnews" ? external.provider : "external" });
           return withCitations(answer, external.sources);
         } catch (fallbackError) {
-          console.error("External search answer generation failed", fallbackError instanceof Error ? fallbackError.message : "unknown error");
-          return LIVE_SEARCH_UNAVAILABLE;
+          console.warn("External search answer provider failed; trying AI fallbacks", fallbackError instanceof Error ? fallbackError.message : "unknown error");
+          try {
+            const fallback = await runTextFallback(evidenceSystem, 0.5);
+            logAi({ provider: external.provider, model: fallback.model, fallback: true, search: true, searchSource: external.provider === "gnews" || external.provider === "bingnews" ? external.provider : "external" });
+            return withCitations(fallback.text, external.sources);
+          } catch (lastError) {
+            console.error("External search answer generation failed", lastError instanceof Error ? lastError.message : "unknown error");
+            return LIVE_SEARCH_UNAVAILABLE;
+          }
         }
       }
     }
@@ -800,23 +827,10 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
         const exhausted =
           isTimeoutError(error) ||
           (error instanceof ProviderHttpError && isRetryableFailure(error.status, error.body));
-        const backup = exhausted ? externalBackup(config) : null;
-        if (!backup) throw error;
-        const text = await openaiGenerate({
-          provider: backup.provider,
-          apiKey: backup.apiKey,
-          model: backup.model,
-          maxOutputTokens: chatTokens,
-          temperature: 0.7,
-          fetchImpl,
-          messages: [
-            { role: "system", content: input.system },
-            ...input.history.map((turn) => ({ role: turn.role, content: turn.content })),
-            { role: "user", content: userText },
-          ],
-        });
+        if (!exhausted) throw error;
+        const backup = await runTextFallback(input.system, 0.7);
         logAi({ provider: backup.provider, model: backup.model, fallback: true, search: false, searchSource: "none" });
-        return text;
+        return backup.text;
       }
     }
 
