@@ -132,6 +132,13 @@ describe("model routing", () => {
       ],
     });
     expect(sources.map((source) => source.url)).toEqual(["https://news.example/a", "https://gold.example/b"]);
+    expect(extractGroundingSources({
+      candidates: [{
+        groundingMetadata: {
+          groundingChunks: [{ web: { uri: "https://unreferenced.example/a", title: "ไม่ถูกอ้างในคำตอบ" } }],
+        },
+      }],
+    })).toEqual([]);
     const cited = withCitations("สรุปให้แล้วค่ะ", sources);
     expect(cited).toContain("แหล่งอ้างอิง:");
     expect(cited).toContain("ข่าวเช้า");
