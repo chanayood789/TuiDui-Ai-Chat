@@ -328,6 +328,10 @@ async function openaiGenerate(input: {
 
 type FallbackProvider = { provider: "groq" | "typhoon" | "openrouter" | "openai"; apiKey: string; model: string };
 
+const PROVIDER_COOLDOWN_MS = 60_000;
+const providerCooldownUntil = new Map<string, number>();
+
+
 function fallbackProviders(config: AppConfig, exclude: string[] = []): FallbackProvider[] {
   const providers: FallbackProvider[] = [
     ...(config.groqApiKey ? [{ provider: "groq" as const, apiKey: config.groqApiKey, model: config.groqModel }] : []),
@@ -348,6 +352,9 @@ async function generateWithFallback(input: {
 }): Promise<{ text: string; provider: FallbackProvider["provider"]; model: string }> {
   let lastError: unknown = new Error("No fallback AI provider is configured");
   for (const target of fallbackProviders(input.config, input.exclude)) {
+    const cooldownUntil = providerCooldownUntil.get(target.provider) ?? 0;
+    if (cooldownUntil > Date.now()) continue;
+    if (cooldownUntil) providerCooldownUntil.delete(target.provider);
     try {
       const text = await openaiGenerate({
         provider: target.provider,
@@ -362,6 +369,9 @@ async function generateWithFallback(input: {
       return { text, provider: target.provider, model: target.model };
     } catch (error) {
       lastError = error;
+      if (isTimeoutError(error) || (error instanceof ProviderHttpError && (error.status === 429 || error.status >= 500))) {
+        providerCooldownUntil.set(target.provider, Date.now() + PROVIDER_COOLDOWN_MS);
+      }
       console.warn(JSON.stringify({
         scope: "tuidui.ai",
         message: "fallback provider failed",
