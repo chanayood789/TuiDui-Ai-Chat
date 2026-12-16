@@ -469,7 +469,7 @@ function splitSmartBadge(answer: string): { body: string; badge: boolean } {
 
 
 function groundingTitleMatchesQuery(query: string, title: string): boolean {
-  const normalize = (value: string) => value.toLocaleLowerCase("th").replace(/[^\\p{L}\\p{N}]+/gu, "");
+  const normalize = (value: string) => value.toLocaleLowerCase("th").replace(/[^\p{L}\p{N}]+/gu, "");
   const q = normalize(query);
   const t = normalize(title);
   if (!q || !t) return false;
