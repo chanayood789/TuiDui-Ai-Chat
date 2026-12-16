@@ -624,5 +624,8 @@ function requestedImageCount(raw: string, available: number): number {
   const thai = normalized.match(/(หนึ่ง|สอง|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า)\s*รูป/u);
   const thaiCounts: Record<string, number> = { หนึ่ง: 1, สอง: 2, สาม: 3, สี่: 4, ห้า: 5, หก: 6, เจ็ด: 7, แปด: 8, เก้า: 9 };
   if (thai) return Math.max(1, Math.min(available, thaiCounts[thai[1]] ?? 1));
-  return 1;
+  // A general save command applies to the whole staged batch. Only phrases
+  // explicitly referring to one image should save the newest image alone.
+  if (/(?:รูปนี้|ภาพนี้|รูปล่าสุด|ภาพล่าสุด|รูปเดียว|ภาพเดียว)/u.test(normalized)) return 1;
+  return available;
 }
