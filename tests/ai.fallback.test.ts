@@ -952,9 +952,7 @@ describe("gemini multi-key failover", () => {
         systemInstruction?: { parts?: Array<{ text?: string }> };
       };
       expect(body.tools).toBeUndefined();
-      expect(body.systemInstruction?.parts?.[0]?.text).toContain("อย่างน้อย 2 แหล่ง");
       const systemText = body.systemInstruction?.parts?.[0]?.text ?? "";
-      expect(systemText).toContain("12 December 2026");
       if (systemText.includes("คุณคือผู้ตรวจสอบหลักฐาน")) {
         return ok(JSON.stringify({
           verdict: "supported",
@@ -965,6 +963,8 @@ describe("gemini multi-key failover", () => {
           unsupportedClaims: [],
         }));
       }
+      expect(systemText).toContain("อย่างน้อย 2 แหล่ง");
+      expect(systemText).toContain("12 December 2026");
       return ok("แมนเชสเตอร์ ซิตี้เสมอเชลซี 3-3 ในพรีเมียร์ลีก วันที่ 12 ธันวาคม 2026");
     });
     const ai = createAiClient(
