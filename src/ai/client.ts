@@ -509,25 +509,7 @@ interface ExternalSearchResult {
   context: string;
 }
 
-function searchEvidenceMatchesQuery(query: string, evidence: string): boolean {
-  const normalize = (value: string) => value.toLocaleLowerCase("th").replace(/[^\p{L}\p{N}]+/gu, "");
-  const q = normalize(query);
-  const e = normalize(evidence);
-  if (!q || !e) return false;
-  if (q.length <= 4) return e.includes(q);
-  const grams = (value: string) => {
-    const result = new Set<string>();
-    for (let i = 0; i < value.length - 1; i += 1) result.add(value.slice(i, i + 2));
-    return result;
-  };
-  const wanted = grams(q);
-  const available = grams(e);
-  let overlap = 0;
-  for (const gram of wanted) if (available.has(gram)) overlap += 1;
-  return overlap >= 2 && overlap / wanted.size >= 0.12;
-}
-
-function normalizeSearchSources(rows: Array<{ title?: unknown; url?: unknown; content?: unknown; description?: unknown; text?: unknown; summary?: unknown; highlights?: unknown; published_date?: unknown; publishedDate?: unknown; date?: unknown }>, query: string): { sources: WebSource[]; context: string } {
+function normalizeSearchSources(rows: Array<{ title?: unknown; url?: unknown; content?: unknown; description?: unknown; text?: unknown; summary?: unknown; highlights?: unknown; published_date?: unknown; publishedDate?: unknown; date?: unknown }>): { sources: WebSource[]; context: string } {
   const seen = new Set<string>();
   const items = rows.flatMap((row) => {
     const title = typeof row.title === "string" ? row.title.trim() : "";
@@ -536,7 +518,6 @@ function normalizeSearchSources(rows: Array<{ title?: unknown; url?: unknown; co
     const summary = typeof row.content === "string" ? row.content.trim() : typeof row.description === "string" ? row.description.trim() : typeof row.summary === "string" ? row.summary.trim() : typeof row.text === "string" ? row.text.trim() : highlights.trim();
     const publishedDate = typeof row.published_date === "string" ? row.published_date : typeof row.publishedDate === "string" ? row.publishedDate : typeof row.date === "string" ? row.date : "";
     if (!title || !/^https?:\/\//i.test(url) || seen.has(url) || !summary) return [];
-    if (!searchEvidenceMatchesQuery(query, `${title} ${summary}`)) return [];
     seen.add(url);
     return [{ title: title.slice(0, 240), url, summary: summary.slice(0, 1800), publishedDate }];
   }).slice(0, 6);
@@ -546,7 +527,7 @@ function normalizeSearchSources(rows: Array<{ title?: unknown; url?: unknown; co
   };
 }
 
-async function searchWithTavily(query: string, apiKey: string, fetchImpl: typeof fetch, relevanceQuery = query): Promise<ExternalSearchResult | null> {
+async function searchWithTavily(query: string, apiKey: string, fetchImpl: typeof fetch): Promise<ExternalSearchResult | null> {
   if (!apiKey) return null;
   try {
     const response = await fetchImpl("https://api.tavily.com/search", {
@@ -560,7 +541,7 @@ async function searchWithTavily(query: string, apiKey: string, fetchImpl: typeof
       return null;
     }
     const payload = (await response.json()) as { results?: Array<{ title?: unknown; url?: unknown; content?: unknown; published_date?: unknown }> };
-    const normalized = normalizeSearchSources(payload.results ?? [], relevanceQuery);
+    const normalized = normalizeSearchSources(payload.results ?? []);
     return normalized.sources.length ? { provider: "tavily", ...normalized } : null;
   } catch (error) {
     console.warn("Tavily search failed", error instanceof Error ? error.message : "unknown error");
@@ -568,7 +549,7 @@ async function searchWithTavily(query: string, apiKey: string, fetchImpl: typeof
   }
 }
 
-async function searchWithExa(query: string, apiKey: string, fetchImpl: typeof fetch, relevanceQuery = query): Promise<ExternalSearchResult | null> {
+async function searchWithExa(query: string, apiKey: string, fetchImpl: typeof fetch): Promise<ExternalSearchResult | null> {
   if (!apiKey) return null;
   try {
     const response = await fetchImpl("https://api.exa.ai/search", {
@@ -626,8 +607,8 @@ export function buildExternalSearchQuery(query: string, today = bangkokDateForSe
 async function searchExternalWeb(query: string, config: AppConfig, fetchImpl: typeof fetch): Promise<ExternalSearchResult | null> {
   const datedQuery = buildExternalSearchQuery(query);
   const [tavily, exa] = await Promise.all([
-    searchWithTavily(datedQuery, config.tavilyApiKey, fetchImpl, query),
-    searchWithExa(datedQuery, config.exaApiKey, fetchImpl, query),
+    searchWithTavily(datedQuery, config.tavilyApiKey, fetchImpl),
+    searchWithExa(datedQuery, config.exaApiKey, fetchImpl),
   ]);
   const results = [tavily, exa].filter((item): item is ExternalSearchResult => Boolean(item));
   if (results.length === 0) {
@@ -774,7 +755,7 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
           searchSource: "grounding",
           keyIndex: result.keyIndex,
         });
-        const groundedSources = extractGroundingSources(result.raw, undefined, userText);
+        const groundedSources = extractGroundingSources(result.raw);
         if (groundedSources.length === 0) {
           logAi({
             provider: "gemini",
@@ -911,7 +892,7 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
           deep: webSearch,
           fetchImpl,
         });
-        const sources = webSearch ? extractGroundingSources(result.raw, undefined, prompt) : [];
+        const sources = webSearch ? extractGroundingSources(result.raw) : [];
         logAi({
           provider: "gemini",
           model: result.model,
