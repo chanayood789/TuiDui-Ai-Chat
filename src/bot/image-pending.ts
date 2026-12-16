@@ -117,7 +117,10 @@ export function classifyImageFollowUp(raw: string): ImageFollowUp | null {
   if (!key) return null;
   if (DISMISS.has(key)) return "dismiss";
   if (REMIND.has(key)) return "remind";
-  if (SAVE.has(key) || /^(?!.*(?:ไม่เก็บ|ไม่บันทึก|ไม่เอา|อย่า)).*(?:เก็บ|บันทึก|เซฟ).*(?:รูป|ภาพ|คลัง)|^(?!.*(?:ไม่เก็บ|ไม่บันทึก|ไม่เอา|อย่า)).*(?:รูป|ภาพ).*(?:เข้าคลัง|ไว้ในคลัง)/u.test(key)) return "save";
+  if (
+    SAVE.has(key) ||
+    /^(?!.*(?:ไม่เก็บ|ไม่บันทึก|ไม่เอา|อย่า)).*(?:(?:เก็บ|บันทึก|เซฟ).*(?:รูป|ภาพ|คลัง|ทั้งหมด|ทุก(?:รูป|ภาพ)?)|(?:รูป|ภาพ).*(?:เข้าคลัง|ไว้ในคลัง)|เก็บทั้งหมด|เก็บทุกรูป|เก็บทุกภาพ)$/u.test(key)
+  ) return "save";
   if (BARE_ANALYZE.has(key)) return "analyze";
   if (key.length <= 160 && IMAGE_FACT_LOOKUP_PATTERN.test(key)) return "analyze";
   if (key.length <= 160 && /รูปนี้|ภาพนี้|ในรูป|ในภาพ|ข้อความในรูป|ข้อความในภาพ/.test(key)) return "analyze";
@@ -464,6 +467,10 @@ async function saveImage(
     blobPathname: pending.blobPathname,
     lineMessageId: pending.lineMessageId,
   });
+  const persisted = await deps.repo.findImageAssetByMessage(userId, pending.lineMessageId);
+  if (!persisted || persisted.kind !== "image" || persisted.lineUserId !== userId) {
+    return [textMessage("บันทึกรูปไม่สำเร็จครับ ยังตรวจไม่พบรูปในคลัง จึงยังไม่ได้ยืนยันการบันทึก ลองใหม่อีกครั้งได้เลย")];
+  }
   await deps.repo.clearPendingImage(userId, pending.lineMessageId);
   if (!created) return [textMessage(alreadySavedText(tone))];
   const lead = voiced(tone, "เก็บรูปเข้าคลังเรียบร้อยครับ เปิดดูได้จากเมนูคลัง", "เก็บรูปเข้าคลังเรียบร้อยครับ เปิดดูได้จากเมนูคลัง", "เก็บรูปเข้าคลังเรียบร้อยแล้วเว้ย เปิดดูในคลังได้เลย");
@@ -568,13 +575,13 @@ export async function consumePendingImageText(userId: string, text: string, deps
     }
   }
 
-  if (follow === "save" && active.length === 0 && /รูป|ภาพ|คลัง/u.test(softenImageText(text))) {
+  if (follow === "save" && active.length === 0) {
     const user = await loadUser(deps, userId);
     return [textMessage(voiced(
       user.tone,
-      "ตอนนี้ไม่มีรูปที่รอเก็บเข้าคลังครับ ส่งรูปมาใหม่ได้เลยนะครับ",
-      "ตอนนี้ไม่มีรูปที่รอเก็บเข้าคลังครับ ส่งรูปมาใหม่ได้เลย",
-      "ตอนนี้ไม่มีรูปที่รอเก็บเข้าคลังเว้ย ส่งมาใหม่ดิ",
+      "ตอนนี้ไม่มีรูปที่รอเก็บเข้าคลังครับ ยังไม่มีการบันทึกรูปเพิ่ม ส่งรูปมาใหม่ได้เลยนะครับ",
+      "ตอนนี้ไม่มีรูปที่รอเก็บเข้าคลังครับ ยังไม่ได้บันทึกรูปเพิ่ม ส่งมาใหม่ได้เลย",
+      "ตอนนี้ไม่มีรูปที่รอเก็บเข้าคลังเว้ย ยังไม่ได้บันทึกอะไรเพิ่ม ส่งมาใหม่ดิ",
     ))];
   }
 
@@ -594,9 +601,13 @@ export async function consumePendingImageText(userId: string, text: string, deps
           messageId: image.lineMessageId,
           instruction: text,
         });
-        const reply = result.map((message) => message.type === "text" ? message.text : "").join("\n");
-        if (/เก็บรูปเข้าคลังเรียบร้อย|เก็บรูปนี้ไว้ในคลังแล้ว/.test(reply)) savedCount += 1;
-        else failures.push(reply || "บันทึกรูปไม่สำเร็จ");
+        const persisted = await deps.repo.findImageAssetByMessage(userId, image.lineMessageId);
+        if (persisted?.kind === "image" && persisted.lineUserId === userId) {
+          savedCount += 1;
+        } else {
+          const reply = result.map((message) => message.type === "text" ? message.text : "").join("\n");
+          failures.push(reply || "ตรวจไม่พบรูปในคลังหลังบันทึก");
+        }
       }
       if (savedCount === selected.length) {
         const user = await loadUser(deps, userId);
