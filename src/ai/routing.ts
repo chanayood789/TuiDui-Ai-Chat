@@ -500,7 +500,8 @@ export function extractGroundingSources(payload: unknown, limit = MAX_VISIBLE_SO
     const url = typeof web?.uri === "string" ? web.uri.trim() : "";
     if (!url) continue;
     const title = typeof web?.title === "string" && web.title.trim() ? web.title.trim() : url;
-    if (query && !groundingTitleMatchesQuery(query, title)) continue;\n    raw.push({ title, url });
+    if (query && !groundingTitleMatchesQuery(query, title)) continue;
+    raw.push({ title, url });
   }
   return selectTopSources(raw, limit);
 }
