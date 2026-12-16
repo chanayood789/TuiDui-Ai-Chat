@@ -546,7 +546,7 @@ function normalizeSearchSources(rows: Array<{ title?: unknown; url?: unknown; co
   };
 }
 
-async function searchWithTavily(query: string, apiKey: string, fetchImpl: typeof fetch): Promise<ExternalSearchResult | null> {
+async function searchWithTavily(query: string, apiKey: string, fetchImpl: typeof fetch, relevanceQuery = query): Promise<ExternalSearchResult | null> {
   if (!apiKey) return null;
   try {
     const response = await fetchImpl("https://api.tavily.com/search", {
@@ -560,7 +560,7 @@ async function searchWithTavily(query: string, apiKey: string, fetchImpl: typeof
       return null;
     }
     const payload = (await response.json()) as { results?: Array<{ title?: unknown; url?: unknown; content?: unknown; published_date?: unknown }> };
-    const normalized = normalizeSearchSources(payload.results ?? [], query);
+    const normalized = normalizeSearchSources(payload.results ?? [], relevanceQuery);
     return normalized.sources.length ? { provider: "tavily", ...normalized } : null;
   } catch (error) {
     console.warn("Tavily search failed", error instanceof Error ? error.message : "unknown error");
@@ -568,7 +568,7 @@ async function searchWithTavily(query: string, apiKey: string, fetchImpl: typeof
   }
 }
 
-async function searchWithExa(query: string, apiKey: string, fetchImpl: typeof fetch): Promise<ExternalSearchResult | null> {
+async function searchWithExa(query: string, apiKey: string, fetchImpl: typeof fetch, relevanceQuery = query): Promise<ExternalSearchResult | null> {
   if (!apiKey) return null;
   try {
     const response = await fetchImpl("https://api.exa.ai/search", {
@@ -626,12 +626,12 @@ export function buildExternalSearchQuery(query: string, today = bangkokDateForSe
 async function searchExternalWeb(query: string, config: AppConfig, fetchImpl: typeof fetch): Promise<ExternalSearchResult | null> {
   const datedQuery = buildExternalSearchQuery(query);
   const [tavily, exa] = await Promise.all([
-    searchWithTavily(datedQuery, config.tavilyApiKey, fetchImpl),
-    searchWithExa(datedQuery, config.exaApiKey, fetchImpl),
+    searchWithTavily(datedQuery, config.tavilyApiKey, fetchImpl, query),
+    searchWithExa(datedQuery, config.exaApiKey, fetchImpl, query),
   ]);
   const results = [tavily, exa].filter((item): item is ExternalSearchResult => Boolean(item));
   if (results.length === 0) {
-    const rss = await fetchLiveWebResults(datedQuery, fetchImpl);
+    const rss = await fetchLiveWebResults(query, fetchImpl);
     if (rss.source === "none" || rss.items.length === 0) return null;
     const sources = liveCitationSources(rss.items);
     if (sources.length === 0) return null;
