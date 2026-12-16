@@ -326,6 +326,8 @@ export class MemoryRepository implements Repository {
     this.memories = this.memories.filter((memory) => memory.lineUserId !== lineUserId);
     this.reminders = this.reminders.filter((reminder) => reminder.lineUserId !== lineUserId);
     this.assets = this.assets.filter((asset) => asset.lineUserId !== lineUserId);
-    this.pendingImages.delete(lineUserId);
+    for (const [key, image] of this.pendingImages) {
+      if (image.lineUserId === lineUserId) this.pendingImages.delete(key);
+    }
   }
 }
