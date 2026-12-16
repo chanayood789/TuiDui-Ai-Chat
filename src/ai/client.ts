@@ -92,9 +92,12 @@ function disabled(): AiClient {
 }
 
 function providerKey(config: AppConfig): string {
-  if (config.aiProvider === "openai") return config.openaiApiKey;
-  if (config.aiProvider === "openrouter") return config.openrouterApiKey;
-  return resolveGeminiApiKeys(config)[0] ?? config.groqApiKey ?? config.typhoonApiKey ?? config.openrouterApiKey ?? config.openaiApiKey;
+  const primary = config.aiProvider === "openai"
+    ? config.openaiApiKey
+    : config.aiProvider === "openrouter"
+      ? config.openrouterApiKey
+      : resolveGeminiApiKeys(config)[0];
+  return primary || config.groqApiKey || config.typhoonApiKey || config.openrouterApiKey || config.openaiApiKey || "";
 }
 
 async function readError(response: Response): Promise<string> {
@@ -834,21 +837,27 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
       }
     }
 
-    const text = await openaiGenerate({
-      provider,
-      apiKey: key,
-      model: config.aiModel,
-      maxOutputTokens: chatTokens,
-      temperature: 0.7,
-      fetchImpl,
-      messages: [
-        { role: "system", content: input.system },
-        ...input.history.map((turn) => ({ role: turn.role, content: turn.content })),
-        { role: "user", content: userText },
-      ],
-    });
-    logAi({ provider, model: config.aiModel, fallback: false, search: false, searchSource: "none" });
-    return text;
+    try {
+      const text = await openaiGenerate({
+        provider,
+        apiKey: key,
+        model: config.aiModel,
+        maxOutputTokens: chatTokens,
+        temperature: 0.7,
+        fetchImpl,
+        messages: [
+          { role: "system", content: input.system },
+          ...input.history.map((turn) => ({ role: turn.role, content: turn.content })),
+          { role: "user", content: userText },
+        ],
+      });
+      logAi({ provider, model: config.aiModel, fallback: false, search: false, searchSource: "none" });
+      return text;
+    } catch (error) {
+      const backup = await runTextFallback(input.system, 0.7);
+      logAi({ provider: backup.provider, model: backup.model, fallback: true, search: false, searchSource: "none" });
+      return backup.text;
+    }
   };
 
   return {
