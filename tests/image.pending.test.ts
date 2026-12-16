@@ -60,6 +60,17 @@ describe("LINE image confirmation flow", () => {
     expect(await ctx.repo.listPendingImages("U1", 10)).toHaveLength(0);
   });
 
+  it("saves every staged image when the user says 'เก็บทั้งหมด'", async () => {
+    const ctx = createTestDeps();
+    await stage(ctx, "all-1", Buffer.from([1, 2, 3]));
+    ctx.setNow(new Date(ctx.deps.now().getTime() + 1000));
+    await stage(ctx, "all-2", Buffer.from([4, 5, 6]));
+    const saved = await handleText("U1", "เก็บทั้งหมด", ctx.deps);
+    expect(plain(saved)).toContain("เก็บรูปเข้าคลังเรียบร้อย 2 รูป");
+    expect(await ctx.repo.listAssets("U1")).toHaveLength(2);
+    expect(await ctx.repo.listPendingImages("U1", 10)).toHaveLength(0);
+  });
+
   it("saves every staged image when the user says only 'เก็บเข้าคลัง'", async () => {
     const ctx = createTestDeps();
     await stage(ctx, "batch-1", Buffer.from([1, 2, 3]));
@@ -177,6 +188,8 @@ describe("LINE image confirmation flow", () => {
     expect(classifyImageFollowUp("ตั้งเตือนจากรูป")).toBe("remind");
     expect(classifyImageFollowUp("เก็บไว้ในคลัง")).toBe("save");
     expect(classifyImageFollowUp("เก็บเข้าคลัง")).toBe("save");
+    expect(classifyImageFollowUp("เก็บทั้งหมด")).toBe("save");
+    expect(classifyImageFollowUp("เก็บทุกรูป")).toBe("save");
     expect(classifyImageFollowUp("ไม่เก็บ / แค่ส่งดู")).toBe("dismiss");
     expect(classifyImageFollowUp("มีเตือนอะไรบ้าง")).toBeNull();
     expect(classifyImageFollowUp("ร้านนี้อยู่ประเทศไหน")).toBe("analyze");
