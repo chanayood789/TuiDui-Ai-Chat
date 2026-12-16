@@ -50,6 +50,7 @@ describe("LINE image confirmation flow", () => {
   it("keeps multiple recent images staged and saves the requested count together", async () => {
     const ctx = createTestDeps();
     await stage(ctx, "img1", Buffer.from([1, 2, 3]));
+    ctx.setNow(new Date(ctx.deps.now().getTime() + 1000));
     await stage(ctx, "img2", Buffer.from([4, 5, 6]));
     expect((await ctx.repo.listPendingImages("U1", 10)).map((image) => image.lineMessageId)).toEqual(["img2", "img1"]);
     expect((await ctx.repo.getPendingImageByMessage("U1", "img1"))?.lineMessageId).toBe("img1");
@@ -62,6 +63,7 @@ describe("LINE image confirmation flow", () => {
   it("can clear one staged image without deleting the others", async () => {
     const ctx = createTestDeps();
     await stage(ctx, "img1");
+    ctx.setNow(new Date(ctx.deps.now().getTime() + 1000));
     await stage(ctx, "img2");
     await ctx.repo.clearPendingImage("U1", "img2");
     expect((await ctx.repo.listPendingImages("U1", 10)).map((image) => image.lineMessageId)).toEqual(["img1"]);
