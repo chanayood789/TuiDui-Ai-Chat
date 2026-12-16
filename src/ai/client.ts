@@ -697,7 +697,7 @@ async function verifiedExternalReply(input: {
     } else {
       raw = await openaiGenerate({
         provider: input.provider,
-        apiKey: providerKey(input.config),
+        apiKey: fallbackProviders(input.config).find((target) => target.provider === input.provider)?.apiKey ?? providerKey(input.config),
         model: input.model,
         messages: [
           { role: "system", content: verifierSystem },
