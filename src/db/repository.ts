@@ -40,6 +40,8 @@ export interface Repository {
   deleteAsset(lineUserId: string, id: string): Promise<boolean>;
   upsertPendingImage(input: NewPendingImage): Promise<PendingImageRecord>;
   getPendingImage(lineUserId: string): Promise<PendingImageRecord | null>;
+  getPendingImageByMessage(lineUserId: string, lineMessageId: string): Promise<PendingImageRecord | null>;
+  listPendingImages(lineUserId: string, limit?: number): Promise<PendingImageRecord[]>;
   clearPendingImage(lineUserId: string, lineMessageId?: string): Promise<void>;
   claimDelivery(key: string, reminderId: string): Promise<boolean>;
   releaseDelivery(key: string): Promise<void>;
