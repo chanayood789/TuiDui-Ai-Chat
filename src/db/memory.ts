@@ -253,19 +253,33 @@ export class MemoryRepository implements Repository {
       blobPathname: input.blobPathname ?? null,
       createdAt: input.createdAt,
     };
-    this.pendingImages.set(input.lineUserId, record);
+    this.pendingImages.set(`${input.lineUserId}:${input.lineMessageId}`, record);
     return record;
   }
 
   async getPendingImage(lineUserId: string): Promise<PendingImageRecord | null> {
-    return this.pendingImages.get(lineUserId) ?? null;
+    return (await this.listPendingImages(lineUserId, 1))[0] ?? null;
+  }
+
+  async getPendingImageByMessage(lineUserId: string, lineMessageId: string): Promise<PendingImageRecord | null> {
+    return this.pendingImages.get(`${lineUserId}:${lineMessageId}`) ?? null;
+  }
+
+  async listPendingImages(lineUserId: string, limit = 10): Promise<PendingImageRecord[]> {
+    return [...this.pendingImages.values()]
+      .filter((item) => item.lineUserId === lineUserId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+      .slice(0, Math.max(1, Math.min(50, limit)));
   }
 
   async clearPendingImage(lineUserId: string, lineMessageId?: string): Promise<void> {
-    const current = this.pendingImages.get(lineUserId);
-    if (!current) return;
-    if (lineMessageId && current.lineMessageId !== lineMessageId) return;
-    this.pendingImages.delete(lineUserId);
+    if (lineMessageId) {
+      this.pendingImages.delete(`${lineUserId}:${lineMessageId}`);
+      return;
+    }
+    for (const [key, item] of this.pendingImages) {
+      if (item.lineUserId === lineUserId) this.pendingImages.delete(key);
+    }
   }
 
   async listAssets(lineUserId: string): Promise<AssetRecord[]> {
