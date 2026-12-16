@@ -47,6 +47,24 @@ describe("LINE image confirmation flow", () => {
     expect(await ctx.repo.getPendingImage("U1")).toBeNull();
   });
 
+  it("keeps multiple recent images staged and saves the requested count together", async () => {
+    const ctx = createTestDeps();
+    await stage(ctx, "img1", Buffer.from([1, 2, 3]));
+    await stage(ctx, "img2", Buffer.from([4, 5, 6]));
+    expect((await ctx.repo.listPendingImages("U1", 10)).map((image) => image.lineMessageId)).toEqual(["img2", "img1"]);
+    const saved = await handleText("U1", "ให้เก็บรูป 2 รูปเมื่อกี้เข้าคลังให้หน่อย", ctx.deps);
+    expect(plain(saved)).toContain("เก็บรูปเข้าคลังเรียบร้อย 2 รูป");
+    expect(await ctx.repo.listAssets("U1")).toHaveLength(2);
+    expect(await ctx.repo.listPendingImages("U1", 10)).toHaveLength(0);
+  });
+
+  it("does not claim that an image was saved when no staged image exists", async () => {
+    const ctx = createTestDeps();
+    const reply = await handleText("U1", "เก็บรูป 2 รูปเมื่อกี้เข้าคลังให้หน่อย", ctx.deps);
+    expect(plain(reply)).toContain("ไม่มีรูปที่รอเก็บเข้าคลัง");
+    expect(await ctx.repo.listAssets("U1")).toHaveLength(0);
+  });
+
   it("adds an image to the vault only after the user chooses save", async () => {
     const ctx = createTestDeps();
     await stage(ctx, "img1");
