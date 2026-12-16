@@ -306,10 +306,16 @@ async function chat(deps: BotDeps, userId: string, text: string): Promise<LineMe
   if (!deps.ai.enabled) return [textMessage(offlineChatText())];
   const now = deps.now();
   const user = await deps.repo.ensureUser(userId, { morningSummaryTime: deps.config.morningSummaryDefault });
-  const memories = rankByQuery(await deps.repo.listMemories(userId), text, (memory) => memory.content, 5).map((row) => row.item.content);
+  // Keep enough recent turns to resolve short follow-ups and omitted subjects naturally.
+  const recentMessages = await deps.repo.recentMessages(userId, 20);
+  const contextQuery = [
+    text,
+    ...recentMessages.filter((message) => message.role === "user").slice(-4).map((message) => message.content),
+  ].join(" ").slice(0, 6000);
+  const memories = rankByQuery(await deps.repo.listMemories(userId), contextQuery, (memory) => memory.content, 5).map((row) => row.item.content);
   const reminders = (await deps.repo.listReminders(userId)).slice(0, 8).map((reminder) => `${reminder.text} (${describeReminder(reminder)})`);
   const notes = (await deps.repo.listAssets(userId)).slice(0, 5).map(snippet);
-  const history = (await deps.repo.recentMessages(userId, 8)).map((message) => ({
+  const history = recentMessages.map((message) => ({
     role: message.role,
     content: message.content,
   }));
