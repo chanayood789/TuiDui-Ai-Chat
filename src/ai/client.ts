@@ -708,8 +708,8 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
           logAi({ provider: "web-search", model: decision.model, fallback: true, search: false, searchSource: "none" });
           return external ? withCitations(message, external.sources) : LIVE_SEARCH_UNAVAILABLE;
         }
+        const evidenceSystem = `${input.system}\n\n${SEARCH_REPLY_RULES}\n\n${freshnessInstruction(userText)}\n\nหลักฐานจากการค้นเว็บภายนอก (${external.provider}):\n${external.context}\n\nให้ตรวจวันแข่งขันจริงและเทียบผลจากโดเมนอิสระก่อนตอบ ระบุผลของนัดที่แข่งขันจบแล้วล่าสุดเท่านั้น ห้ามใช้วันที่เผยแพร่ข่าวแทนวันที่แข่งขัน ห้ามใช้ผลของทีมอื่นหรือทีมหญิง หากหลักฐานไม่ตรงกันหรือไม่พอ ให้บอกว่ายังยืนยันไม่ได้ และห้ามเดาผล`;
         try {
-          const evidenceSystem = `${input.system}\n\n${SEARCH_REPLY_RULES}\n\n${freshnessInstruction(userText)}\n\nหลักฐานจากการค้นเว็บภายนอก (${external.provider}):\n${external.context}\n\nให้ตรวจวันแข่งขันจริงและเทียบผลจากโดเมนอิสระก่อนตอบ ระบุผลของนัดที่แข่งขันจบแล้วล่าสุดเท่านั้น ห้ามใช้วันที่เผยแพร่ข่าวแทนวันที่แข่งขัน ห้ามใช้ผลของทีมอื่นหรือทีมหญิง หากหลักฐานไม่ตรงกันหรือไม่พอ ให้บอกว่ายังยืนยันไม่ได้ และห้ามเดาผล`;
           let answer: string;
           let answerModel = config.aiModel;
           if (provider === "gemini") {
@@ -778,8 +778,8 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
           logAi({ provider: "web-search", model: decision.model, fallback: true, search: false, searchSource: "none" });
           return LIVE_SEARCH_UNAVAILABLE;
         }
+        const evidenceSystem = `${input.system}\n\n${SEARCH_REPLY_RULES}\n\n${freshnessInstruction(userText)}\n\nหลักฐานจากการค้นเว็บภายนอก (${external.provider}):\n${external.context}\n\nให้ตอบโดยอ้างเฉพาะข้อมูลในหลักฐานด้านบน หากหลักฐานไม่พอหรือขัดแย้งกัน ให้ระบุข้อจำกัด ห้ามแต่งข้อเท็จจริงหรืออ้างว่าใช้ Google Search`;
         try {
-          const evidenceSystem = `${input.system}\n\n${SEARCH_REPLY_RULES}\n\n${freshnessInstruction(userText)}\n\nหลักฐานจากการค้นเว็บภายนอก (${external.provider}):\n${external.context}\n\nให้ตอบโดยอ้างเฉพาะข้อมูลในหลักฐานด้านบน หากหลักฐานไม่พอหรือขัดแย้งกัน ให้ระบุข้อจำกัด ห้ามแต่งข้อเท็จจริงหรืออ้างว่าใช้ Google Search`;
           let answer: string;
           let answerModel = config.aiModel;
           if (provider === "gemini") {
