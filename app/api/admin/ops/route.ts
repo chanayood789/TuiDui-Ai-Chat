@@ -3,6 +3,7 @@ import { isAuthorizedMonitoring } from "@/src/ops/auth";
 import { checkDatabaseConnection } from "@/src/db/postgres";
 import { getBotDeps } from "@/src/http/deps";
 import { readOpsEvents, readOpsSummary } from "@/src/ops/monitor";
+import { getCronFreshness } from "@/src/ops/freshness";
 import { checkLineApi } from "@/src/ops/health";
 
 export const dynamic = "force-dynamic";
@@ -21,6 +22,7 @@ export async function GET(request: Request): Promise<Response> {
       checkLineApi(config.lineChannelAccessToken),
     ]);
     const database = await checkDatabaseConnection(config.databaseUrl).then(() => "ok" as const).catch(() => "failed" as const);
+    const cronWatchdog = getCronFreshness(summary.lastCron?.createdAt ?? null);
     return Response.json({
       ok: database === "ok",
       checkedAt: new Date().toISOString(),
@@ -33,8 +35,9 @@ export async function GET(request: Request): Promise<Response> {
         aiConfigured: deps.ai.enabled,
         searchConfigured: Boolean(config.geminiApiKeys.length || config.tavilyApiKey || config.exaApiKey),
         backupConfigured: Boolean(config.backupEncryptionKey && config.r2AccountId && config.r2AccessKeyId && config.r2SecretAccessKey && config.r2BucketName),
+        cronWatchdog,
       },
-      summary,
+      summary: { ...summary, cronWatchdog },
       events,
     }, { status: database === "ok" ? 200 : 503 });
   } catch (error) {
