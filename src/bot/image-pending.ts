@@ -117,7 +117,7 @@ export function classifyImageFollowUp(raw: string): ImageFollowUp | null {
   if (!key) return null;
   if (DISMISS.has(key)) return "dismiss";
   if (REMIND.has(key)) return "remind";
-  if (SAVE.has(key)) return "save";
+  if (SAVE.has(key) || /^(?!.*(?:ไม่เก็บ|ไม่บันทึก|ไม่เอา|อย่า)).*(?:เก็บ|บันทึก|เซฟ).*(?:รูป|ภาพ|คลัง)|^(?!.*(?:ไม่เก็บ|ไม่บันทึก|ไม่เอา|อย่า)).*(?:รูป|ภาพ).*(?:เข้าคลัง|ไว้ในคลัง)/u.test(key)) return "save";
   if (BARE_ANALYZE.has(key)) return "analyze";
   if (key.length <= 160 && IMAGE_FACT_LOOKUP_PATTERN.test(key)) return "analyze";
   if (key.length <= 160 && /รูปนี้|ภาพนี้|ในรูป|ในภาพ|ข้อความในรูป|ข้อความในภาพ/.test(key)) return "analyze";
@@ -263,8 +263,8 @@ async function resolvePending(
   messageId: string,
 ): Promise<{ pending: PendingImageRecord | null; tone: TalkTone; missing: LineMessage[] }> {
   const user = await loadUser(deps, userId);
-  const current = await deps.repo.getPendingImage(userId);
-  if (!current || current.lineMessageId !== messageId) {
+  const current = await deps.repo.getPendingImageByMessage(userId, messageId);
+  if (!current) {
     return { pending: null, tone: user.tone, missing: [textMessage(missingText(user.tone))] };
   }
   if (deps.now().getTime() - current.createdAt.getTime() > IMAGE_FOLLOWUP_MS) {
@@ -551,27 +551,73 @@ async function remindFromImage(
 /** Natural reply while a recent image is waiting. Null lets the normal command/chat path run. */
 export async function consumePendingImageText(userId: string, text: string, deps: BotDeps): Promise<LineMessage[] | null> {
   const now = deps.now();
-  const pending = await deps.repo.getPendingImage(userId);
-  if (!pending) return null;
-  if (now.getTime() - pending.createdAt.getTime() > IMAGE_FOLLOWUP_MS) {
-    await deps.repo.clearPendingImage(userId);
-    if (pending.blobPathname) await deps.files.remove?.(pending.blobPathname);
-    return null;
-  }
   const follow = classifyImageFollowUp(text);
+  const staged = await deps.repo.listPendingImages(userId, 20);
+  const active: PendingImageRecord[] = [];
+  for (const image of staged) {
+    if (now.getTime() - image.createdAt.getTime() > IMAGE_FOLLOWUP_MS) {
+      await deps.repo.clearPendingImage(userId, image.lineMessageId);
+      if (image.blobPathname) await deps.files.remove?.(image.blobPathname);
+    } else {
+      active.push(image);
+    }
+  }
+
+  if (follow === "save" && active.length === 0) {
+    const user = await loadUser(deps, userId);
+    return [textMessage(voiced(
+      user.tone,
+      "ตอนนี้ไม่มีรูปที่รอเก็บเข้าคลังครับ ส่งรูปมาใหม่ได้เลยนะครับ",
+      "ตอนนี้ไม่มีรูปที่รอเก็บเข้าคลังครับ ส่งรูปมาใหม่ได้เลย",
+      "ตอนนี้ไม่มีรูปที่รอเก็บเข้าคลังเว้ย ส่งมาใหม่ดิ",
+    ))];
+  }
+
   if (follow) {
     const action: ImageAction =
       follow === "save" ? "img_save" : follow === "analyze" ? "img_analyze" : follow === "remind" ? "img_remind" : "img_dismiss";
-    return runImageAction({
-      userId,
-      deps,
-      action,
-      messageId: pending.lineMessageId,
-      instruction: text,
-    });
-  }
-  if (detectIntent(text, now).type !== "chat") {
-    await deps.repo.clearPendingImage(userId);
+    if (follow === "save" && active.length > 0) {
+      const requestedCount = requestedImageCount(text, active.length);
+      const selected = active.slice(0, requestedCount);
+      let savedCount = 0;
+      const failures: string[] = [];
+      for (const image of selected) {
+        const result = await runImageAction({
+          userId,
+          deps,
+          action,
+          messageId: image.lineMessageId,
+          instruction: text,
+        });
+        const reply = result.map((message) => message.type === "text" ? message.text : "").join("\n");
+        if (/เก็บรูปเข้าคลังเรียบร้อย|เก็บรูปนี้ไว้ในคลังแล้ว/.test(reply)) savedCount += 1;
+        else failures.push(reply || "บันทึกรูปไม่สำเร็จ");
+      }
+      if (savedCount === selected.length) {
+        const user = await loadUser(deps, userId);
+        return [textMessage(voiced(
+          user.tone,
+          `เก็บรูปเข้าคลังเรียบร้อย ${savedCount} รูปครับ เปิดดูได้จากเมนูคลัง`,
+          `เก็บรูปเข้าคลังเรียบร้อย ${savedCount} รูปครับ เปิดดูได้จากเมนูคลัง`,
+          `เก็บรูปเข้าคลังเรียบร้อย ${savedCount} รูปแล้วเว้ย เปิดดูในคลังได้เลย`,
+        ))];
+      }
+      return [textMessage(`บันทึกสำเร็จ ${savedCount}/${selected.length} รูปครับ\n${failures.join("\n")}`)];
+    }
+    const pending = active[0];
+    if (!pending) return null;
+    return runImageAction({ userId, deps, action, messageId: pending.lineMessageId, instruction: text });
   }
   return null;
+}
+
+function requestedImageCount(raw: string, available: number): number {
+  const normalized = raw.replace(/[๐-๙]/g, (digit) => String("๐๑๒๓๔๕๖๗๘๙".indexOf(digit)));
+  if (/ทั้งหมด|ทุกรูป|ทุกภาพ|รูปที่ส่งมา|รูปเมื่อกี้ทั้งหมด/u.test(normalized)) return available;
+  const numeric = normalized.match(/(\d+)\s*รูป/u) ?? normalized.match(/รูป\s*(\d+)/u);
+  if (numeric) return Math.max(1, Math.min(available, Number(numeric[1]) || 1));
+  const thai = normalized.match(/(หนึ่ง|สอง|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า)\s*รูป/u);
+  const thaiCounts: Record<string, number> = { หนึ่ง: 1, สอง: 2, สาม: 3, สี่: 4, ห้า: 5, หก: 6, เจ็ด: 7, แปด: 8, เก้า: 9 };
+  if (thai) return Math.max(1, Math.min(available, thaiCounts[thai[1]] ?? 1));
+  return 1;
 }
