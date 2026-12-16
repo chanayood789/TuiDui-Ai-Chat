@@ -500,9 +500,6 @@ export async function handleImage(
     await deps.files.remove?.(user.pendingAction.blobPathname);
     await deps.repo.setPending(userId, null);
   }
-  const previousImage = await deps.repo.getPendingImage(userId);
-  if (previousImage?.blobPathname) await deps.files.remove?.(previousImage.blobPathname);
-  if (previousImage) await deps.repo.clearPendingImage(userId, previousImage.lineMessageId);
   const messages = await stageIncomingImage(userId, input, deps);
   await remember(deps, userId, "[รูป]", messages);
   return messages;
