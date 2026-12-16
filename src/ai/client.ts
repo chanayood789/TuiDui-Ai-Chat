@@ -828,6 +828,7 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
         });
       } catch (error) {
         const exhausted =
+          resolveGeminiApiKeys(config).length === 0 ||
           isTimeoutError(error) ||
           (error instanceof ProviderHttpError && isRetryableFailure(error.status, error.body));
         if (!exhausted) throw error;
