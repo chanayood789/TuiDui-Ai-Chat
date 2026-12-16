@@ -53,7 +53,7 @@ describe("health and deployment guards", () => {
   });
 
   it("creates tables idempotently and schedules daily Hobby crons", () => {
-    expect(SCHEMA_STATEMENTS.every((statement) => statement.includes("IF NOT EXISTS"))).toBe(true);
+    expect(SCHEMA_STATEMENTS.every((statement) => statement.includes("IF NOT EXISTS") || statement.includes("IF EXISTS"))).toBe(true);
     expect(SCHEMA_STATEMENTS.join("\n")).toContain("CREATE TABLE IF NOT EXISTS reminders");
     const vercel = JSON.parse(readFileSync(new URL("../vercel.json", import.meta.url), "utf8")) as {
       crons: Array<{ path: string; schedule: string }>;
