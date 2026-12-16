@@ -157,4 +157,42 @@ describe("bestie tone", () => {
     expect(await saveSettings(ctx.repo, "U1", { tone: "rude" })).toEqual({ error: "สไตล์การคุยไม่ถูกต้อง" });
     expect((await ctx.repo.ensureUser("U1", { morningSummaryTime: "08:00" })).tone).toBe("bestie");
   });
+  it("adds explicit conversational understanding rules to every chat prompt", () => {
+    const prompt = buildSystemPrompt({ memories: [], reminders: [], notes: [], tone: "bestie", now: NOW });
+    for (const phrase of [
+      "เป็นส่วนหนึ่งของบทสนทนาต่อเนื่อง",
+      "แล้วตัวอื่นล่ะ",
+      "ภาษาแชท",
+      "รักษาข้อกำหนดเดิม",
+      "ถามคำถามสั้นๆ เพียงข้อเดียว",
+      "อย่าสร้างรายละเอียดส่วนตัวขึ้นเอง",
+    ]) {
+      expect(prompt).toContain(phrase);
+    }
+  });
+
+  it("passes a wider recent conversation window to the model", async () => {
+    const ctx = createTestDeps();
+    await ctx.repo.ensureUser("U1", { morningSummaryTime: "08:00" });
+    for (let index = 0; index < 12; index += 1) {
+      await ctx.repo.addMessage("U1", index % 2 === 0 ? "user" : "assistant", `turn-${index}`);
+    }
+    let historyLength = 0;
+    let historyLast = "";
+    ctx.deps.ai = {
+      enabled: true,
+      provider: "gemini",
+      async chat(input) {
+        historyLength = input.history.length;
+        historyLast = input.history.at(-1)?.content ?? "";
+        return "รับทราบ";
+      },
+      async describeImage() { return ""; },
+      async summarizeDocument() { return ""; },
+    };
+    await handleText("U1", "แล้วอันนั้นล่ะ", ctx.deps);
+    expect(historyLength).toBe(12);
+    expect(historyLast).toBe("turn-11");
+  });
+
 });
