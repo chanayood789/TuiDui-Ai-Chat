@@ -98,6 +98,14 @@ describe("LINE image confirmation flow", () => {
     expect(await ctx.repo.listAssets("U1")).toHaveLength(0);
   });
 
+  it("labels the per-image save action explicitly as saving only this image", async () => {
+    const ctx = createTestDeps();
+    const messages = await stage(ctx, "img-specific");
+    const serialized = JSON.stringify(messages);
+    expect(serialized).toContain("เก็บรูปนี้เข้าคลัง");
+    expect(serialized).not.toContain('"label":"เก็บเข้าคลัง"');
+  });
+
   it("adds an image to the vault only after the user chooses save", async () => {
     const ctx = createTestDeps();
     await stage(ctx, "img1");
