@@ -510,7 +510,7 @@ interface ExternalSearchResult {
 }
 
 function searchEvidenceMatchesQuery(query: string, evidence: string): boolean {
-  const normalize = (value: string) => value.toLocaleLowerCase("th").replace(/[^\\p{L}\\p{N}]+/gu, "");
+  const normalize = (value: string) => value.toLocaleLowerCase("th").replace(/[^\p{L}\p{N}]+/gu, "");
   const q = normalize(query);
   const e = normalize(evidence);
   if (!q || !e) return false;
