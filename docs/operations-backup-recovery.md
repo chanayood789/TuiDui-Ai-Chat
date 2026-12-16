@@ -46,3 +46,22 @@ npm run backup:restore -- /path/to/YYYY-MM-DD.tdb.enc
 The restore command authenticates/decrypts the file before opening a transaction, then replaces the application tables atomically. If validation or insertion fails, it rolls back. After restore, verify `/api/health`, app data, and private R2 file availability before restarting the external Cron job.
 
 The backup includes PostgreSQL records but not the binary objects stored separately in R2. Keep R2 object backups/retention enabled as well; database recovery alone cannot recreate deleted file objects. The encryption key must be kept separately from the backup bucket. If that key is lost, the encrypted database backups cannot be decrypted.
+
+
+## Cron freshness watchdog
+
+The Operations dashboard computes the age of the most recent recorded Cron execution. It reports:
+
+- `healthy` when the latest recorded Cron execution is no more than 180 seconds old.
+- `stale` when it is older than 180 seconds, which usually means the external one-minute scheduler is delayed, stopped, or unable to complete a request.
+- `unknown` before the first Cron execution or when its timestamp is invalid.
+
+This is a dashboard-side detector, not an independent notification channel. It cannot alert while the dashboard/database is unavailable. For automatic alerts, configure an independent uptime monitor against the authenticated Cron endpoint or a dedicated heartbeat endpoint; do not expose `CRON_SECRET` in a URL. Keep the external scheduler configured to POST every minute and monitor its own delivery history as a second signal.
+
+## PostgreSQL TLS troubleshooting
+
+The application removes `sslmode` from the connection URL and applies the explicit `PGSSL_REJECT_UNAUTHORIZED` policy. The default is to encrypt the connection without rejecting an untrusted/self-signed certificate for compatibility with providers that use private CA chains. Set `PGSSL_REJECT_UNAUTHORIZED=true` only when the database provider's CA chain is trusted by the Node.js runtime. Do not set it to true merely as a security hardening guess: a private/self-signed CA will cause `SELF_SIGNED_CERT_IN_CHAIN` connection failures. Prefer installing/trusting the provider CA when the provider supplies one. After changing this setting, verify both `/api/health/ready` and a real authenticated application operation.
+
+## R2 upload and restore verification
+
+A successful database backup does not back up R2 binary objects. Maintain an independent R2 object-retention/replication policy and periodically restore a sample object into a non-production bucket. Verify its byte length and SHA-256 digest against the source before declaring the restore test successful. Never make the production bucket public to simplify backup or restore checks.
