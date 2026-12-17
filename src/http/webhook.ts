@@ -120,6 +120,7 @@ export async function handleWebhookRequest(input: {
     return { status: 400, body: { ok: false, error: "invalid_json" } };
   }
   const events = Array.isArray(payload.events) ? payload.events : [];
+  let failed = false;
   for (const event of events) {
     const key = eventKey(event);
     let claimed = false;
@@ -129,9 +130,20 @@ export async function handleWebhookRequest(input: {
       // Claim before the read receipt so a retry after a reply does not flash typing again.
       await processEvent(event, input.deps);
     } catch (error) {
+      failed = true;
       console.error("webhook event failed", error instanceof Error ? error.message : error);
-      if (claimed) await input.deps.repo.releaseEvent(key);
+      if (claimed) {
+        try {
+          await input.deps.repo.releaseEvent(key);
+        } catch (releaseError) {
+          console.error("webhook event claim release failed", releaseError instanceof Error ? releaseError.message : releaseError);
+        }
+      }
     }
   }
-  return { status: 200, body: { ok: true } };
+  // A 5xx allows LINE webhook redelivery when webhook redelivery is enabled.
+  // Successfully processed events remain claimed, so a batch retry won't replay them.
+  return failed
+    ? { status: 503, body: { ok: false, error: "event_processing_failed" } }
+    : { status: 200, body: { ok: true } };
 }
