@@ -68,6 +68,7 @@ export interface AiClient {
   chat(input: ChatRequest): Promise<string>;
   describeImage(input: { mimeType: string; bytes: Uint8Array; prompt?: string; webSearch?: boolean }): Promise<string>;
   summarizeDocument(input: { filename: string; text: string; pdfBytes?: Uint8Array }): Promise<string>;
+  transcribeAudio?(input: { mimeType: string; bytes: Uint8Array; filename?: string }): Promise<string>;
 }
 
 export const MIN_EXTRACTED_TEXT = 40;
@@ -91,6 +92,22 @@ const IMAGE_PROMPT =
 
 const DOC_PROMPT =
   "สรุปเอกสารนี้เป็นภาษาไทยให้กระชับ เน้นหัวข้อ วันที่ จำนวนเงิน และสิ่งที่ต้องทำ ถ้ามี อย่าคัดลอกทั้งไฟล์";
+
+function audioFormatFromMimeType(mimeType: string): string {
+  const normalized = mimeType.split(";")[0]?.trim().toLowerCase() ?? "";
+  if (normalized.includes("wav")) return "wav";
+  if (normalized.includes("mpeg") || normalized.includes("mp3")) return "mp3";
+  if (normalized.includes("ogg")) return "ogg";
+  if (normalized.includes("webm")) return "webm";
+  if (normalized.includes("flac")) return "flac";
+  if (normalized.includes("aac")) return "aac";
+  return "m4a";
+}
+
+function audioExtensionFromMimeType(mimeType: string): string {
+  return audioFormatFromMimeType(mimeType);
+}
+
 
 class ProviderHttpError extends Error {
   readonly status: number;
@@ -235,6 +252,7 @@ async function geminiOnce(input: {
   deep?: boolean;
   chat?: boolean;
   fetchImpl: typeof fetch;
+  timeoutMs?: number;
 }): Promise<{ text: string; raw: unknown; search: boolean }> {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(input.model)}:generateContent`;
   const hydrogen = isHydrogenModel(input.model, input.smartModel);
@@ -246,7 +264,7 @@ async function geminiOnce(input: {
       ];
 
   const send = async (variant: { thinking: boolean; search: boolean }) => {
-    const timeout = hydrogen ? 20_000 : 12_000;
+    const timeout = input.timeoutMs ?? (hydrogen ? 20_000 : 12_000);
     const startedAt = Date.now();
     try {
       const response = await input.fetchImpl(url, {
@@ -514,6 +532,7 @@ async function geminiWithFallback(input: {
   deep?: boolean;
   chat?: boolean;
   fetchImpl: typeof fetch;
+  timeoutMs?: number;
 }): Promise<{ text: string; raw: unknown; model: string; fallback: boolean; search: boolean; keyIndex: number }> {
   const keys = resolveGeminiApiKeys(input.config);
   const models = chainForConfig(input.config, input.selected);
@@ -539,6 +558,7 @@ async function geminiWithFallback(input: {
           deep: input.deep,
           chat: input.chat,
           fetchImpl: input.fetchImpl,
+          timeoutMs: input.timeoutMs,
         });
         return { ...result, model, fallback: modelIndex > 0, keyIndex: index + 1 };
       } catch (error) {
@@ -1254,6 +1274,99 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
       return webSearch
         ? `${answer}\\n\\nหมายเหตุ: ผู้ให้บริการ AI ที่ตั้งค่าอยู่ยังไม่รองรับการค้นเว็บในขั้นตอนวิเคราะห์ภาพนี้ จึงยังยืนยันสถานที่จากแหล่งข้อมูลภายนอกไม่ได้`
         : answer;
+    },
+    async transcribeAudio({ mimeType, bytes, filename }) {
+      if (bytes.byteLength === 0) throw new Error("EMPTY_AUDIO");
+      const audioMimeType = mimeType.toLowerCase().startsWith("audio/") ? mimeType : "audio/mp4";
+      if (provider === "gemini") {
+        const result = await geminiWithFallback({
+          config,
+          selected: config.aiModel,
+          system: "ถอดเสียงจากไฟล์เสียงเป็นข้อความตามที่ได้ยินเท่านั้น ไม่สรุป ไม่ตอบคำถาม ไม่เติมคำ รักษาภาษาเดิม โดยเฉพาะภาษาไทย หากฟังไม่ชัดให้ระบุ [ฟังไม่ชัด] ตอบเฉพาะข้อความที่ถอดเสียงได้",
+          parts: [
+            { text: "โปรดถอดเสียงทั้งหมดจากไฟล์เสียงนี้อย่างตรงตามต้นฉบับ" },
+            { inlineData: { mimeType: audioMimeType, data: Buffer.from(bytes).toString("base64") } },
+          ],
+          temperature: 0,
+          search: false,
+          fetchImpl,
+          timeoutMs: 45_000,
+        });
+        logAi({
+          provider: "gemini",
+          model: result.model,
+          fallback: result.fallback,
+          search: false,
+          searchSource: "none",
+          keyIndex: result.keyIndex,
+        });
+        return result.text.trim();
+      }
+
+      const startedAt = Date.now();
+      let response: Response;
+      try {
+        if (provider === "openai") {
+          const form = new FormData();
+          const extension = audioExtensionFromMimeType(audioMimeType);
+          form.append("file", new Blob([Buffer.from(bytes)], { type: audioMimeType }), filename || "voice." + extension);
+          form.append("model", "gpt-transcribe");
+          response = await fetchImpl("https://api.openai.com/v1/audio/transcriptions", {
+            method: "POST",
+            headers: { Authorization: "Bearer " + key },
+            body: form,
+            signal: AbortSignal.timeout(55_000),
+          });
+        } else {
+          response = await fetchImpl("https://openrouter.ai/api/v1/audio/transcriptions", {
+            method: "POST",
+            headers: {
+              Authorization: "Bearer " + key,
+              "Content-Type": "application/json",
+              "HTTP-Referer": "https://tuidui-ai-chat.vercel.app",
+              "X-Title": "TuiDui AI",
+            },
+            body: JSON.stringify({
+              model: "openai/gpt-transcribe",
+              input_audio: {
+                data: Buffer.from(bytes).toString("base64"),
+                format: audioFormatFromMimeType(audioMimeType),
+              },
+              language: "th",
+            }),
+            signal: AbortSignal.timeout(55_000),
+          });
+        }
+      } catch (error) {
+        recordAiAttempt({
+          provider,
+          model: provider === "openai" ? "gpt-transcribe" : "openai/gpt-transcribe",
+          status: "degraded",
+          latencyMs: Date.now() - startedAt,
+          errorType: isTimeoutError(error) ? "timeout" : "network",
+        });
+        throw error;
+      }
+
+      const model = provider === "openai" ? "gpt-transcribe" : "openai/gpt-transcribe";
+      if (!response.ok) {
+        recordAiAttempt({
+          provider,
+          model,
+          status: response.status === 429 || response.status >= 500 ? "degraded" : "failed",
+          statusCode: response.status,
+          latencyMs: Date.now() - startedAt,
+        });
+        throw new ProviderHttpError(response.status, await readError(response));
+      }
+      const payload = await response.json() as { text?: unknown };
+      const transcript = typeof payload.text === "string" ? payload.text.trim() : "";
+      if (!transcript) {
+        recordAiAttempt({ provider, model, status: "failed", statusCode: response.status, latencyMs: Date.now() - startedAt });
+        throw new Error("Audio transcription returned an empty response");
+      }
+      recordAiAttempt({ provider, model, status: "ok", statusCode: response.status, latencyMs: Date.now() - startedAt });
+      return transcript;
     },
     async summarizeDocument({ filename, text, pdfBytes }) {
       const mode = summaryMode(text, Boolean(pdfBytes?.byteLength), provider);

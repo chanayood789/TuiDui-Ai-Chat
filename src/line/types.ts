@@ -144,6 +144,7 @@ export interface IncomingEvent {
     stickerId?: string;
     stickerResourceType?: string;
     keywords?: string[];
+    duration?: number;
   };
   postback?: { data?: string };
 }

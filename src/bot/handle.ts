@@ -506,6 +506,39 @@ function doneReply(result: Awaited<ReturnType<typeof markDone>>): string {
   return `เรียบร้อยครับ ปิดเตือน "${result.reminder.text}" แล้ว`;
 }
 
+const MAX_AUDIO_BYTES = 20 * 1024 * 1024;
+
+export async function handleAudio(
+  userId: string,
+  input: { messageId?: string; bytes: Uint8Array; contentType: string; duration?: number },
+  deps: BotDeps,
+): Promise<LineMessage[]> {
+  if (input.bytes.byteLength === 0) return [textMessage("ไฟล์เสียงว่างเปล่าครับ ลองส่งใหม่อีกครั้งนะครับ")];
+  if (input.bytes.byteLength > MAX_AUDIO_BYTES) {
+    return [textMessage("ไฟล์เสียงใหญ่เกินไปครับ รองรับไฟล์ไม่เกิน 20 MB")];
+  }
+  if (!deps.ai.enabled || !deps.ai.transcribeAudio) {
+    return [textMessage("ตอนนี้ระบบถอดเสียงยังไม่พร้อมครับ ลองส่งข้อความแทนก่อนได้เลย")];
+  }
+  const contentType = input.contentType.split(";")[0]?.trim().toLowerCase() ?? "";
+  if (!contentType.startsWith("audio/") && contentType !== "application/octet-stream") {
+    return [textMessage("ไฟล์นี้ไม่ใช่รูปแบบเสียงที่รองรับครับ")];
+  }
+
+  try {
+    const transcript = (await deps.ai.transcribeAudio({
+      mimeType: contentType.startsWith("audio/") ? contentType : "audio/mp4",
+      bytes: input.bytes,
+    })).trim().slice(0, 4000);
+    if (!transcript) return [textMessage("ฟังเสียงนี้ไม่ชัดครับ ลองอัดเสียงใหม่หรือพิมพ์ข้อความแทนได้เลย")];
+    const response = await handleText(userId, transcript, deps);
+    return [textMessage(`ได้ยินว่า: ${transcript.slice(0, 1000)}`), ...response];
+  } catch (error) {
+    console.error("audio transcription failed", error instanceof Error ? error.message : error);
+    return [textMessage("ถอดเสียงไม่สำเร็จครับ ลองส่งใหม่อีกครั้งนะครับ")];
+  }
+}
+
 export async function handleImage(
   userId: string,
   input: { messageId?: string; bytes: Uint8Array; contentType: string },
