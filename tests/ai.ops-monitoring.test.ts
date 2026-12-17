@@ -28,7 +28,7 @@ describe("AI provider operations telemetry", () => {
       AI_MODEL: "gemini-3.1-flash-lite",
     }), fetchImpl as typeof fetch);
 
-    await expect(ai.chat({ system: "private system", history: [], user: "private prompt", aiMode: "fast" })).resolves.toBe("ตอบแล้ว");
+    await expect(ai.chat({ system: "private system", history: [], user: "private prompt", aiMode: "fast", webSearchEnabled: false })).resolves.toBe("ตอบแล้ว");
 
     expect(recordOpsEvent).toHaveBeenCalledWith({
       kind: "ai:request",
