@@ -1,10 +1,12 @@
 export type CronFreshness = { status: "healthy" | "stale" | "unknown"; ageSeconds: number | null; staleAfterSeconds: number };
 
-/** A minute-based external Cron should leave a recent execution record. */
+/** Vercel Hobby schedules this app's Cron jobs daily; allow a 2-hour execution grace window. */
+export const DEFAULT_CRON_STALE_AFTER_SECONDS = 26 * 60 * 60;
+
 export function getCronFreshness(
   lastCronAt: string | Date | null | undefined,
   now = new Date(),
-  staleAfterSeconds = 180,
+  staleAfterSeconds = DEFAULT_CRON_STALE_AFTER_SECONDS,
 ): CronFreshness {
   if (!lastCronAt) return { status: "unknown", ageSeconds: null, staleAfterSeconds };
   const timestamp = lastCronAt instanceof Date ? lastCronAt.getTime() : Date.parse(lastCronAt);
