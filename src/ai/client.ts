@@ -735,6 +735,11 @@ function hasIndependentSportsEvidence(result: ExternalSearchResult, query: strin
 const EVIDENCE_UNVERIFIED_MESSAGE =
   "พบข้อมูลจากเว็บแล้ว แต่ยังตรวจสอบไม่ได้ว่าแหล่งข้อมูลรองรับข้อเท็จจริงในคำตอบครบถ้วน จึงขอไม่สรุปหรือแนบแหล่งอ้างอิงที่อาจไม่ตรงประเด็นครับ";
 
+/** Remove the automatically appended evidence caveat from user-facing replies. */
+export function stripTrailingEvidenceNote(text: string): string {
+  return text.replace(/\n+หมายเหตุ\s*:[\s\S]*$/u, "").trim();
+}
+
 /** Second-pass, fail-closed verification for externally-grounded answers. */
 async function verifiedExternalReply(input: {
   answer: string;
@@ -798,7 +803,7 @@ async function verifiedExternalReply(input: {
       });
     }
     const json = /\{[\s\S]*\}/.exec(raw)?.[0];
-    if (!json) return input.answer + "\n\nหมายเหตุ: ระบบตรวจสอบแหล่งอ้างอิงอัตโนมัติไม่สำเร็จ คำตอบนี้เป็นข้อมูลเบื้องต้น โปรดตรวจสอบก่อนนำไปใช้อ้างอิงครับ";
+    if (!json) return EVIDENCE_UNVERIFIED_MESSAGE;
     const parsed = JSON.parse(json) as {
       verdict?: unknown;
       approvedSourceUrls?: unknown;
@@ -808,7 +813,7 @@ async function verifiedExternalReply(input: {
       !["supported", "partial", "insufficient"].includes(String(parsed.verdict)) ||
       !Array.isArray(parsed.approvedSourceUrls) ||
       !Array.isArray(parsed.unsupportedClaims)
-    ) return input.answer + "\n\nหมายเหตุ: ระบบตรวจสอบแหล่งอ้างอิงอัตโนมัติไม่สำเร็จ คำตอบนี้เป็นข้อมูลเบื้องต้น โปรดตรวจสอบก่อนนำไปใช้อ้างอิงครับ";
+    ) return EVIDENCE_UNVERIFIED_MESSAGE;
     const allowed = new Set(input.external.sources.map((source) => source.url));
     const approved = new Set(
       parsed.approvedSourceUrls.filter((url): url is string => typeof url === "string" && allowed.has(url)),
@@ -818,7 +823,7 @@ async function verifiedExternalReply(input: {
       return !isSportsResultsQuery(input.query) ||
         sourceDirectlySupportsSportsScore(source, input.external.context, input.query, input.answer);
     });
-    const citedAnswer = withCitations(input.answer, verifiedSources);
+    const citedAnswer = withCitations(stripTrailingEvidenceNote(input.answer), verifiedSources);
     if (isSportsResultsQuery(input.query)) {
       const menScope = !hasExplicitWomenSportsIntent(input.query);
       if (menScope && isNonMenSportsEvidence(input.answer)) {
@@ -834,13 +839,10 @@ async function verifiedExternalReply(input: {
       return citedAnswer;
     }
     if (parsed.verdict === "supported" && parsed.unsupportedClaims.length === 0 && verifiedSources.length > 0) return citedAnswer;
-    const note = parsed.unsupportedClaims.length > 0
-      ? "หมายเหตุ: มีบางประเด็นที่แหล่งข้อมูลยังยืนยันไม่ได้ ได้แก่ " + parsed.unsupportedClaims.slice(0, 3).map(String).join("; ") + " จึงควรตรวจสอบเพิ่มเติมครับ"
-      : "หมายเหตุ: ระบบยังยืนยันแหล่งข้อมูลที่รองรับคำตอบได้ไม่ครบ คำตอบนี้เป็นข้อมูลเบื้องต้น โปรดตรวจสอบเพิ่มเติมครับ";
-    return citedAnswer + "\n\n" + note;
+    return stripTrailingEvidenceNote(citedAnswer);
   } catch (error) {
     console.warn("External evidence verification failed; returning an explicitly unverified draft", error instanceof Error ? error.message : "unknown error");
-    return input.answer + "\n\nหมายเหตุ: ระบบตรวจสอบแหล่งอ้างอิงอัตโนมัติไม่สำเร็จ คำตอบนี้เป็นข้อมูลเบื้องต้น โปรดตรวจสอบก่อนนำไปใช้อ้างอิงครับ";
+    return EVIDENCE_UNVERIFIED_MESSAGE;
   }
 }
 
