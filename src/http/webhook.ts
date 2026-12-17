@@ -24,6 +24,17 @@ async function messagesFor(event: IncomingEvent, deps: BotDeps): Promise<LineMes
   if (event.type === "message" && event.message?.type === "text" && event.message.text) {
     return handleText(userId, event.message.text, deps);
   }
+  if (event.type === "message" && event.message?.type === "sticker") {
+    const keywords = Array.isArray(event.message.keywords)
+      ? event.message.keywords.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+      : [];
+    const stickerText = typeof event.message.text === "string" ? event.message.text.trim() : "";
+    const meaning = [...keywords, ...(stickerText ? [stickerText] : [])].join(" / ");
+    const context = meaning
+      ? `[ผู้ใช้ส่งสติกเกอร์ LINE มา โดยมีคำอธิบายจาก LINE ว่า: ${meaning}] ตอบสนองตามความหมายนี้และบริบทบทสนทนาก่อนหน้า`
+      : "[ผู้ใช้ส่งสติกเกอร์ LINE มา แต่ LINE ไม่ได้ให้คำอธิบายความหมายมา] ตอบรับอย่างเป็นธรรมชาติ อย่าเดาความหมายเฉพาะเจาะจง ถ้าจำเป็นให้ถามกลับสั้น ๆ";
+    return handleText(userId, context, deps);
+  }
   if (event.type === "message" && event.message?.type === "image" && event.message.id) {
     const content = await deps.line.getMessageContent(event.message.id);
     return handleImage(userId, { messageId: event.message.id, bytes: content.data, contentType: content.contentType }, deps);

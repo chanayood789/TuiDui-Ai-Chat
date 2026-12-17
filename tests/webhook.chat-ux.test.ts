@@ -213,7 +213,7 @@ describe("webhook chat signals", () => {
     }
   });
 
-  it("still replies to an unsupported message after signaling", async () => {
+  it("routes incoming sticker messages into the conversation flow after signaling", async () => {
     const ctx = createTestDeps();
     const result = await deliver(ctx, {
       type: "message",
@@ -221,14 +221,45 @@ describe("webhook chat signals", () => {
       replyToken: "reply-sticker",
       timestamp: 5,
       source: { type: "user", userId: "U1" },
-      message: { id: "sticker-1", type: "sticker", markAsReadToken: "sticker-token" },
+      message: { id: "sticker-1", type: "sticker", keywords: ["ありがとう", "感謝"], packageId: "446", stickerId: "1988", markAsReadToken: "sticker-token" },
     });
     expect(result.status).toBe(200);
     expect(ctx.line.reads).toEqual(["sticker-token"]);
     expect(ctx.line.loadings.map((item) => item.chatId)).toEqual(["U1"]);
     expect(ctx.line.replies[0]?.messages[0]).toMatchObject({ type: "text" });
     const text = ctx.line.replies[0]?.messages[0];
-    expect(text && text.type === "text" ? text.text : "").toContain("ข้อความ รูป และไฟล์");
+    expect(text && text.type === "text" ? text.text : "").toContain("ยังไม่ได้เชื่อม AI");
+    expect(text && text.type === "text" ? text.text : "").not.toContain("รับได้เฉพาะข้อความ");
+  });
+
+
+  it("passes LINE sticker keywords to the AI with a no-guess instruction", async () => {
+    const ctx = createTestDeps();
+    ctx.enableAi();
+    let capturedUser = "";
+    ctx.deps.ai.chat = async ({ user }) => {
+      capturedUser = user;
+      return "เข้าใจแล้วครับ";
+    };
+    const result = await deliver(ctx, {
+      type: "message",
+      webhookEventId: "evt-sticker-meaning",
+      replyToken: "reply-sticker-meaning",
+      timestamp: 7,
+      source: { type: "user", userId: "U1" },
+      message: {
+        id: "sticker-meaning",
+        type: "sticker",
+        packageId: "446",
+        stickerId: "1988",
+        keywords: ["ありがとう", "感謝"],
+      },
+    });
+    expect(result.status).toBe(200);
+    expect(capturedUser).toContain("ありがとう");
+    expect(capturedUser).toContain("感謝");
+    expect(capturedUser).toContain("บริบทบทสนทนาก่อนหน้า");
+    expect(ctx.line.replies).toHaveLength(1);
   });
 
   it("pushes when there is no reply token, after the signals finish", async () => {
