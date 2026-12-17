@@ -308,8 +308,9 @@ function citationSiteKey(url: string): string | null {
 
 function isHttpUrl(url: string): boolean {
   try {
-    const protocol = new URL(url).protocol;
-    return protocol === "http:" || protocol === "https:";
+    const parsed = new URL(url.trim());
+    return (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+      parsed.hostname.length > 0 && !parsed.username && !parsed.password;
   } catch {
     return false;
   }
