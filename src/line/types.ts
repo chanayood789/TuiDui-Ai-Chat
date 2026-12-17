@@ -14,6 +14,12 @@ export interface LineQuickReply {
   items: LineQuickReplyItem[];
 }
 
+export interface LineStickerMessage {
+  type: "sticker";
+  packageId: string;
+  stickerId: string;
+}
+
 export interface LineTextMessage {
   type: "text";
   text: string;
@@ -102,7 +108,7 @@ export interface LineFlexMessage {
   contents: LineFlexBubble;
 }
 
-export type LineMessage = LineTextMessage | LineTemplateMessage | LineFlexMessage;
+export type LineMessage = LineTextMessage | LineTemplateMessage | LineFlexMessage | LineStickerMessage;
 
 export interface LineContent {
   data: Buffer;
