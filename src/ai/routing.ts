@@ -154,6 +154,8 @@ const PERSONAL_CHAT_REQUEST =
 export function wantsWebSearch(text: string): boolean {
   const value = text.trim();
   if (!value || NON_RESEARCH_REQUEST.test(value) || CREATIVE_OR_TRANSFORM_REQUEST.test(value) || PERSONAL_CHAT_REQUEST.test(value)) return false;
+  // Sticker requests are social chat actions, not factual research requests.
+  if (/(?:ส่ง|ขอ|เอา)\\s*สติกเกอร์|สติกเกอร์\\s*(?:ให้หน่อย|ให้กู|ให้ฉัน|ให้ผม)/u.test(value)) return false;
   if (ANALYSIS_ONLY_REQUEST.test(value) && !wantsLiveInfo(value) && !EXPLICIT_SEARCH.test(value)) return false;
   // Search by default for substantive questions and requests. Topic keywords are
   // only hints; factual requests must not be missed just because the topic is new.
