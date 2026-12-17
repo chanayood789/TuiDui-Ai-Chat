@@ -374,7 +374,7 @@ export function selectTopSources(sources: readonly WebSource[], limit = MAX_VISI
 
 const CITATION_HEADER = "(?:แหล่งอ้างอิง|อ้างอิง|sources?|references?)";
 const CITATION_HEADER_LINE = new RegExp(
-  `^[ \\t]*[*_]*${CITATION_HEADER}(?![A-Za-z\\u0E00-\\u0E7F])[*_]*[ \\t]*([:：])?[ \\t]*([\s\\S]*)$`,
+  `^[ \\t]*[*_]*${CITATION_HEADER}(?![A-Za-z\\u0E00-\\u0E7F])[*_]*[ \\t]*([:：])?[ \\t]*([\\s\\S]*)$`,
   "i",
 );
 const INLINE_CITATION = new RegExp(
