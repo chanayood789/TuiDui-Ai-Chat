@@ -77,6 +77,7 @@ async function runChatSignals(event: IncomingEvent, line: LineGateway): Promise<
   if (!userId) return;
   const tasks: Array<Promise<void>> = [];
   const token = readToken(event);
+  // Promise.resolve().then starts both calls even if one throws before returning a promise.
   if (token) tasks.push(Promise.resolve().then(() => line.markAsRead(token)));
   tasks.push(Promise.resolve().then(() => line.startLoadingAnimation(userId)));
   const results = await Promise.allSettled(tasks);
@@ -133,6 +134,7 @@ export async function handleWebhookRequest(input: {
         duplicates += 1;
         continue;
       }
+      // Claim before the read receipt so a retry after a reply does not flash typing again.
       await processEvent(event, input.deps);
       processed += 1;
     } catch (error) {
