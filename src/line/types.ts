@@ -18,6 +18,7 @@ export interface LineStickerMessage {
   type: "sticker";
   packageId: string;
   stickerId: string;
+  quickReply?: LineQuickReply;
 }
 
 export interface LineTextMessage {
