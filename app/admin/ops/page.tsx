@@ -18,6 +18,14 @@ interface OpsPayload {
     lastCron: OpsEvent | null;
     cronWatchdog: { status: "healthy" | "stale" | "unknown"; ageSeconds: number | null; staleAfterSeconds: number };
   };
+  lineRequests: Array<{
+    action: string;
+    requests: number;
+    ok: number;
+    failed: number;
+    degraded: number;
+    avgLatencyMs: number | null;
+  }>;
   aiProviders: Array<{
     provider: string;
     model: string;
@@ -115,6 +123,29 @@ export default function OperationsPage() {
                 <strong style={{ fontSize: 24 }}>{data.summary.lastHour[key]}</strong>
               </div>
             ))}
+          </section>
+          <section style={{ ...panel, marginTop: 14 }}>
+            <h2 style={{ fontWeight: 700, marginBottom: 10 }}>LINE API · Last 24 hours</h2>
+            {data.lineRequests.length ? (
+              <div style={{ overflowX: "auto" }}>
+                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+                  <thead><tr><th align="left">Action</th><th align="right">Requests</th><th align="right">OK</th><th align="right">Failed</th><th align="right">Degraded</th><th align="right">Avg ms</th></tr></thead>
+                  <tbody>
+                    {data.lineRequests.map((item) => (
+                      <tr key={item.action} style={{ borderTop: "1px solid #e5e7eb" }}>
+                        <td style={{ padding: "9px 6px" }}>{item.action}</td>
+                        <td align="right">{item.requests}</td>
+                        <td align="right">{item.ok}</td>
+                        <td align="right">{item.failed}</td>
+                        <td align="right">{item.degraded}</td>
+                        <td align="right">{item.avgLatencyMs ?? "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : <p style={muted}>ยังไม่มีประวัติการเรียก LINE API ในช่วง 24 ชั่วโมงล่าสุด</p>}
+            <p style={muted}>ไม่เก็บ LINE user ID, reply token, retry key, ข้อความ หรือ payload</p>
           </section>
           <section style={{ ...panel, marginTop: 14 }}>
             <h2 style={{ fontWeight: 700, marginBottom: 10 }}>AI Provider · Last 24 hours</h2>
