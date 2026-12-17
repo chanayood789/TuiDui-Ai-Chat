@@ -18,6 +18,15 @@ interface OpsPayload {
     lastCron: OpsEvent | null;
     cronWatchdog: { status: "healthy" | "stale" | "unknown"; ageSeconds: number | null; staleAfterSeconds: number };
   };
+  aiProviders: Array<{
+    provider: string;
+    model: string;
+    requests: number;
+    ok: number;
+    failed: number;
+    degraded: number;
+    avgLatencyMs: number | null;
+  }>;
   events: OpsEvent[];
 }
 
@@ -106,6 +115,29 @@ export default function OperationsPage() {
                 <strong style={{ fontSize: 24 }}>{data.summary.lastHour[key]}</strong>
               </div>
             ))}
+          </section>
+          <section style={{ ...panel, marginTop: 14 }}>
+            <h2 style={{ fontWeight: 700, marginBottom: 10 }}>AI Provider · Last 24 hours</h2>
+            {data.aiProviders.length ? (
+              <div style={{ overflowX: "auto" }}>
+                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+                  <thead><tr><th align="left">Provider / Model</th><th align="right">Requests</th><th align="right">OK</th><th align="right">Failed</th><th align="right">Degraded</th><th align="right">Avg ms</th></tr></thead>
+                  <tbody>
+                    {data.aiProviders.map((item) => (
+                      <tr key={item.provider + ":" + item.model} style={{ borderTop: "1px solid #e5e7eb" }}>
+                        <td style={{ padding: "9px 6px" }}><strong>{item.provider}</strong><br /><span style={muted}>{item.model}</span></td>
+                        <td align="right">{item.requests}</td>
+                        <td align="right">{item.ok}</td>
+                        <td align="right">{item.failed}</td>
+                        <td align="right">{item.degraded}</td>
+                        <td align="right">{item.avgLatencyMs ?? "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : <p style={muted}>ยังไม่มีข้อมูลการเรียก AI ในช่วง 24 ชั่วโมงล่าสุด</p>}
+            <p style={muted}>เก็บเฉพาะชื่อ Provider/Model, HTTP status, latency และผลการเรียก ไม่เก็บ prompt, คำตอบ, API key หรือข้อมูลผู้ใช้</p>
           </section>
           <section style={{ ...panel, marginTop: 14 }}>
             <h2 style={{ fontWeight: 700, marginBottom: 8 }}>Latest Cron</h2>
