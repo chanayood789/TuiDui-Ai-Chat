@@ -10,10 +10,10 @@ describe("AI audio transcription", () => {
   it("transcribes through the configured Gemini provider using inline audio data", async () => {
     const fetchImpl = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body)) as {
-        contents?: Array<{ parts?: Array<{ inlineData?: { mimeType?: string; data?: string } }> }>;
+        contents?: Array<{ parts?: Array<{ inlineData?: { mimeType?: string; data?: string }; text?: string }> }>;
       };
-      expect(body.contents?.[0]?.parts?.[0]?.inlineData?.mimeType).toBe("audio/m4a");
-      expect(body.contents?.[0]?.parts?.[0]?.inlineData?.data).toBe(Buffer.from("voice bytes").toString("base64"));
+      expect(body.contents?.[0]?.parts?.[1]?.inlineData?.mimeType).toBe("audio/m4a");
+      expect(body.contents?.[0]?.parts?.[1]?.inlineData?.data).toBe(Buffer.from("voice bytes").toString("base64"));
       return jsonResponse({ candidates: [{ content: { parts: [{ text: "ช่วยเล่าเรื่องตลกสักเรื่อง" }] } }] });
     });
     const ai = createAiClient(loadConfig({
