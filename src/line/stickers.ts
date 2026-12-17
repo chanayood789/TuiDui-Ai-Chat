@@ -23,11 +23,8 @@ export function optionalConversationSticker(
   else if (/(555|ฮ่า+|ห้า+|ขำ|ตลก|lol)/iu.test(value)) sticker = STICKERS.laugh;
   else return null;
 
-  if (!Number.isFinite(random()) || randomValue(random) >= 0.2) return null;
+  const roll = random();
+  if (!Number.isFinite(roll) || roll >= 0.2) return null;
   return { type: "sticker", ...sticker };
 }
 
-function randomValue(random: () => number): number {
-  // Keep the injected random source to one call for predictable tests and production behavior.
-  return random();
-}
