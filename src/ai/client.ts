@@ -596,8 +596,8 @@ function freshnessInstruction(query: string): string {
   ].filter(Boolean).join("\n");
 }
 
-const WOMEN_SPORTS_INTENT = /(ทีมหญิง|ฟุตบอลหญิง|แมนซิตี้หญิง|แมนเชสเตอร์ ซิตี้ หญิง|women'?s team|women'?s football|women'?s|\\bwsl\\b|\\bfeminin[ae]\\b)/i;
-const NON_MEN_SPORTS_EVIDENCE = /(ทีมหญิง|ฟุตบอลหญิง|แมนซิตี้หญิง|แมนเชสเตอร์ ซิตี้ หญิง|manchester city women|man city women|women'?s (?:team|football|league|champions league)|\\bwsl\\b|\\bu(?:nder[- ]?)?21\\b|\\bu(?:nder[- ]?)?18\\b|youth team|academy team|ทีมเยาวชน)/i;
+const WOMEN_SPORTS_INTENT = /(ทีมหญิง|ฟุตบอลหญิง|แมนซิตี้หญิง|แมนเชสเตอร์ ซิตี้ หญิง|man city women|manchester city women|women'?s team|women'?s football|women'?s|\bwsl\b|\bfeminin[ae]\b)/i;
+const NON_MEN_SPORTS_EVIDENCE = /(ทีมหญิง|ฟุตบอลหญิง|แมนซิตี้หญิง|แมนเชสเตอร์ ซิตี้ หญิง|manchester city women|man city women|women'?s (?:team|football|league|champions league)|\bwsl\b|\bu(?:nder[- ]?)?21\b|\bu(?:nder[- ]?)?18\b|youth team|academy team|ทีมเยาวชน)/i;
 
 export function hasExplicitWomenSportsIntent(query: string): boolean {
   return WOMEN_SPORTS_INTENT.test(query);
@@ -656,7 +656,7 @@ async function searchExternalWeb(query: string, config: AppConfig, fetchImpl: ty
 }
 
 function registrableDomain(hostname: string): string {
-  const labels = hostname.toLowerCase().replace(/^www\\./, "").split(".").filter(Boolean);
+  const labels = hostname.toLowerCase().replace(/^www\./, "").split(".").filter(Boolean);
   if (labels.length <= 2) return labels.join(".");
   const commonSecondLevelSuffixes = new Set(["co.uk", "org.uk", "com.au", "net.au", "co.nz", "co.jp", "co.th", "com.sg", "com.my", "com.hk", "com.cn", "com.tw", "com.br", "com.mx", "com.tr", "com.ar", "co.za"]);
   const suffix = labels.slice(-2).join(".");
@@ -675,15 +675,24 @@ export function independentSportsDomainCount(sources: WebSource[]): number {
   return domains.size;
 }
 
+export function scopeSportsEvidence(result: ExternalSearchResult, query: string): ExternalSearchResult {
+  if (hasExplicitWomenSportsIntent(query)) return result;
+  const blocks = result.context.split(/\n\n(?=\[\d+\] )/);
+  const excludedUrls = new Set<string>();
+  for (const source of result.sources) {
+    const block = blocks.find((item) => item.includes(source.url)) ?? "";
+    if (isNonMenSportsEvidence(`${source.title} ${source.url} ${block}`)) excludedUrls.add(source.url);
+  }
+  const sources = result.sources.filter((source) => !excludedUrls.has(source.url));
+  const context = blocks.filter((block) => {
+    const match = /URL:\s*(https?:\/\/\S+)/i.exec(block);
+    return !match || !excludedUrls.has(match[1]!);
+  }).join("\n\n");
+  return { ...result, sources, context };
+}
+
 function hasIndependentSportsEvidence(result: ExternalSearchResult, query: string): boolean {
-  const relevantSources = hasExplicitWomenSportsIntent(query)
-    ? result.sources
-    : result.sources.filter((source) => {
-        const contextIndex = result.context.indexOf(source.url);
-        const nearbyContext = contextIndex >= 0 ? result.context.slice(contextIndex, contextIndex + 1800) : "";
-        return !isNonMenSportsEvidence(`${source.title} ${source.url} ${nearbyContext}`);
-      });
-  return independentSportsDomainCount(relevantSources) >= 2;
+  return independentSportsDomainCount(scopeSportsEvidence(result, query).sources) >= 2;
 }
 
 const EVIDENCE_UNVERIFIED_MESSAGE
@@ -848,7 +857,8 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
 
     if (search) {
       if (isSportsResultsQuery(userText)) {
-        const external = await searchExternalWeb(userText, config, fetchImpl);
+        const foundExternal = await searchExternalWeb(userText, config, fetchImpl);
+        const external = foundExternal ? scopeSportsEvidence(foundExternal, userText) : null;
         if (!external || !hasIndependentSportsEvidence(external, userText)) {
           const message = "ยังยืนยันผลการแข่งขันล่าสุดจากแหล่งข้อมูลอิสระอย่างน้อย 2 แหล่งไม่ได้ครับ จึงไม่ขอเดาผลหรือใช้ข่าวเก่ามาแทน";
           logAi({ provider: "web-search", model: decision.model, fallback: true, search: false, searchSource: "none" });
