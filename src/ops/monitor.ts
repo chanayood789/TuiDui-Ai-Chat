@@ -80,6 +80,41 @@ export async function readAiProviderSummary(): Promise<AiProviderOpsSummary[]> {
   }));
 }
 
+export interface LineApiOpsSummary {
+  action: string;
+  requests: number;
+  ok: number;
+  failed: number;
+  degraded: number;
+  avgLatencyMs: number | null;
+}
+
+export async function readLineApiSummary(): Promise<LineApiOpsSummary[]> {
+  const databaseUrl = process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.POSTGRES_PRISMA_URL || process.env.POSTGRES_URL_NON_POOLING || "";
+  const pool = getPool(databaseUrl);
+  const result = await pool.query(
+    `SELECT details->>'action' AS action,
+            COUNT(*)::int AS requests,
+            COUNT(*) FILTER (WHERE status = 'ok')::int AS ok,
+            COUNT(*) FILTER (WHERE status = 'failed')::int AS failed,
+            COUNT(*) FILTER (WHERE status = 'degraded')::int AS degraded,
+            ROUND(AVG(NULLIF(details->>'latencyMs', '')::numeric))::int AS avg_latency_ms
+     FROM ops_events
+     WHERE kind = 'line:request' AND created_at >= NOW() - INTERVAL '24 hours'
+     GROUP BY details->>'action'
+     ORDER BY requests DESC
+     LIMIT 20`,
+  );
+  return result.rows.map((row) => ({
+    action: String(row.action ?? "unknown"),
+    requests: Number(row.requests),
+    ok: Number(row.ok),
+    failed: Number(row.failed),
+    degraded: Number(row.degraded),
+    avgLatencyMs: row.avg_latency_ms == null ? null : Number(row.avg_latency_ms),
+  }));
+}
+
 export async function readOpsSummary(): Promise<{ lastHour: { ok: number; failed: number; degraded: number }; lastCron: OpsEvent | null }> {
   const databaseUrl = process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.POSTGRES_PRISMA_URL || process.env.POSTGRES_URL_NON_POOLING || "";
   const pool = getPool(databaseUrl);
