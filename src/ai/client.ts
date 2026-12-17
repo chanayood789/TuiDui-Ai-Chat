@@ -19,6 +19,7 @@ import {
   type WebSource,
 } from "@/src/ai/routing";
 import { fetchLiveWebResults, formatLiveSearchContext, liveCitationSources, SEARCH_REPLY_RULES } from "@/src/ai/web-search";
+import { recordOpsEvent } from "@/src/ops/monitor";
 
 export interface ChatTurn {
   role: "user" | "assistant";
@@ -218,28 +219,58 @@ async function geminiOnce(input: {
 
   const send = async (variant: { thinking: boolean; search: boolean }) => {
     const timeout = hydrogen ? 20_000 : 12_000;
-    return input.fetchImpl(url, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": input.apiKey,
-      },
-      body: JSON.stringify(
-        geminiBody({
+    const startedAt = Date.now();
+    try {
+      const response = await input.fetchImpl(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": input.apiKey,
+        },
+        body: JSON.stringify(
+          geminiBody({
+            model: input.model,
+            smartModel: input.smartModel,
+            system: input.system,
+            parts: input.parts,
+            maxOutputTokens: input.maxOutputTokens,
+            temperature: input.temperature,
+            thinking: variant.thinking,
+            search: variant.search,
+            deep: input.deep,
+            chat: input.chat,
+          }),
+        ),
+        signal: AbortSignal.timeout(timeout),
+      });
+      void recordOpsEvent({
+        kind: "ai:request",
+        status: response.ok ? "ok" : response.status === 429 || response.status >= 500 ? "degraded" : "failed",
+        details: {
+          provider: "gemini",
           model: input.model,
-          smartModel: input.smartModel,
-          system: input.system,
-          parts: input.parts,
-          maxOutputTokens: input.maxOutputTokens,
-          temperature: input.temperature,
-          thinking: variant.thinking,
+          keySlot: input.keyIndex + 1,
+          statusCode: response.status,
+          latencyMs: Date.now() - startedAt,
           search: variant.search,
-          deep: input.deep,
-          chat: input.chat,
-        }),
-      ),
-      signal: AbortSignal.timeout(timeout),
-    });
+        },
+      });
+      return response;
+    } catch (error) {
+      void recordOpsEvent({
+        kind: "ai:request",
+        status: "degraded",
+        details: {
+          provider: "gemini",
+          model: input.model,
+          keySlot: input.keyIndex + 1,
+          latencyMs: Date.now() - startedAt,
+          errorType: isTimeoutError(error) ? "timeout" : "network",
+          search: variant.search,
+        },
+      });
+      throw error;
+    }
   };
 
   let lastError: ProviderHttpError | null = null;
@@ -297,6 +328,7 @@ async function openaiGenerate(input: {
   }[input.provider];
   const tokenField = input.provider === "openai" ? "max_completion_tokens" : "max_tokens";
   let response: Response;
+  const startedAt = Date.now();
   try {
     response = await input.fetchImpl(url, {
       method: "POST",
@@ -315,8 +347,27 @@ async function openaiGenerate(input: {
       }),
       signal: AbortSignal.timeout(12_000),
     });
+    void recordOpsEvent({
+      kind: "ai:request",
+      status: response.ok ? "ok" : response.status === 429 || response.status >= 500 ? "degraded" : "failed",
+      details: {
+        provider: input.provider,
+        model: input.model,
+        statusCode: response.status,
+        latencyMs: Date.now() - startedAt,
+      },
+    });
   } catch (error) {
-    if (isTimeoutError(error)) throw error;
+    void recordOpsEvent({
+      kind: "ai:request",
+      status: "degraded",
+      details: {
+        provider: input.provider,
+        model: input.model,
+        latencyMs: Date.now() - startedAt,
+        errorType: isTimeoutError(error) ? "timeout" : "network",
+      },
+    });
     throw error;
   }
   if (!response.ok) throw new ProviderHttpError(response.status, await readError(response));
