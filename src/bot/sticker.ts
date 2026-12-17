@@ -16,7 +16,7 @@ export async function handleIncomingSticker(
   const userTurn = meaning
     ? `[ผู้ใช้ส่งสติกเกอร์ LINE มา คำอธิบายจาก LINE: ${meaning}] ตอบสนองตามความหมายและบทสนทนาก่อนหน้า`
     : "[ผู้ใช้ส่งสติกเกอร์ LINE มา แต่ LINE ไม่ได้ให้คำอธิบายความหมาย] ตอบรับอย่างเป็นธรรมชาติ อย่าเดาความหมายเฉพาะเจาะจง";
-  let reply = "ได้รับสติกเกอร์แล้วเว้ย 😊";
+  let reply = enforceMaleVoice("ได้รับสติกเกอร์แล้วครับ 😊", user.tone, user.nickname);
   if (deps.ai.enabled) {
     try {
       const recent = await deps.repo.recentMessages(userId, 20);
@@ -47,7 +47,7 @@ export async function handleIncomingSticker(
       reply = enforceMaleVoice(answer, user.tone, user.nickname);
     } catch (error) {
       console.error("incoming sticker chat failed", error instanceof Error ? error.message : error);
-      reply = "ได้รับสติกเกอร์แล้วเว้ย 😊";
+      reply = enforceMaleVoice("ได้รับสติกเกอร์แล้วครับ 😊", user.tone, user.nickname);
     }
   }
   const messages = [textMessage(reply)];
