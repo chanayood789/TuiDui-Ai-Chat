@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { fetchLiveWebResults, parseNewsRss } from "@/src/ai/web-search";
+import { citationUrl, fetchLiveWebResults, parseNewsRss } from "@/src/ai/web-search";
 import { formatBkkFullThai } from "@/src/time/bangkok";
 
 const GOOGLE_RSS = `<?xml version="1.0" encoding="UTF-8"?>
@@ -32,6 +32,11 @@ const BING_RSS = `<?xml version="1.0"?>
 </channel></rss>`;
 
 describe("RSS web search", () => {
+  it("rejects credentialed or malformed article URLs and uses a safe publisher fallback", () => {
+    expect(citationUrl({ link: "https://trusted.example@evil.example/story", sourceUrl: "https://publisher.example" })).toBe("https://publisher.example");
+    expect(citationUrl({ link: "https://", sourceUrl: "javascript:alert(1)" })).toBe("");
+    expect(citationUrl({ link: "https://news.example/story", sourceUrl: "" })).toBe("https://news.example/story");
+  });
   it("parses Google News and Bing News items into Thailand time", () => {
     const google = parseNewsRss(GOOGLE_RSS);
     expect(google.map((item) => item.title)).toEqual(["ทองคำวันนี้ทะลุ 40,000 - ไทยรัฐ", "ข่าวเก่า & ตลาด"]);
