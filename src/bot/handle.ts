@@ -520,7 +520,7 @@ export async function handleAudio(
   if (!deps.ai.enabled || !deps.ai.transcribeAudio) {
     return [textMessage("ตอนนี้ระบบถอดเสียงยังไม่พร้อมครับ ลองส่งข้อความแทนก่อนได้เลย")];
   }
-  const contentType = input.contentType.toLowerCase();
+  const contentType = input.contentType.split(";")[0]?.trim().toLowerCase() ?? "";
   if (!contentType.startsWith("audio/") && contentType !== "application/octet-stream") {
     return [textMessage("ไฟล์นี้ไม่ใช่รูปแบบเสียงที่รองรับครับ")];
   }
@@ -529,7 +529,6 @@ export async function handleAudio(
     const transcript = (await deps.ai.transcribeAudio({
       mimeType: contentType.startsWith("audio/") ? input.contentType : "audio/mp4",
       bytes: input.bytes,
-      filename: "line-voice.m4a",
     })).trim().slice(0, 4000);
     if (!transcript) return [textMessage("ฟังเสียงนี้ไม่ชัดครับ ลองอัดเสียงใหม่หรือพิมพ์ข้อความแทนได้เลย")];
     const response = await handleText(userId, transcript, deps);
