@@ -21,6 +21,34 @@ import {
 import { fetchLiveWebResults, formatLiveSearchContext, liveCitationSources, SEARCH_REPLY_RULES } from "@/src/ai/web-search";
 import { recordOpsEvent } from "@/src/ops/monitor";
 
+function recordAiAttempt(input: {
+  provider: string;
+  model: string;
+  status: "ok" | "failed" | "degraded";
+  latencyMs: number;
+  statusCode?: number;
+  keySlot?: number;
+  errorType?: "timeout" | "network";
+  search?: boolean;
+}): void {
+  const databaseUrl = process.env.DATABASE_URL || process.env.POSTGRES_URL ||
+    process.env.POSTGRES_PRISMA_URL || process.env.POSTGRES_URL_NON_POOLING || "";
+  if (!databaseUrl) return;
+  void recordOpsEvent({
+    kind: "ai:request",
+    status: input.status,
+    details: {
+      provider: input.provider,
+      model: input.model,
+      latencyMs: input.latencyMs,
+      ...(input.statusCode === undefined ? {} : { statusCode: input.statusCode }),
+      ...(input.keySlot === undefined ? {} : { keySlot: input.keySlot }),
+      ...(input.errorType ? { errorType: input.errorType } : {}),
+      ...(input.search === undefined ? {} : { search: input.search }),
+    },
+  });
+}
+
 export interface ChatTurn {
   role: "user" | "assistant";
   content: string;
@@ -243,31 +271,25 @@ async function geminiOnce(input: {
         ),
         signal: AbortSignal.timeout(timeout),
       });
-      void recordOpsEvent({
-        kind: "ai:request",
+      recordAiAttempt({
+        provider: "gemini",
+        model: input.model,
         status: response.ok ? "ok" : response.status === 429 || response.status >= 500 ? "degraded" : "failed",
-        details: {
-          provider: "gemini",
-          model: input.model,
-          keySlot: input.keyIndex + 1,
-          statusCode: response.status,
-          latencyMs: Date.now() - startedAt,
-          search: variant.search,
-        },
+        keySlot: input.keyIndex + 1,
+        statusCode: response.status,
+        latencyMs: Date.now() - startedAt,
+        search: variant.search,
       });
       return response;
     } catch (error) {
-      void recordOpsEvent({
-        kind: "ai:request",
+      recordAiAttempt({
+        provider: "gemini",
+        model: input.model,
         status: "degraded",
-        details: {
-          provider: "gemini",
-          model: input.model,
-          keySlot: input.keyIndex + 1,
-          latencyMs: Date.now() - startedAt,
-          errorType: isTimeoutError(error) ? "timeout" : "network",
-          search: variant.search,
-        },
+        keySlot: input.keyIndex + 1,
+        latencyMs: Date.now() - startedAt,
+        errorType: isTimeoutError(error) ? "timeout" : "network",
+        search: variant.search,
       });
       throw error;
     }
@@ -347,26 +369,20 @@ async function openaiGenerate(input: {
       }),
       signal: AbortSignal.timeout(12_000),
     });
-    void recordOpsEvent({
-      kind: "ai:request",
+    recordAiAttempt({
+      provider: input.provider,
+      model: input.model,
       status: response.ok ? "ok" : response.status === 429 || response.status >= 500 ? "degraded" : "failed",
-      details: {
-        provider: input.provider,
-        model: input.model,
-        statusCode: response.status,
-        latencyMs: Date.now() - startedAt,
-      },
+      statusCode: response.status,
+      latencyMs: Date.now() - startedAt,
     });
   } catch (error) {
-    void recordOpsEvent({
-      kind: "ai:request",
+    recordAiAttempt({
+      provider: input.provider,
+      model: input.model,
       status: "degraded",
-      details: {
-        provider: input.provider,
-        model: input.model,
-        latencyMs: Date.now() - startedAt,
-        errorType: isTimeoutError(error) ? "timeout" : "network",
-      },
+      latencyMs: Date.now() - startedAt,
+      errorType: isTimeoutError(error) ? "timeout" : "network",
     });
     throw error;
   }
