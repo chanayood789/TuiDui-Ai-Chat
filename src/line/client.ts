@@ -86,6 +86,30 @@ export function createLineGateway(token: string, options: LineClientOptions = {}
         messages: messages as unknown as messagingApi.Message[],
       });
     },
+    async pushWithRetryKey(to, messages, retryKey) {
+      if (!token) throw new Error("LINE_CHANNEL_ACCESS_TOKEN is not set");
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const response = await fetchImpl("https://api.line.me/v2/bot/message/push", {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer " + token,
+            "Content-Type": "application/json",
+            "X-Line-Retry-Key": retryKey,
+          },
+          body: JSON.stringify({ to, messages }),
+          signal: controller.signal,
+        });
+        if (response.status === 409) return;
+        if (!response.ok) {
+          const detail = await response.text().catch(() => "");
+          throw new Error("LINE push failed: HTTP " + response.status + (detail ? " - " + detail.slice(0, 200) : ""));
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+    },
     async getMessageContent(messageId): Promise<LineContent> {
       if (!token) throw new Error("LINE_CHANNEL_ACCESS_TOKEN is not set");
       const response = await fetch(`https://api-data.line.me/v2/bot/message/${messageId}/content`, {
