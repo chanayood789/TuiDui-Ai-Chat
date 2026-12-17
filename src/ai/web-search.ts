@@ -197,7 +197,9 @@ function isUsableHttpUrl(value: string): boolean {
   const trimmed = value.trim();
   if (!/^https?:\/\//i.test(trimmed) || /\s/.test(trimmed)) return false;
   try {
-    return new URL(trimmed).hostname.length > 0;
+    const parsed = new URL(trimmed);
+    return parsed.hostname.length > 0 && !parsed.username && !parsed.password &&
+      (parsed.protocol === "http:" || parsed.protocol === "https:");
   } catch {
     return false;
   }
