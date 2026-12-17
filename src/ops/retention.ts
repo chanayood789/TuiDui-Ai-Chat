@@ -33,17 +33,17 @@ export async function runDatabaseRetentionCleanup(databaseUrl: string): Promise<
   try {
     await client.query("BEGIN");
     const events = await client.query(
-      "DELETE FROM processed_events WHERE created_at < NOW() - INTERVAL '7 days' RETURNING event_key",
+      "DELETE FROM processed_events WHERE created_at < NOW() - INTERVAL '7 days'",
     );
     processedEvents = events.rowCount ?? 0;
 
     const deliveries = await client.query(
-      "DELETE FROM reminder_deliveries WHERE created_at < NOW() - INTERVAL '90 days' RETURNING delivery_key",
+      "DELETE FROM reminder_deliveries WHERE created_at < NOW() - INTERVAL '90 days'",
     );
     reminderDeliveries = deliveries.rowCount ?? 0;
 
     const backups = await client.query(
-      "DELETE FROM backup_runs WHERE updated_at < NOW() - INTERVAL '90 days' RETURNING date_key",
+      "DELETE FROM backup_runs WHERE updated_at < NOW() - INTERVAL '90 days'",
     );
     backupRuns = backups.rowCount ?? 0;
 
