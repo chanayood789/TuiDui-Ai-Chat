@@ -674,6 +674,44 @@ export function independentSportsDomainCount(sources: WebSource[]): number {
   return domains.size;
 }
 
+const SPORTS_TEAM_ALIASES: Array<{ pattern: RegExp; aliases: RegExp }> = [
+  { pattern: /(แมนซิตี้|แมนเชสเตอร์ ซิตี้|manchester city|man city)/i, aliases: /แมนซิตี้|แมนเชสเตอร์\s+ซิตี้|manchester\s+city|man\s+city/i },
+  { pattern: /(แมนยู|แมนเชสเตอร์ ยูไนเต็ด|manchester united|man united)/i, aliases: /แมนยู|แมนเชสเตอร์\s+ยูไนเต็ด|manchester\s+united|man\s+united/i },
+  { pattern: /(ลิเวอร์พูล|liverpool)/i, aliases: /ลิเวอร์พูล|liverpool/i },
+  { pattern: /(อาร์เซนอล|อาร์เซน่อล|arsenal)/i, aliases: /อาร์เซนอล|อาร์เซน่อล|arsenal/i },
+  { pattern: /(เชลซี|chelsea)/i, aliases: /เชลซี|chelsea/i },
+  { pattern: /(ลีดส์|leeds)/i, aliases: /ลีดส์|leeds/i },
+  { pattern: /(สเปอร์ส|ท็อตแนม|tottenham|spurs)/i, aliases: /สเปอร์ส|ท็อตแนม|tottenham|spurs/i },
+  { pattern: /(นิวคาสเซิล|newcastle)/i, aliases: /นิวคาสเซิล|newcastle/i },
+  { pattern: /(ไบรท์ตัน|brighton)/i, aliases: /ไบรท์ตัน|brighton/i },
+  { pattern: /(แอสตัน วิลล่า|aston villa)/i, aliases: /แอสตัน\s+วิลล่า|aston\s+villa/i },
+  { pattern: /(เวสต์แฮม|west ham)/i, aliases: /เวสต์แฮม|west\s+ham/i },
+  { pattern: /(เอฟเวอร์ตัน|everton)/i, aliases: /เอฟเวอร์ตัน|everton/i },
+  { pattern: /(ฟูแล่ม|fulham)/i, aliases: /ฟูแล่ม|fulham/i },
+  { pattern: /(เบรนท์ฟอร์ด|brentford)/i, aliases: /เบรนท์ฟอร์ด|brentford/i },
+];
+
+function scorePairs(text: string): Array<[number, number]> {
+  return [...text.matchAll(/\b(\d{1,2})\s*[-–—:]\s*(\d{1,2})\b/g)]
+    .map((match) => [Number(match[1]), Number(match[2])] as [number, number]);
+}
+
+export function sourceDirectlySupportsSportsScore(
+  source: WebSource,
+  context: string,
+  query: string,
+  answer: string,
+): boolean {
+  const team = SPORTS_TEAM_ALIASES.find((item) => item.pattern.test(query));
+  if (!team) return false;
+  const block = context.split(/\n\n(?=\[\d+\] )/).find((item) => item.includes(source.url)) ?? "";
+  if (!block || !team.aliases.test(block)) return false;
+  const answerScores = scorePairs(answer);
+  const evidenceScores = scorePairs(block);
+  if (answerScores.length === 0 || evidenceScores.length === 0) return false;
+  return answerScores.some(([a, b]) => evidenceScores.some(([x, y]) => (a === x && b === y) || (a === y && b === x)));
+}
+
 export function scopeSportsEvidence(result: ExternalSearchResult, query: string): ExternalSearchResult {
   if (hasExplicitWomenSportsIntent(query)) return result;
   const blocks = result.context.split(/\n\n(?=\[\d+\] )/);
@@ -775,7 +813,11 @@ async function verifiedExternalReply(input: {
     const approved = new Set(
       parsed.approvedSourceUrls.filter((url): url is string => typeof url === "string" && allowed.has(url)),
     );
-    const verifiedSources = input.external.sources.filter((source) => approved.has(source.url));
+    const verifiedSources = input.external.sources.filter((source) => {
+      if (!approved.has(source.url)) return false;
+      return !isSportsResultsQuery(input.query) ||
+        sourceDirectlySupportsSportsScore(source, input.external.context, input.query, input.answer);
+    });
     const citedAnswer = withCitations(input.answer, verifiedSources);
     if (isSportsResultsQuery(input.query)) {
       const menScope = !hasExplicitWomenSportsIntent(input.query);
