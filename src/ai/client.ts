@@ -275,7 +275,7 @@ async function geminiOnce(input: {
         provider: "gemini",
         model: input.model,
         status: response.ok ? "ok" : response.status === 429 || response.status >= 500 ? "degraded" : "failed",
-        keySlot: input.keyIndex + 1,
+        keySlot: input.keyIndex,
         statusCode: response.status,
         latencyMs: Date.now() - startedAt,
         search: variant.search,
