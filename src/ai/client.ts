@@ -596,9 +596,26 @@ function freshnessInstruction(query: string): string {
   ].filter(Boolean).join("\n");
 }
 
+const WOMEN_SPORTS_INTENT = /(ทีมหญิง|ฟุตบอลหญิง|แมนซิตี้หญิง|แมนเชสเตอร์ ซิตี้ หญิง|man city women|manchester city women|women'?s team|women'?s football|women'?s|\bwsl\b|\bfeminin[ae]\b)/i;
+const NON_MEN_SPORTS_EVIDENCE = /(ทีมหญิง|ฟุตบอลหญิง|แมนซิตี้หญิง|แมนเชสเตอร์ ซิตี้ หญิง|manchester city women|man city women|women'?s (?:team|football|league|champions league)|\bwsl\b|\bu(?:nder[- ]?)?21\b|\bu(?:nder[- ]?)?18\b|youth team|academy team|ทีมเยาวชน)/i;
+
+export function hasExplicitWomenSportsIntent(query: string): boolean {
+  return WOMEN_SPORTS_INTENT.test(query);
+}
+
+export function isNonMenSportsEvidence(value: string): boolean {
+  return NON_MEN_SPORTS_EVIDENCE.test(value);
+}
+
 export function buildExternalSearchQuery(query: string, today = bangkokDateForSearch()): string {
-  const sportsQuery = /(กีฬา|ฟุตบอล|ผลบอล|ผลฟุตบอล|พรีเมียร์ลีก|premier league|ลาลีกา|ลา ลีกา|บุนเดสลีกา|กัลโช่|เอ็นบีเอ|nba|บาสเกตบอล|เทนนิส|แบดมินตัน|วอลเลย์บอล|ฟอร์มูล่าวัน|formula 1|f1|แมนซิตี้|แมนเชสเตอร์ ซิตี้|manchester city|man city|แมนยู|แมนเชสเตอร์ ยูไนเต็ด|liverpool|ลิเวอร์พูล|arsenal|อาร์เซนอล|chelsea|เชลซี|ทีมชาติ)/i.test(query);
+  const sportsQuery = /(กีฬา|ฟุตบอล|ผลบอล|ผลฟุตบอล|พรีเมียร์ลีก|premier league|ลาลีกา|ลา ลีกา|บุนเดสลีกา|กัลโช่|เอ็นบีเอ|nba|บาสเกตบอล|เทนนิส|แบดมินตัน|วอลเลย์บอล|ฟอร์มูล่าวัน|formula 1|f1|แมนซิตี้|แมนเชสเตอร์ ซิตี้|manchester city|man city|แมนยู|แมนเชสเตอร์ ยูไนเต็ด|manchester united|liverpool|ลิเวอร์พูล|arsenal|อาร์เซนอล|chelsea|เชลซี|ทีมชาติ)/i.test(query);
   const freshQuery = /(ล่าสุด|วันนี้|เมื่อคืน|ตอนนี้|ปัจจุบัน|เรียลไทม์|real-?time|latest|today|now|current|breaking|ข่าว)/i.test(query);
+  if (isSportsResultsQuery(query)) {
+    const teamScope = hasExplicitWomenSportsIntent(query)
+      ? "women's senior first team only; exclude men's teams and youth teams"
+      : "men's senior first team only; exclude women's teams, women's competitions, academy and youth teams";
+    return `${query} ${teamScope}; latest sports news; latest completed match result; match date and competition; rank by actual match date, not article publication date; use at least two independent domains; as of ${today}`;
+  }
   if (sportsQuery) return `${query} latest sports news and verified event information as of ${today}`;
   if (freshQuery) return `${query} latest verified information and news as of ${today}`;
   return query;
@@ -637,18 +654,46 @@ async function searchExternalWeb(query: string, config: AppConfig, fetchImpl: ty
   };
 }
 
-function hasIndependentSportsEvidence(result: ExternalSearchResult): boolean {
-  const hosts = new Set<string>();
-  for (const source of result.sources) {
+function registrableDomain(hostname: string): string {
+  const labels = hostname.toLowerCase().replace(/^www\./, "").split(".").filter(Boolean);
+  if (labels.length <= 2) return labels.join(".");
+  const commonSecondLevelSuffixes = new Set(["co.uk", "org.uk", "com.au", "net.au", "co.nz", "co.jp", "co.th", "com.sg", "com.my", "com.hk", "com.cn", "com.tw", "com.br", "com.mx", "com.tr", "com.ar", "co.za"]);
+  const suffix = labels.slice(-2).join(".");
+  return commonSecondLevelSuffixes.has(suffix) ? labels.slice(-3).join(".") : labels.slice(-2).join(".");
+}
+
+export function independentSportsDomainCount(sources: WebSource[]): number {
+  const domains = new Set<string>();
+  for (const source of sources) {
     try {
-      hosts.add(new URL(source.url).hostname.toLowerCase().replace(/^www\./, ""));
+      domains.add(registrableDomain(new URL(source.url).hostname));
     } catch {
       // Ignore malformed source URLs.
     }
   }
-  const officialHosts = ["premierleague.com", "mancity.com", "manutd.com", "arsenal.com", "liverpoolfc.com", "chelseafc.com", "tottenhamhotspur.com"];
-  return hosts.size >= 2 || [...hosts].some((host) => officialHosts.some((official) => host === official || host.endsWith(`.${official}`)));
+  return domains.size;
 }
+
+export function scopeSportsEvidence(result: ExternalSearchResult, query: string): ExternalSearchResult {
+  if (hasExplicitWomenSportsIntent(query)) return result;
+  const blocks = result.context.split(/\n\n(?=\[\d+\] )/);
+  const excludedUrls = new Set<string>();
+  for (const source of result.sources) {
+    const block = blocks.find((item) => item.includes(source.url)) ?? "";
+    if (isNonMenSportsEvidence(`${source.title} ${source.url} ${block}`)) excludedUrls.add(source.url);
+  }
+  const sources = result.sources.filter((source) => !excludedUrls.has(source.url));
+  const context = blocks.filter((block) => {
+    const match = /URL:\s*(https?:\/\/\S+)/i.exec(block);
+    return !match || !excludedUrls.has(match[1]!);
+  }).join("\n\n");
+  return { ...result, sources, context };
+}
+
+function hasIndependentSportsEvidence(result: ExternalSearchResult, query: string): boolean {
+  return independentSportsDomainCount(scopeSportsEvidence(result, query).sources) >= 2;
+}
+
 const EVIDENCE_UNVERIFIED_MESSAGE =
   "พบข้อมูลจากเว็บแล้ว แต่ยังตรวจสอบไม่ได้ว่าแหล่งข้อมูลรองรับข้อเท็จจริงในคำตอบครบถ้วน จึงขอไม่สรุปหรือแนบแหล่งอ้างอิงที่อาจไม่ตรงประเด็นครับ";
 
@@ -670,6 +715,12 @@ async function verifiedExternalReply(input: {
     "อย่าปัดคำตอบทิ้งทั้งหมดเพียงเพราะมีบางข้อยืนยันไม่ได้ ให้แยกข้อเท็จจริงที่หลักฐานรองรับออกจากข้อที่ยังไม่รองรับ",
     "approvedSourceUrls ต้องมีเฉพาะ URL ที่มีข้อความรองรับข้อเท็จจริงอย่างชัดเจน และต้องเป็น URL จากรายการที่ให้มาเท่านั้น",
     "ถ้ามีข้อมูลรองรับบางส่วน ให้ verdict=partial; ถ้ารองรับทั้งหมดให้ supported; ถ้าไม่มีข้อเท็จจริงสำคัญที่รองรับได้เลยให้ insufficient",
+    ...(isSportsResultsQuery(input.query) && !hasExplicitWomenSportsIntent(input.query)
+      ? ["คำถามนี้หมายถึงทีมชายชุดใหญ่เท่านั้น: ห้ามใช้แหล่งข้อมูล ผลการแข่งขัน หรือข่าวของทีมหญิง/ฟุตบอลหญิง/ทีมเยาวชน และห้ามนำมาอ้างแม้เป็นหมายเหตุ"]
+      : []),
+    ...(isSportsResultsQuery(input.query)
+      ? ["สำหรับคำถามนัดล่าสุด ต้องเทียบวันแข่งขันจริงของทุกนัดที่พบ เรียงจากวันแข่งขันใหม่ไปเก่า ห้ามใช้วันเผยแพร่ข่าวแทนวันแข่ง และต้องตรวจว่าคะแนน/คู่แข่ง/รายการแข่งขันตรงกับทีมที่ถาม"]
+      : []),
     "ตอบ JSON เท่านั้น รูปแบบ: {\"verdict\":\"supported|partial|insufficient\",\"approvedSourceUrls\":[\"exact URL\"],\"unsupportedClaims\":[\"claim\" ]}",
     "ห้ามใส่ URL ที่ไม่ได้อยู่ในรายการ และห้ามอนุมัติแหล่งที่มีแค่ชื่อหรือคำค้นตรงกันโดยไม่มีหลักฐานเนื้อหา",
   ].join("\n");
@@ -726,6 +777,20 @@ async function verifiedExternalReply(input: {
     );
     const verifiedSources = input.external.sources.filter((source) => approved.has(source.url));
     const citedAnswer = withCitations(input.answer, verifiedSources);
+    if (isSportsResultsQuery(input.query)) {
+      const menScope = !hasExplicitWomenSportsIntent(input.query);
+      if (menScope && isNonMenSportsEvidence(input.answer)) {
+        return "ยังยืนยันผลการแข่งขันของทีมชายชุดใหญ่ได้ไม่ครบถ้วนครับ จึงไม่ขอนำข้อมูลทีมหญิงหรือทีมเยาวชนมาปะปนกับคำตอบ";
+      }
+      if (
+        parsed.verdict !== "supported" ||
+        parsed.unsupportedClaims.length > 0 ||
+        independentSportsDomainCount(verifiedSources) < 2
+      ) {
+        return "ยังยืนยันผลการแข่งขันนัดล่าสุดจากหลักฐานที่ตรงกับทีมและวันแข่งขันจริงได้ไม่ครบจากอย่างน้อย 2 แหล่งอิสระครับ จึงไม่ขอสรุปหรือใช้ผลการแข่งขันเก่ามาแทน";
+      }
+      return citedAnswer;
+    }
     if (parsed.verdict === "supported" && parsed.unsupportedClaims.length === 0 && verifiedSources.length > 0) return citedAnswer;
     const note = parsed.unsupportedClaims.length > 0
       ? "หมายเหตุ: มีบางประเด็นที่แหล่งข้อมูลยังยืนยันไม่ได้ ได้แก่ " + parsed.unsupportedClaims.slice(0, 3).map(String).join("; ") + " จึงควรตรวจสอบเพิ่มเติมครับ"
@@ -790,8 +855,9 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
 
     if (search) {
       if (isSportsResultsQuery(userText)) {
-        const external = await searchExternalWeb(userText, config, fetchImpl);
-        if (!external || !hasIndependentSportsEvidence(external)) {
+        const foundExternal = await searchExternalWeb(userText, config, fetchImpl);
+        const external = foundExternal ? scopeSportsEvidence(foundExternal, userText) : null;
+        if (!external || !hasIndependentSportsEvidence(external, userText)) {
           const message = "ยังยืนยันผลการแข่งขันล่าสุดจากแหล่งข้อมูลอิสระอย่างน้อย 2 แหล่งไม่ได้ครับ จึงไม่ขอเดาผลหรือใช้ข่าวเก่ามาแทน";
           logAi({ provider: "web-search", model: decision.model, fallback: true, search: false, searchSource: "none" });
           return external ? withCitations(message, external.sources) : LIVE_SEARCH_UNAVAILABLE;
