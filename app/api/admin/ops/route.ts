@@ -2,7 +2,7 @@ import { loadConfig } from "@/src/config";
 import { isAuthorizedMonitoring } from "@/src/ops/auth";
 import { checkDatabaseConnection } from "@/src/db/postgres";
 import { getBotDeps } from "@/src/http/deps";
-import { readOpsEvents, readOpsSummary } from "@/src/ops/monitor";
+import { readAiProviderSummary, readOpsEvents, readOpsSummary } from "@/src/ops/monitor";
 import { getCronFreshness } from "@/src/ops/freshness";
 import { checkLineApi } from "@/src/ops/health";
 
@@ -16,10 +16,11 @@ export async function GET(request: Request): Promise<Response> {
   try {
     const deps = getBotDeps();
     await deps.repo.ensureSchema();
-    const [summary, events, line] = await Promise.all([
+    const [summary, events, line, aiProviders] = await Promise.all([
       readOpsSummary(),
       readOpsEvents(50),
       checkLineApi(config.lineChannelAccessToken),
+      readAiProviderSummary(),
     ]);
     const database = await checkDatabaseConnection(config.databaseUrl).then(() => "ok" as const).catch(() => "failed" as const);
     const cronWatchdog = getCronFreshness(summary.lastCron?.createdAt ?? null);
@@ -38,6 +39,7 @@ export async function GET(request: Request): Promise<Response> {
         cronWatchdog,
       },
       summary: { ...summary, cronWatchdog },
+      aiProviders,
       events,
     }, { status: database === "ok" ? 200 : 503 });
   } catch (error) {
