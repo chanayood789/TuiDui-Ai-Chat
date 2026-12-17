@@ -10,6 +10,7 @@ describe("conversation context query", () => {
     expect(isContextDependentFollowUp("มันแพงไหม")).toBe(true);
     expect(isContextDependentFollowUp("What about the other one?")).toBe(true);
     expect(isContextDependentFollowUp("ช่วยวางแผนเที่ยวเชียงใหม่")).toBe(false);
+    expect(isContextDependentFollowUp("Explain the current situation clearly")).toBe(false);
   });
 
   it("uses only recent user turns for a context-dependent follow-up", () => {
