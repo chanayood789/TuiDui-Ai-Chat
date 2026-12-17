@@ -7,6 +7,23 @@ const STICKERS = {
   laugh: { packageId: "446", stickerId: "1992" },
 } satisfies Record<string, Pick<LineStickerMessage, "packageId" | "stickerId">>;
 
+const STICKER_VARIANTS = [STICKERS.ok, STICKERS.laugh, STICKERS.thanks, STICKERS.greeting] as const;
+
+/** Resolve an explicit request for multiple stickers, including contextual follow-ups. */
+export function requestedConversationStickers(text: string, context = ""): LineStickerMessage[] | null {
+  const value = text.trim();
+  if (!value || /(?:ไม่ต้อง|อย่า|ห้าม)\s*(?:ส่ง)?สติกเกอร์/u.test(value)) return null;
+  const contextualSticker = /สติกเกอร์/u.test(value) || /สติกเกอร์/u.test(context);
+  if (!contextualSticker || !/(?:ส่ง|ขอ|เอา|ลองส่ง)/u.test(value)) return null;
+  const numberMatch = value.match(/(?:สัก|ซัก|ประมาณ)?\s*(5|4|3|2|1|ห้า|สี่|สาม|สอง|หนึ่ง)\s*(?:อัน|ตัว|แบบ)/u);
+  if (!numberMatch) return null;
+  const countByWord: Record<string, number> = { หนึ่ง: 1, สอง: 2, สาม: 3, สี่: 4, ห้า: 5 };
+  const requested = Number(numberMatch[1]) || countByWord[numberMatch[1]!] || 1;
+  // LINE reply/push APIs accept at most five messages; reserve one slot for the text reply.
+  const count = Math.min(requested, 4);
+  return STICKER_VARIANTS.slice(0, count).map((sticker) => ({ type: "sticker", ...sticker }));
+}
+
 /** Add a sticker to a small share of lightweight social replies, never to task or serious requests. */
 export function optionalConversationSticker(
   text: string,
@@ -16,7 +33,6 @@ export function optionalConversationSticker(
   if (!value || value.length > 120) return null;
   if (/(?:ไม่ต้อง|อย่า|ห้าม)\s*(?:ส่ง)?สติกเกอร์/u.test(value)) return null;
   if (/(เตือน|ตั้งเตือน|ยกเลิก|เลื่อนเตือน|จำไว้|จดไว้|ลบ|ค้นหา|วิเคราะห์|สรุป|ราคา|ผลบอล|ข่าว|อาการ|เจ็บ|ป่วย|ฉุกเฉิน)/u.test(value)) return null;
-  // An explicit request must produce an actual LINE sticker, not merely a promise in text.
   if (/(?:ส่ง|ขอ|เอา)\s*สติกเกอร์|สติกเกอร์\s*(?:ให้หน่อย|ให้กู|ให้ฉัน|ให้ผม)/u.test(value)) {
     return { type: "sticker", ...STICKERS.ok };
   }
@@ -32,4 +48,3 @@ export function optionalConversationSticker(
   if (!Number.isFinite(roll) || roll >= 0.2) return null;
   return { type: "sticker", ...sticker };
 }
-
