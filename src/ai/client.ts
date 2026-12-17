@@ -737,7 +737,7 @@ const EVIDENCE_UNVERIFIED_MESSAGE =
 
 /** Remove the automatically appended evidence caveat from user-facing replies. */
 export function stripTrailingEvidenceNote(text: string): string {
-  return text.replace(/\\n+หมายเหตุ\\s*:[\\s\\S]*$/u, "").trim();
+  return text.replace(/\n+หมายเหตุ\s*:[\s\S]*$/u, "").trim();
 }
 
 /** Second-pass, fail-closed verification for externally-grounded answers. */
