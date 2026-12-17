@@ -621,7 +621,6 @@ export function buildExternalSearchQuery(query: string, today = bangkokDateForSe
   return query;
 }
 
-async function searchExternalWeb
 async function searchExternalWeb(query: string, config: AppConfig, fetchImpl: typeof fetch): Promise<ExternalSearchResult | null> {
   const datedQuery = buildExternalSearchQuery(query);
   const [tavily, exa] = await Promise.all([
@@ -695,7 +694,6 @@ function hasIndependentSportsEvidence(result: ExternalSearchResult, query: strin
   return independentSportsDomainCount(scopeSportsEvidence(result, query).sources) >= 2;
 }
 
-const EVIDENCE_UNVERIFIED_MESSAGE
 const EVIDENCE_UNVERIFIED_MESSAGE =
   "พบข้อมูลจากเว็บแล้ว แต่ยังตรวจสอบไม่ได้ว่าแหล่งข้อมูลรองรับข้อเท็จจริงในคำตอบครบถ้วน จึงขอไม่สรุปหรือแนบแหล่งอ้างอิงที่อาจไม่ตรงประเด็นครับ";
 
