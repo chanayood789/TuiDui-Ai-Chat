@@ -228,7 +228,7 @@ describe("webhook chat signals", () => {
     expect(ctx.line.loadings.map((item) => item.chatId)).toEqual(["U1"]);
     expect(ctx.line.replies[0]?.messages[0]).toMatchObject({ type: "text" });
     const text = ctx.line.replies[0]?.messages[0];
-    expect(text && text.type === "text" ? text.text : "").toContain("ยังไม่ได้เชื่อม AI");
+    expect(text && text.type === "text" ? text.text : "").toContain("ได้รับสติกเกอร์แล้ว");
     expect(text && text.type === "text" ? text.text : "").not.toContain("รับได้เฉพาะข้อความ");
   });
 
@@ -258,7 +258,7 @@ describe("webhook chat signals", () => {
     expect(result.status).toBe(200);
     expect(capturedUser).toContain("ありがとう");
     expect(capturedUser).toContain("感謝");
-    expect(capturedUser).toContain("บริบทบทสนทนาก่อนหน้า");
+    expect(capturedUser).toContain("บทสนทนาก่อนหน้า");
     expect(ctx.line.replies).toHaveLength(1);
   });
 

@@ -14,7 +14,12 @@ export function optionalConversationSticker(
 ): LineStickerMessage | null {
   const value = text.trim();
   if (!value || value.length > 120) return null;
+  if (/(?:ไม่ต้อง|อย่า|ห้าม)\s*(?:ส่ง)?สติกเกอร์/u.test(value)) return null;
   if (/(เตือน|ตั้งเตือน|ยกเลิก|เลื่อนเตือน|จำไว้|จดไว้|ลบ|ค้นหา|วิเคราะห์|สรุป|ราคา|ผลบอล|ข่าว|อาการ|เจ็บ|ป่วย|ฉุกเฉิน)/u.test(value)) return null;
+  // An explicit request must produce an actual LINE sticker, not merely a promise in text.
+  if (/(?:ส่ง|ขอ|เอา)\s*สติกเกอร์|สติกเกอร์\s*(?:ให้หน่อย|ให้กู|ให้ฉัน|ให้ผม)/u.test(value)) {
+    return { type: "sticker", ...STICKERS.ok };
+  }
 
   let sticker: (typeof STICKERS)[keyof typeof STICKERS] | null = null;
   if (/^(สวัสดี|หวัดดี|ดีจ้า|ดีครับ|hello|hi|เฮ้ย|โย่ว)[\s!！。.]*$/iu.test(value)) sticker = STICKERS.greeting;

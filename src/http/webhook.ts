@@ -1,5 +1,6 @@
 import { welcomeText } from "@/src/bot/persona";
 import { handleFile, handleImage, handlePostback, handleText } from "@/src/bot/handle";
+import { handleIncomingSticker } from "@/src/bot/sticker";
 import type { BotDeps } from "@/src/bot/types";
 import { textMessage } from "@/src/line/messages";
 import { isValidLineSignature } from "@/src/line/signature";
@@ -29,11 +30,7 @@ async function messagesFor(event: IncomingEvent, deps: BotDeps): Promise<LineMes
       ? event.message.keywords.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
       : [];
     const stickerText = typeof event.message.text === "string" ? event.message.text.trim() : "";
-    const meaning = [...keywords, ...(stickerText ? [stickerText] : [])].join(" / ");
-    const context = meaning
-      ? `[ผู้ใช้ส่งสติกเกอร์ LINE มา โดยมีคำอธิบายจาก LINE ว่า: ${meaning}] ตอบสนองตามความหมายนี้และบริบทบทสนทนาก่อนหน้า`
-      : "[ผู้ใช้ส่งสติกเกอร์ LINE มา แต่ LINE ไม่ได้ให้คำอธิบายความหมายมา] ตอบรับอย่างเป็นธรรมชาติ อย่าเดาความหมายเฉพาะเจาะจง ถ้าจำเป็นให้ถามกลับสั้น ๆ";
-    return handleText(userId, context, deps);
+    return handleIncomingSticker(userId, { keywords, text: stickerText }, deps);
   }
   if (event.type === "message" && event.message?.type === "image" && event.message.id) {
     const content = await deps.line.getMessageContent(event.message.id);
