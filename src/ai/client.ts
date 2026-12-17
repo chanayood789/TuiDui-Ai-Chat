@@ -692,7 +692,7 @@ const SPORTS_TEAM_ALIASES: Array<{ pattern: RegExp; aliases: RegExp }> = [
 ];
 
 function scorePairs(text: string): Array<[number, number]> {
-  return [...text.matchAll(/\\b(\\d{1,2})\\s*[-–—:]\\s*(\\d{1,2})\\b/g)]
+  return [...text.matchAll(/\b(\d{1,2})\s*[-–—:]\s*(\d{1,2})\b/g)]
     .map((match) => [Number(match[1]), Number(match[2])] as [number, number]);
 }
 
@@ -704,7 +704,7 @@ export function sourceDirectlySupportsSportsScore(
 ): boolean {
   const team = SPORTS_TEAM_ALIASES.find((item) => item.pattern.test(query));
   if (!team) return false;
-  const block = context.split(/\\n\\n(?=\\[\\d+\\] )/).find((item) => item.includes(source.url)) ?? "";
+  const block = context.split(/\n\n(?=\[\d+\] )/).find((item) => item.includes(source.url)) ?? "";
   if (!block || !team.aliases.test(block)) return false;
   const answerScores = scorePairs(answer);
   const evidenceScores = scorePairs(block);
