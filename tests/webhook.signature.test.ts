@@ -48,6 +48,26 @@ describe("LINE webhook signature", () => {
     expect((await ctx.repo.listMemories("U1"))[0]?.content).toContain("แพ้กุ้ง");
   });
 
+  it("returns 503 and releases a failed event so LINE can retry it", async () => {
+    const ctx = createTestDeps();
+    const raw = body("สวัสดี");
+    const signature = sign(raw);
+    const reply = ctx.line.reply.bind(ctx.line);
+    const push = ctx.line.push.bind(ctx.line);
+    ctx.line.reply = async () => { throw new Error("reply unavailable"); };
+    ctx.line.push = async () => { throw new Error("push unavailable"); };
+
+    const failed = await handleWebhookRequest({ rawBody: raw, signature, channelSecret: SECRET, deps: ctx.deps });
+    expect(failed.status).toBe(503);
+    expect(failed.body).toMatchObject({ ok: false, error: "event_processing_failed" });
+
+    ctx.line.reply = reply;
+    ctx.line.push = push;
+    const retried = await handleWebhookRequest({ rawBody: raw, signature, channelSecret: SECRET, deps: ctx.deps });
+    expect(retried.status).toBe(200);
+    expect(ctx.line.replies).toHaveLength(1);
+  });
+
   it("returns 400 for a signed body that is not JSON", async () => {
     const ctx = createTestDeps();
     const raw = "not-json";
