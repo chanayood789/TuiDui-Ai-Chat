@@ -25,8 +25,11 @@ export async function GET(request: Request): Promise<Response> {
     ]);
     const database = await checkDatabaseConnection(config.databaseUrl).then(() => "ok" as const).catch(() => "failed" as const);
     const cronWatchdog = getCronFreshness(summary.lastCron?.createdAt ?? null);
+    // External uptime checks must see LINE outages as unhealthy, not a misleading HTTP 200.
+    const lineApiHealthy = Boolean(line.configured && line.ok && config.lineChannelSecret);
+    const ok = database === "ok" && lineApiHealthy;
     return Response.json({
-      ok: database === "ok",
+      ok,
       checkedAt: new Date().toISOString(),
       health: {
         database,
@@ -43,7 +46,7 @@ export async function GET(request: Request): Promise<Response> {
       aiProviders,
       lineRequests,
       events,
-    }, { status: database === "ok" ? 200 : 503 });
+    }, { status: ok ? 200 : 503 });
   } catch (error) {
     console.error("ops dashboard unavailable", error instanceof Error ? error.message : error);
     return Response.json({ ok: false, error: "ops_unavailable" }, { status: 503 });
