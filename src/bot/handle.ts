@@ -15,6 +15,7 @@ import { latestAckable, markDone, snoozeReminder } from "@/src/reminders/engine"
 import { formatBkk } from "@/src/time/bangkok";
 import { cleanTaskFromSchedule, parseSchedule } from "@/src/reminders/parse";
 import { parseScheduledReminderAction } from "@/src/reminders/actions";
+import { buildContextQuery } from "@/src/bot/context";
 
 const PENDING_MS = 10 * 60 * 1000;
 
@@ -309,13 +310,10 @@ async function chat(deps: BotDeps, userId: string, text: string): Promise<LineMe
   const user = await deps.repo.ensureUser(userId, { morningSummaryTime: deps.config.morningSummaryDefault });
   // Keep enough recent turns to resolve short follow-ups and omitted subjects naturally.
   const recentMessages = await deps.repo.recentMessages(userId, 20);
-  const contextQuery = [
-    text,
-    ...recentMessages.filter((message) => message.role === "user").slice(-4).map((message) => message.content),
-  ].join(" ").slice(0, 6000);
+  const contextQuery = buildContextQuery(text, recentMessages);
   const memories = rankByQuery(await deps.repo.listMemories(userId), contextQuery, (memory) => memory.content, 5).map((row) => row.item.content);
   const reminders = (await deps.repo.listReminders(userId)).slice(0, 8).map((reminder) => `${reminder.text} (${describeReminder(reminder)})`);
-  const notes = (await deps.repo.listAssets(userId)).slice(0, 5).map(snippet);
+  const notes = rankByQuery(await deps.repo.listAssets(userId), contextQuery, assetText, 5).map((row) => snippet(row.item));
   const history = recentMessages.map((message) => ({
     role: message.role,
     content: message.content,

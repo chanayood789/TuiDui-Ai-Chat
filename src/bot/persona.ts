@@ -183,6 +183,6 @@ ${block(input.memories)}
 เตือนที่ยังเปิดอยู่:
 ${block(input.reminders)}
 
-โน้ตและไฟล์ล่าสุด:
+โน้ตและไฟล์ที่เกี่ยวข้อง:
 ${block(input.notes)}`;
 }
