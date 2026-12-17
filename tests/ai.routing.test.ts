@@ -215,6 +215,10 @@ describe("visible citations", () => {
       { title: "เรื่องบี", url: "https://news.google.com/rss/articles/BBB" },
       { title: "เรื่องซี", url: "https://vertexaisearch.cloud.google.com/grounding-api-redirect/CCC" },
     ]).map((source) => source.title)).toEqual(["เรื่องเอ", "เรื่องบี"]);
+    expect(selectTopSources([
+      { title: "ลิงก์ปลอม", url: "https://trusted.example@evil.example/story" },
+      { title: "ลิงก์จริง", url: "https://good.example/story" },
+    ])).toEqual([{ title: "ลิงก์จริง", url: "https://good.example/story" }]);
     expect(selectTopSources([])).toEqual([]);
     expect(selectTopSources(many, 0)).toEqual([]);
   });
