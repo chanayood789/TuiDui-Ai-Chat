@@ -85,8 +85,11 @@ export const SCHEMA_STATEMENTS: string[] = [
     reminder_id TEXT NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )`,
+  `CREATE INDEX IF NOT EXISTS reminder_deliveries_created_idx ON reminder_deliveries (created_at)`,
   `CREATE TABLE IF NOT EXISTS processed_events (
     event_key TEXT PRIMARY KEY,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )`,
+  `CREATE INDEX IF NOT EXISTS processed_events_created_idx ON processed_events (created_at)`,
+  `CREATE INDEX IF NOT EXISTS backup_runs_updated_idx ON backup_runs (updated_at)`,
 ];
