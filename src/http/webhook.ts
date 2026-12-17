@@ -1,5 +1,5 @@
 import { welcomeText } from "@/src/bot/persona";
-import { handleFile, handleImage, handlePostback, handleText } from "@/src/bot/handle";
+import { handleAudio, handleFile, handleImage, handlePostback, handleText } from "@/src/bot/handle";
 import { handleIncomingSticker } from "@/src/bot/sticker";
 import type { BotDeps } from "@/src/bot/types";
 import { textMessage } from "@/src/line/messages";
@@ -37,6 +37,19 @@ async function messagesFor(event: IncomingEvent, deps: BotDeps): Promise<LineMes
     const content = await deps.line.getMessageContent(event.message.id);
     return handleImage(userId, { messageId: event.message.id, bytes: content.data, contentType: content.contentType }, deps);
   }
+  if (event.type === "message" && event.message?.type === "audio" && event.message.id) {
+    const content = await deps.line.getMessageContent(event.message.id);
+    return handleAudio(
+      userId,
+      {
+        messageId: event.message.id,
+        bytes: content.data,
+        contentType: content.contentType,
+        duration: event.message.duration,
+      },
+      deps,
+    );
+  }
   if (event.type === "message" && event.message?.type === "file" && event.message.id) {
     const content = await deps.line.getMessageContent(event.message.id);
     return handleFile(
@@ -50,7 +63,7 @@ async function messagesFor(event: IncomingEvent, deps: BotDeps): Promise<LineMes
       deps,
     );
   }
-  if (event.type === "message") return [textMessage("ตุ๋ยดุ้ยรับได้เฉพาะข้อความ รูป และไฟล์ครับ")];
+  if (event.type === "message") return [textMessage("ตุ๋ยดุ้ยรับได้เฉพาะข้อความ รูป เสียง และไฟล์ครับ")];
   return null;
 }
 
