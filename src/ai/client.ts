@@ -614,7 +614,7 @@ export function buildExternalSearchQuery(query: string, today = bangkokDateForSe
     const teamScope = hasExplicitWomenSportsIntent(query)
       ? "women's senior first team only; exclude men's teams and youth teams"
       : "men's senior first team only; exclude women's teams, women's competitions, academy and youth teams";
-    return `${query} ${teamScope}; latest completed match result; match date and competition; rank by actual match date, not article publication date; use at least two independent domains; as of ${today}`;
+    return `${query} ${teamScope}; latest sports news; latest completed match result; match date and competition; rank by actual match date, not article publication date; use at least two independent domains; as of ${today}`;
   }
   if (sportsQuery) return `${query} latest sports news and verified event information as of ${today}`;
   if (freshQuery) return `${query} latest verified information and news as of ${today}`;
