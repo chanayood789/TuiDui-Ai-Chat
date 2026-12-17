@@ -286,7 +286,7 @@ async function geminiOnce(input: {
         provider: "gemini",
         model: input.model,
         status: "degraded",
-        keySlot: input.keyIndex + 1,
+        keySlot: input.keyIndex,
         latencyMs: Date.now() - startedAt,
         errorType: isTimeoutError(error) ? "timeout" : "network",
         search: variant.search,
