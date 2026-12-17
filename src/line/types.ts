@@ -119,6 +119,8 @@ export interface LineContent {
 export interface LineGateway {
   reply(replyToken: string, messages: LineMessage[]): Promise<void>;
   push(to: string, messages: LineMessage[]): Promise<void>;
+  /** Push with LINE idempotency; reuse the key for retries of the same payload. */
+  pushWithRetryKey?(to: string, messages: LineMessage[], retryKey: string): Promise<void>;
   getMessageContent(messageId: string): Promise<LineContent>;
   /** Marks the user's 1:1 message read. Must not throw. */
   markAsRead(markAsReadToken: string): Promise<void>;

@@ -618,7 +618,9 @@ export function createPostgresRepository(databaseUrl: string): Repository {
       const result = await pool.query(
         `INSERT INTO reminder_deliveries (delivery_key, reminder_id)
          VALUES ($1, $2)
-         ON CONFLICT (delivery_key) DO NOTHING
+         ON CONFLICT (delivery_key) DO UPDATE
+         SET created_at = NOW()
+         WHERE reminder_deliveries.created_at < NOW() - INTERVAL '10 minutes'
          RETURNING delivery_key`,
         [key, reminderId],
       );

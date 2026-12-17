@@ -36,6 +36,7 @@ export class MemoryRepository implements Repository {
   assets: AssetRecord[] = [];
   pendingImages = new Map<string, PendingImageRecord>();
   deliveries = new Set<string>();
+  deliveryClaims = new Map<string, number>();
   events = new Set<string>();
   private storageLock: Promise<void> = Promise.resolve();
 
@@ -296,13 +297,16 @@ export class MemoryRepository implements Repository {
   }
 
   async claimDelivery(key: string, _reminderId: string): Promise<boolean> {
-    if (this.deliveries.has(key)) return false;
+    const claimedAt = this.deliveryClaims.get(key);
+    if (this.deliveries.has(key) && claimedAt !== undefined && Date.now() - claimedAt < 10 * 60_000) return false;
     this.deliveries.add(key);
+    this.deliveryClaims.set(key, Date.now());
     return true;
   }
 
   async releaseDelivery(key: string): Promise<void> {
     this.deliveries.delete(key);
+    this.deliveryClaims.delete(key);
   }
 
   async claimEvent(key: string): Promise<boolean> {
@@ -319,7 +323,7 @@ export class MemoryRepository implements Repository {
     const reminderIds = new Set(this.reminders.filter((reminder) => reminder.lineUserId === lineUserId).map((reminder) => reminder.id));
     for (const key of [...this.deliveries]) {
       const reminderId = key.split("@")[0];
-      if (reminderId && reminderIds.has(reminderId)) this.deliveries.delete(key);
+      if (reminderId && reminderIds.has(reminderId)) { this.deliveries.delete(key); this.deliveryClaims.delete(key); }
     }
     this.users.delete(lineUserId);
     this.messages = this.messages.filter((message) => message.lineUserId !== lineUserId);

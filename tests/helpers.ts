@@ -18,6 +18,8 @@ export function createFakeLine() {
   const contents = new Map<string, { data: Buffer; contentType: string }>();
   const reads: string[] = [];
   const loadings: Array<{ chatId: string; loadingSeconds: number | undefined }> = [];
+  const acceptedRetryKeys = new Set<string>();
+  const retryKeys: string[] = [];
   return {
     pushed,
     replies,
@@ -27,6 +29,13 @@ export function createFakeLine() {
     async push(to: string, messages: LineMessage[]) {
       pushed.push({ to, messages });
     },
+    async pushWithRetryKey(to: string, messages: LineMessage[], retryKey: string) {
+      retryKeys.push(retryKey);
+      if (acceptedRetryKeys.has(retryKey)) return;
+      acceptedRetryKeys.add(retryKey);
+      pushed.push({ to, messages });
+    },
+    retryKeys,
     async reply(token: string, messages: LineMessage[]) {
       replies.push({ token, messages });
     },

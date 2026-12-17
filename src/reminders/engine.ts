@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Repository } from "@/src/db/repository";
 import type { ReminderPatch, ReminderRecord } from "@/src/db/types";
 import { advanceRecurrence, nextRegularAfter, type ScheduleRule } from "@/src/reminders/schedule";
@@ -13,6 +14,23 @@ export const ACTION_RETRY_DELAYS_MS = [60_000, 5 * 60_000, 15 * 60_000, 30 * 60_
 
 export function deliveryKey(reminder: ReminderRecord): string {
   return `${reminder.id}@${reminder.nextFireAt?.toISOString() ?? "none"}`;
+}
+
+/** Stable UUID for LINE push retry keys. */
+export function deliveryRetryKey(key: string): string {
+  const chars = createHash("sha256").update(key).digest("hex").slice(0, 32).split("");
+  chars[12] = "5";
+  chars[16] = ((Number.parseInt(chars[16]!, 16) & 0x3) | 0x8).toString(16);
+  const hex = chars.join("");
+  return hex.slice(0, 8) + "-" + hex.slice(8, 12) + "-" + hex.slice(12, 16) + "-" + hex.slice(16, 20) + "-" + hex.slice(20);
+}
+
+async function pushReminder(line: LineGateway, to: string, messages: LineMessage[], key: string): Promise<void> {
+  if (line.pushWithRetryKey) {
+    await line.pushWithRetryKey(to, messages, deliveryRetryKey(key));
+    return;
+  }
+  await line.push(to, messages);
 }
 
 function ruleOf(reminder: ReminderRecord): ScheduleRule | null {
@@ -138,6 +156,8 @@ export async function runDueReminders(input: {
     }
 
     try {
+      // Send first with a stable LINE retry key. Advance only after LINE accepts the push.
+      await pushReminder(input.line, reminder.lineUserId, [notice], key);
       const next = afterFire(reminder, input.now);
       await input.repo.updateReminder(reminder.id, {
         ...next,
@@ -145,15 +165,12 @@ export async function runDueReminders(input: {
         actionLastError: null,
         actionResult: null,
       });
-      await input.line.push(reminder.lineUserId, [notice]);
       sent += 1;
     } catch (error) {
       failed += 1;
       await input.repo.updateReminder(reminder.id, {
         ...previous,
-        ...(reminder.action && actionResult
-          ? { actionResult, actionLastError: null, nextFireAt: new Date(input.now.getTime() + 60_000) }
-          : {}),
+        ...(reminder.action && actionResult ? { actionResult, actionLastError: null } : {}),
       });
       await input.repo.releaseDelivery(key);
       console.error("reminder push failed", reminder.id, error instanceof Error ? error.message : error);

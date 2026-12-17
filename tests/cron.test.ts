@@ -101,7 +101,7 @@ describe("cron auth and idempotency", () => {
       dayOfMonth: null,
       urgent: false,
     });
-    ctx.line.push = async () => { throw new Error("LINE unavailable"); };
+    ctx.line.pushWithRetryKey = async () => { throw new Error("LINE unavailable"); };
 
     const response = await cron(ctx, "reminders", "Bearer test-secret");
     expect(response.status).toBe(503);
