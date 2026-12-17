@@ -351,8 +351,8 @@ describe("reminder done and snooze flow", () => {
       urgent: false,
     });
     let searches = 0;
-    const push = ctx.line.push.bind(ctx.line);
-    ctx.line.push = async () => { throw new Error("LINE unavailable"); };
+    const push = ctx.line.pushWithRetryKey!.bind(ctx.line);
+    ctx.line.pushWithRetryKey = async () => { throw new Error("LINE unavailable"); };
     await runDueReminders({
       repo: ctx.repo,
       line: ctx.line,
@@ -361,9 +361,9 @@ describe("reminder done and snooze flow", () => {
     });
     const pending = await ctx.repo.getReminder(reminder.id);
     expect(pending?.actionResult).toBe("verified YouTube link");
-    expect(pending?.nextFireAt?.getTime()).toBe(NOW.getTime() + 60_000);
-    ctx.line.push = push;
-    ctx.setNow(new Date(NOW.getTime() + 60_000));
+    expect(pending?.nextFireAt?.getTime()).toBe(reminder.nextFireAt?.getTime());
+    ctx.line.pushWithRetryKey = push;
+    ctx.setNow(NOW);
     const retried = await runDueReminders({
       repo: ctx.repo,
       line: ctx.line,
@@ -375,6 +375,41 @@ describe("reminder done and snooze flow", () => {
     expect(ctx.line.pushed).toHaveLength(1);
     expect(plain(ctx.line.pushed[0]?.messages ?? [])).toContain("verified YouTube link");
   });
+  it("retries an accepted push with the same LINE retry key if schedule update fails", async () => {
+    const ctx = createTestDeps(NOW);
+    const reminder = await ctx.repo.addReminder({
+      lineUserId: "U1", text: "กินข้าว", nextFireAt: new Date(NOW.getTime() - 1000),
+      recurrence: null, hour: 10, minute: 0, weekday: null, dayOfMonth: null, urgent: false,
+    });
+    const update = ctx.repo.updateReminder.bind(ctx.repo);
+    let failOnce = true;
+    ctx.repo.updateReminder = async (id, patch) => {
+      if (failOnce && patch.lastFiredAt instanceof Date) {
+        failOnce = false;
+        throw new Error("database temporarily unavailable");
+      }
+      return update(id, patch);
+    };
+    const first = await runDueReminders({ repo: ctx.repo, line: ctx.line, now: NOW });
+    expect(first.failed).toBe(1);
+    expect(ctx.line.pushed).toHaveLength(1);
+
+    const second = await runDueReminders({ repo: ctx.repo, line: ctx.line, now: NOW });
+    expect(second.sent).toBe(1);
+    expect(ctx.line.pushed).toHaveLength(1);
+    expect(ctx.line.retryKeys).toHaveLength(2);
+    expect(ctx.line.retryKeys[0]).toBe(ctx.line.retryKeys[1]);
+    expect((await ctx.repo.getReminder(reminder.id))?.nextFireAt).toBeNull();
+  });
+
+  it("reclaims a reminder delivery claim after its worker lease expires", async () => {
+    const ctx = createTestDeps(NOW);
+    expect(await ctx.repo.claimDelivery("rem@time", "rem")).toBe(true);
+    expect(await ctx.repo.claimDelivery("rem@time", "rem")).toBe(false);
+    ctx.repo.deliveryClaims.set("rem@time", Date.now() - 11 * 60_000);
+    expect(await ctx.repo.claimDelivery("rem@time", "rem")).toBe(true);
+  });
+
   it("claims each delivery key only once", async () => {
     const ctx = createTestDeps(NOW);
     expect(await ctx.repo.claimDelivery("rem@time", "rem")).toBe(true);
