@@ -590,9 +590,9 @@ function safeSearchUrl(value: unknown): string {
 
 function cleanSearchText(value: string, maxLength: number): string {
   return value
-    .replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]/g, " ")
-    .replace(/\\r\\n?/g, " ")
-    .replace(/[ \\t]+/g, " ")
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, " ")
+    .replace(/[\r\n]+/g, " ")
+    .replace(/[ \t]+/g, " ")
     .trim()
     .slice(0, maxLength);
 }
@@ -602,7 +602,7 @@ export function normalizeSearchSources(rows: Array<{ title?: unknown; url?: unkn
   const items = rows.flatMap((row) => {
     const title = typeof row.title === "string" ? cleanSearchText(row.title, 240) : "";
     const url = safeSearchUrl(row.url);
-    const highlights = Array.isArray(row.highlights) ? row.highlights.filter((part): part is string => typeof part === "string").join("\\n") : "";
+    const highlights = Array.isArray(row.highlights) ? row.highlights.filter((part): part is string => typeof part === "string").join("\n") : "";
     const rawSummary = typeof row.content === "string" ? row.content : typeof row.description === "string" ? row.description : typeof row.summary === "string" ? row.summary : typeof row.text === "string" ? row.text : highlights;
     const summary = cleanSearchText(rawSummary, 1800);
     const rawDate = typeof row.published_date === "string" ? row.published_date : typeof row.publishedDate === "string" ? row.publishedDate : typeof row.date === "string" ? row.date : "";
@@ -613,10 +613,13 @@ export function normalizeSearchSources(rows: Array<{ title?: unknown; url?: unkn
   }).slice(0, 6);
   return {
     sources: items.map(({ title, url }) => ({ title, url })),
-    context: items.map((item, index) => `[${index + 1}] ${item.title}${item.publishedDate ? `\\nวันที่เผยแพร่ที่เครื่องมือระบุ: ${item.publishedDate}` : ""}\\nURL: ${item.url}\\nเนื้อหา: ${item.summary}`).join("\\n\\n"),
+    context: items.map((item, index) =>
+      "[" + (index + 1) + "] " + item.title +
+      (item.publishedDate ? "\nวันที่เผยแพร่ที่เครื่องมือระบุ: " + item.publishedDate : "") +
+      "\nURL: " + item.url + "\nเนื้อหา: " + item.summary
+    ).join("\n\n"),
   };
 }
-
 async function searchWithTavily(query: string, apiKey: string, fetchImpl: typeof fetch): Promise<ExternalSearchResult | null> {
   if (!apiKey) return null;
   try {
