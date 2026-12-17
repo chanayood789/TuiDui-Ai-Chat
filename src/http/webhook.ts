@@ -5,6 +5,7 @@ import type { BotDeps } from "@/src/bot/types";
 import { textMessage } from "@/src/line/messages";
 import { isValidLineSignature } from "@/src/line/signature";
 import type { IncomingEvent, LineGateway, LineMessage } from "@/src/line/types";
+import { recordOpsEvent } from "@/src/ops/monitor";
 
 export interface WebhookResult {
   status: number;
@@ -76,7 +77,6 @@ async function runChatSignals(event: IncomingEvent, line: LineGateway): Promise<
   if (!userId) return;
   const tasks: Array<Promise<void>> = [];
   const token = readToken(event);
-  // Promise.resolve().then starts both calls even if one throws before returning a promise.
   if (token) tasks.push(Promise.resolve().then(() => line.markAsRead(token)));
   tasks.push(Promise.resolve().then(() => line.startLoadingAnimation(userId)));
   const results = await Promise.allSettled(tasks);
@@ -120,17 +120,23 @@ export async function handleWebhookRequest(input: {
     return { status: 400, body: { ok: false, error: "invalid_json" } };
   }
   const events = Array.isArray(payload.events) ? payload.events : [];
-  let failed = false;
+  const startedAt = Date.now();
+  let failed = 0;
+  let processed = 0;
+  let duplicates = 0;
   for (const event of events) {
     const key = eventKey(event);
     let claimed = false;
     try {
       claimed = await input.deps.repo.claimEvent(key);
-      if (!claimed) continue;
-      // Claim before the read receipt so a retry after a reply does not flash typing again.
+      if (!claimed) {
+        duplicates += 1;
+        continue;
+      }
       await processEvent(event, input.deps);
+      processed += 1;
     } catch (error) {
-      failed = true;
+      failed += 1;
       console.error("webhook event failed", error instanceof Error ? error.message : error);
       if (claimed) {
         try {
@@ -141,9 +147,14 @@ export async function handleWebhookRequest(input: {
       }
     }
   }
+  await recordOpsEvent({
+    kind: "webhook:delivery",
+    status: failed > 0 ? "degraded" : "ok",
+    details: { received: events.length, processed, duplicates, failed, durationMs: Date.now() - startedAt },
+  });
   // A 5xx allows LINE webhook redelivery when webhook redelivery is enabled.
   // Successfully processed events remain claimed, so a batch retry won't replay them.
-  return failed
+  return failed > 0
     ? { status: 503, body: { ok: false, error: "event_processing_failed" } }
     : { status: 200, body: { ok: true } };
 }
