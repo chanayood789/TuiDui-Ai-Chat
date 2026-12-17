@@ -132,6 +132,16 @@ export interface IncomingEvent {
   replyToken?: string;
   timestamp?: number;
   source?: { type?: string; userId?: string };
-  message?: { id?: string; type?: string; text?: string; fileName?: string; markAsReadToken?: string };
+  message?: {
+    id?: string;
+    type?: string;
+    text?: string;
+    fileName?: string;
+    markAsReadToken?: string;
+    packageId?: string;
+    stickerId?: string;
+    stickerResourceType?: string;
+    keywords?: string[];
+  };
   postback?: { data?: string };
 }
