@@ -527,7 +527,7 @@ export async function handleAudio(
 
   try {
     const transcript = (await deps.ai.transcribeAudio({
-      mimeType: contentType.startsWith("audio/") ? input.contentType : "audio/mp4",
+      mimeType: contentType.startsWith("audio/") ? contentType : "audio/mp4",
       bytes: input.bytes,
     })).trim().slice(0, 4000);
     if (!transcript) return [textMessage("ฟังเสียงนี้ไม่ชัดครับ ลองอัดเสียงใหม่หรือพิมพ์ข้อความแทนได้เลย")];
