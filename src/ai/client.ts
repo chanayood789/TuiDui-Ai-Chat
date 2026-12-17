@@ -823,7 +823,7 @@ async function verifiedExternalReply(input: {
       return !isSportsResultsQuery(input.query) ||
         sourceDirectlySupportsSportsScore(source, input.external.context, input.query, input.answer);
     });
-    const citedAnswer = withCitations(input.answer, verifiedSources);
+    const citedAnswer = withCitations(stripTrailingEvidenceNote(input.answer), verifiedSources);
     if (isSportsResultsQuery(input.query)) {
       const menScope = !hasExplicitWomenSportsIntent(input.query);
       if (menScope && isNonMenSportsEvidence(input.answer)) {
