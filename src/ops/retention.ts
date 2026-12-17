@@ -64,7 +64,7 @@ export async function runDatabaseRetentionCleanup(databaseUrl: string): Promise<
   await recordOpsEvent({
     kind: "db:retention",
     status: "ok",
-    details: result,
+    details: { ...result },
   });
   return result;
 }
