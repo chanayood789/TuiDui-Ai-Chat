@@ -275,6 +275,7 @@ export function parsePostback(data: string): { action: string; id?: string } {
 export function messagePlainText(message: LineMessage): string {
   if (message.type === "text") return message.text;
   if (message.type === "flex") return message.altText;
+  if (message.type === "sticker") return "สติกเกอร์";
   return message.template.text;
 }
 

@@ -4,6 +4,7 @@ import { MIN_EXTRACTED_TEXT } from "@/src/ai/client";
 import { readDocument } from "@/src/files/extract";
 import { messagePlainText, textMessage, textWithPostbacks, wipeConfirmMessage } from "@/src/line/messages";
 import type { LineMessage } from "@/src/line/types";
+import { optionalConversationSticker } from "@/src/line/stickers";
 import { consumePendingImageText, isImageAction, runImageAction, stageIncomingImage } from "@/src/bot/image-pending";
 import { detectIntent, type Intent } from "@/src/bot/intent";
 import { replyHelp, replyProMenu, replyReminderMenu, replySearchMenu, replySettings, replyToday, replyVault } from "@/src/bot/menus";
@@ -402,6 +403,9 @@ export async function handleText(userId: string, rawText: string, deps: BotDeps)
     if (pending) await deps.repo.setPending(userId, null);
     messages = await routeText(userId, text, deps);
   }
+
+  const sticker = optionalConversationSticker(text);
+  if (sticker && messages.length === 1 && messages[0]?.type === "text") messages.push(sticker);
 
   await remember(deps, userId, text, messages);
   return messages;
