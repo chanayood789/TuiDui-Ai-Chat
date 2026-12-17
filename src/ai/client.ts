@@ -803,7 +803,7 @@ async function verifiedExternalReply(input: {
       });
     }
     const json = /\{[\s\S]*\}/.exec(raw)?.[0];
-    if (!json) return input.answer + "\n\nหมายเหตุ: ระบบตรวจสอบแหล่งอ้างอิงอัตโนมัติไม่สำเร็จ คำตอบนี้เป็นข้อมูลเบื้องต้น โปรดตรวจสอบก่อนนำไปใช้อ้างอิงครับ";
+    if (!json) return EVIDENCE_UNVERIFIED_MESSAGE;
     const parsed = JSON.parse(json) as {
       verdict?: unknown;
       approvedSourceUrls?: unknown;
@@ -813,7 +813,7 @@ async function verifiedExternalReply(input: {
       !["supported", "partial", "insufficient"].includes(String(parsed.verdict)) ||
       !Array.isArray(parsed.approvedSourceUrls) ||
       !Array.isArray(parsed.unsupportedClaims)
-    ) return input.answer + "\n\nหมายเหตุ: ระบบตรวจสอบแหล่งอ้างอิงอัตโนมัติไม่สำเร็จ คำตอบนี้เป็นข้อมูลเบื้องต้น โปรดตรวจสอบก่อนนำไปใช้อ้างอิงครับ";
+    ) return EVIDENCE_UNVERIFIED_MESSAGE;
     const allowed = new Set(input.external.sources.map((source) => source.url));
     const approved = new Set(
       parsed.approvedSourceUrls.filter((url): url is string => typeof url === "string" && allowed.has(url)),
@@ -842,7 +842,7 @@ async function verifiedExternalReply(input: {
     return stripTrailingEvidenceNote(citedAnswer);
   } catch (error) {
     console.warn("External evidence verification failed; returning an explicitly unverified draft", error instanceof Error ? error.message : "unknown error");
-    return input.answer + "\n\nหมายเหตุ: ระบบตรวจสอบแหล่งอ้างอิงอัตโนมัติไม่สำเร็จ คำตอบนี้เป็นข้อมูลเบื้องต้น โปรดตรวจสอบก่อนนำไปใช้อ้างอิงครับ";
+    return EVIDENCE_UNVERIFIED_MESSAGE;
   }
 }
 
