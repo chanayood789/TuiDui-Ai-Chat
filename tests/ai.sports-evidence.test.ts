@@ -19,7 +19,7 @@ describe("sports result evidence scope", () => {
   it("uses women's first-team scope only when the user explicitly asks for it", () => {
     const query = buildExternalSearchQuery("Man City Women latest result", "2026-12-17");
     expect(query).toContain("women's senior first team only");
-    expect(query).not.toContain("men's senior first team only");
+    expect(query).not.toMatch(/(?:^| )men's senior first team only/);
   });
 
   it("recognizes women's and youth-team evidence as out of scope for default men's queries", () => {
