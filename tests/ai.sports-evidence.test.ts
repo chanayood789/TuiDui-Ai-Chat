@@ -67,10 +67,10 @@ describe("sports result evidence scope", () => {
     const query = "ผลบอลแมนซิตี้ล่าสุด";
     const answer = "แมนซิตี้ชนะเบรดฟอร์ด 5-0 เมื่อวันที่ 15 ธันวาคม";
     const context = [
-      "[1] City fight back twice in six-goal thriller\\nURL: https://www.mancity.com/news/mens-team/chelsea\\nเนื้อหา: Manchester City drew 3-3 with Chelsea on 12 December.",
-      "[2] Manchester City results\\nURL: https://www.premierleague.com/en/clubs/43/results/overview\\nเนื้อหา: Manchester City fixtures and results.",
-      "[3] Manchester City beat Bradford City\\nURL: https://www.bbc.com/sport/football/bradford-city-man-city\\nเนื้อหา: Manchester City beat Bradford City 5-0 on 15 December.",
-    ].join("\\n\\n");
+      "[1] City fight back twice in six-goal thriller\nURL: https://www.mancity.com/news/mens-team/chelsea\nเนื้อหา: Manchester City drew 3-3 with Chelsea on 12 December.",
+      "[2] Manchester City results\nURL: https://www.premierleague.com/en/clubs/43/results/overview\nเนื้อหา: Manchester City fixtures and results.",
+      "[3] Manchester City beat Bradford City\nURL: https://www.bbc.com/sport/football/bradford-city-man-city\nเนื้อหา: Manchester City beat Bradford City 5-0 on 15 December.",
+    ].join("\n\n");
     const sources = [
       { title: "City fight back twice", url: "https://www.mancity.com/news/mens-team/chelsea" },
       { title: "Manchester City results", url: "https://www.premierleague.com/en/clubs/43/results/overview" },
@@ -84,7 +84,7 @@ describe("sports result evidence scope", () => {
 
   it("accepts a score written from the opponent's home-team perspective", () => {
     const source = { title: "Bradford 0-5 Manchester City", url: "https://www.bbc.com/sport/football/bradford-city-man-city" };
-    const context = "[1] Bradford 0-5 Manchester City\\nURL: https://www.bbc.com/sport/football/bradford-city-man-city\\nเนื้อหา: Bradford City 0-5 Manchester City.";
+    const context = "[1] Bradford 0-5 Manchester City\nURL: https://www.bbc.com/sport/football/bradford-city-man-city\nเนื้อหา: Bradford City 0-5 Manchester City.";
     expect(sourceDirectlySupportsSportsScore(source, context, "ผลบอลแมนซิตี้ล่าสุด", "แมนซิตี้ชนะ 5-0")).toBe(true);
   });
 
