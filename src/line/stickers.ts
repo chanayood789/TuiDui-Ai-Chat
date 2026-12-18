@@ -13,15 +13,15 @@ const STICKER_VARIANTS = [STICKERS.ok, STICKERS.laugh, STICKERS.thanks, STICKERS
 export function requestedConversationStickers(text: string, context = ""): LineStickerMessage[] | null {
   const value = text.trim();
   if (!value || /(?:ไม่ต้อง|อย่า|ห้าม)\s*(?:ส่ง)?สติกเกอร์/u.test(value)) return null;
-  const contextualSticker = /стикเกอร์/u.test(value) || /стикเกอร์/u.test(context);
-  const asksForSticker = /(?:ส่ง|ขอ|เอา|ลองส่ง)\\s*(?:สติกเกอร์)?|สติกเกอร์\\s*(?:ให้หน่อย|ให้กู|ให้ฉัน|ให้ผม)/u.test(value);
+  const contextualSticker = /สติกเกอร์/u.test(value) || /สติกเกอร์/u.test(context);
+  const asksForSticker = /(?:ส่ง|ขอ|เอา|ลองส่ง)\s*(?:สติกเกอร์)?|สติกเกอร์\s*(?:ให้หน่อย|ให้กู|ให้ฉัน|ให้ผม)/u.test(value);
   const assistantPromisedSticker = /(?:ส่งสติกเกอร์จริง|สติกเกอร์ LINE จริงกลับ|ส่ง.{0,24}สติกเกอร์)/u.test(context);
   const complainsNoSticker = /(?:ไหนวะ|ไหนอะ|ไหนอ่ะ|มีแต่ข้อความ|ยังไม่เห็นสติกเกอร์|ไม่เห็นสติกเกอร์)/u.test(value);
   if (contextualSticker && complainsNoSticker && assistantPromisedSticker) {
     return [{ type: "sticker", ...STICKERS.ok }];
   }
   if (!contextualSticker || !asksForSticker) return null;
-  const numberMatch = value.match(/(?:สัก|ซัก|ประมาณ)?\\s*(5|4|3|2|1|ห้า|สี่|สาม|สอง|หนึ่ง)\\s*(?:อัน|ตัว|แบบ)/u);
+  const numberMatch = value.match(/(?:สัก|ซัก|ประมาณ)?\s*(5|4|3|2|1|ห้า|สี่|สาม|สอง|หนึ่ง)\s*(?:อัน|ตัว|แบบ)/u);
   if (!numberMatch) return [{ type: "sticker", ...STICKERS.ok }];
   const countByWord: Record<string, number> = { หนึ่ง: 1, สอง: 2, สาม: 3, สี่: 4, ห้า: 5 };
   const requested = Number(numberMatch[1]) || countByWord[numberMatch[1]!] || 1;
