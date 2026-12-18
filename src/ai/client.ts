@@ -227,7 +227,11 @@ function geminiBody(input: {
       chat: input.chat,
     }),
   };
-  if (!hydrogen) {
+  if (hydrogen) {
+    // Gemini 4 Hydrogen (and configured Gemini 4 deep models) use thinkingLevel,
+    // never thinkingBudget. XHIGH is the deepest supported level for Hydrogen.
+    generationConfig.thinkingConfig = { thinkingLevel: "XHIGH" };
+  } else {
     generationConfig.temperature = input.temperature;
     if (input.thinking) generationConfig.thinkingConfig = { thinkingBudget: 0 };
   }
