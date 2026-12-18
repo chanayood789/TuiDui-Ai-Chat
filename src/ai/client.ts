@@ -1168,9 +1168,7 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
 
     if (provider === "gemini" && deep && config.aiHeliumModel) {
       const keys = resolveGeminiApiKeys(config);
-      if (keys.length < 2) {
-        throw new Error("Gemini Hydrogen + Helium requires two configured Gemini API keys");
-      }
+      if (keys.length >= 2) {
       const [hydrogen, helium] = await Promise.allSettled([
         geminiOnce({
           apiKey: keys[0]!,
@@ -1225,6 +1223,7 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
         "【Gemini Helium】",
         heliumText,
       ].join("\n");
+      }
     }
 
     if (provider === "gemini") {
