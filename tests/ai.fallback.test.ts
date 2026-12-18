@@ -123,7 +123,7 @@ describe("gemini fallback and search", () => {
     const config = bodies[0]?.generationConfig as Record<string, unknown>;
     expect(config.maxOutputTokens).toBe(2048);
     expect(config.temperature).toBeUndefined();
-    expect(config.thinkingConfig).toBeUndefined();
+    expect(config.thinkingConfig).toEqual({ thinkingLevel: "XHIGH" });
     expect(bodies[0]?.tools).toBeUndefined();
     expect(answer).toContain("วิเคราะห์ให้แล้วค่ะ");
     expect(answer.trim().endsWith("⚡ Gemini 4 Hydrogen")).toBe(true);
