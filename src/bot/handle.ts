@@ -366,6 +366,10 @@ async function applyPick(deps: BotDeps, userId: string, pending: Extract<Pending
 }
 
 async function routeText(userId: string, text: string, deps: BotDeps): Promise<LineMessage[]> {
+  // Handle sticker requests and sticker-related follow-ups before AI/search routing.
+  const recent = await deps.repo.recentMessages(userId, 8);
+  const stickerReply = requestedConversationStickers(text, recent.map((message) => message.content).join("\\n"));
+  if (stickerReply) return stickerReply;
   const imageMessages = await consumePendingImageText(userId, text, deps);
   if (imageMessages) return imageMessages;
   return dispatch(userId, text, detectIntent(text, deps.now()), deps);
