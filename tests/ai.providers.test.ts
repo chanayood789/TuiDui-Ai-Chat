@@ -32,6 +32,39 @@ describe("Groq and Typhoon provider failover", () => {
     expect(calls.some((url) => url.includes("api.opentyphoon.ai/v1/chat/completions"))).toBe(true);
   });
 
+  it("runs Hydrogen and configured Helium independently for deep Gemini chat", async () => {
+    const calls: Array<{ url: string; body: Record<string, unknown>; key: string }> = [];
+    const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      calls.push({ url: String(url), body, key: new Headers(init?.headers).get("x-goog-api-key") ?? "" });
+      const model = String(url).includes("gemini-helium-medium") ? "Helium answer" : "Hydrogen answer";
+      return response({ candidates: [{ content: { parts: [{ text: model }] } }] });
+    });
+    const config = loadConfig({
+      AI_PROVIDER: "gemini",
+      GEMINI_API_KEY: "hydrogen-test-key",
+      GEMINI_API_KEY2: "helium-test-key",
+      GEMINI_HELIUM_MODEL: "gemini-helium-medium",
+    });
+    const ai = createAiClient(config, fetchImpl as typeof fetch);
+    const answer = await ai.chat({
+      system: "ตอบภาษาไทย",
+      history: [],
+      user: "ช่วยวิเคราะห์สถาปัตยกรรมระบบนี้อย่างละเอียด",
+      aiMode: "deep",
+    });
+    expect(answer).toContain("【Gemini Hydrogen】");
+    expect(answer).toContain("Hydrogen answer");
+    expect(answer).toContain("【Gemini Helium】");
+    expect(answer).toContain("Helium answer");
+    expect(calls).toHaveLength(2);
+    expect(calls.map((call) => call.key).sort()).toEqual(["helium-test-key", "hydrogen-test-key"]);
+    for (const call of calls) {
+      const generationConfig = call.body.generationConfig as Record<string, unknown>;
+      expect(generationConfig.thinkingConfig).toEqual({ thinkingLevel: "XHIGH" });
+    }
+  });
+
   it("uses Typhoon when Gemini is not configured", async () => {
     const fetchImpl = vi.fn(async (url: string) => {
       expect(String(url)).toContain("api.opentyphoon.ai/v1/chat/completions");
