@@ -219,6 +219,7 @@ function geminiBody(input: {
   search: boolean;
   deep?: boolean;
   chat?: boolean;
+  thinkingLevel?: "XHIGH";
 }): Record<string, unknown> {
   const hydrogen = isHydrogenModel(input.model, input.smartModel);
   const generationConfig: Record<string, unknown> = {
@@ -227,10 +228,9 @@ function geminiBody(input: {
       chat: input.chat,
     }),
   };
-  if (hydrogen) {
-    // Gemini 4 Hydrogen (and configured Gemini 4 deep models) use thinkingLevel,
-    // never thinkingBudget. XHIGH is the deepest supported level for Hydrogen.
-    generationConfig.thinkingConfig = { thinkingLevel: "XHIGH" };
+  if (hydrogen || input.thinkingLevel) {
+    // Gemini 4 uses thinkingLevel, never thinkingBudget.
+    generationConfig.thinkingConfig = { thinkingLevel: input.thinkingLevel ?? "XHIGH" };
   } else {
     generationConfig.temperature = input.temperature;
     if (input.thinking) generationConfig.thinkingConfig = { thinkingBudget: 0 };
@@ -255,12 +255,13 @@ async function geminiOnce(input: {
   search: boolean;
   deep?: boolean;
   chat?: boolean;
+  thinkingLevel?: "XHIGH";
   fetchImpl: typeof fetch;
   timeoutMs?: number;
 }): Promise<{ text: string; raw: unknown; search: boolean }> {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(input.model)}:generateContent`;
   const hydrogen = isHydrogenModel(input.model, input.smartModel);
-  const variants = hydrogen
+  const variants = hydrogen || input.thinkingLevel
     ? [{ thinking: false, search: input.search }]
     : [
         { thinking: true, search: input.search },
@@ -289,6 +290,7 @@ async function geminiOnce(input: {
             search: variant.search,
             deep: input.deep,
             chat: input.chat,
+            thinkingLevel: input.thinkingLevel,
           }),
         ),
         signal: AbortSignal.timeout(timeout),
@@ -1162,6 +1164,67 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
           }
         }
       }
+    }
+
+    if (provider === "gemini" && deep && config.aiHeliumModel) {
+      const keys = resolveGeminiApiKeys(config);
+      if (keys.length < 2) {
+        throw new Error("Gemini Hydrogen + Helium requires two configured Gemini API keys");
+      }
+      const [hydrogen, helium] = await Promise.allSettled([
+        geminiOnce({
+          apiKey: keys[0]!,
+          keyIndex: 1,
+          model: "gemini-4-hydrogen",
+          smartModel: "gemini-4-hydrogen",
+          system: input.system,
+          parts,
+          maxOutputTokens: config.aiMaxOutputTokens,
+          temperature: 0.7,
+          search: false,
+          deep: true,
+          chat: true,
+          thinkingLevel: "XHIGH",
+          fetchImpl,
+        }),
+        geminiOnce({
+          apiKey: keys[1]!,
+          keyIndex: 2,
+          model: config.aiHeliumModel,
+          smartModel: config.aiHeliumModel,
+          system: input.system,
+          parts,
+          maxOutputTokens: config.aiMaxOutputTokens,
+          temperature: 0.7,
+          search: false,
+          deep: true,
+          chat: true,
+          thinkingLevel: "XHIGH",
+          fetchImpl,
+        }),
+      ]);
+      const hydrogenText = hydrogen.status === "fulfilled"
+        ? hydrogen.value.text
+        : "Hydrogen ตอบไม่ได้ในครั้งนี้";
+      const heliumText = helium.status === "fulfilled"
+        ? helium.value.text
+        : "Helium ตอบไม่ได้ในครั้งนี้";
+      if (hydrogen.status === "fulfilled") {
+        logAi({ provider: "gemini", model: "gemini-4-hydrogen", fallback: false, search: false, searchSource: "none", keyIndex: 1 });
+      }
+      if (helium.status === "fulfilled") {
+        logAi({ provider: "gemini", model: config.aiHeliumModel, fallback: false, search: false, searchSource: "none", keyIndex: 2 });
+      }
+      if (hydrogen.status === "rejected" && helium.status === "rejected") {
+        throw hydrogen.reason;
+      }
+      return [
+        "【Gemini Hydrogen】",
+        hydrogenText,
+        "",
+        "【Gemini Helium】",
+        heliumText,
+      ].join("\\n");
     }
 
     if (provider === "gemini") {
