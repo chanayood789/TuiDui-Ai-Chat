@@ -1224,7 +1224,7 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
         "",
         "【Gemini Helium】",
         heliumText,
-      ].join("\\n");
+      ].join("\n");
     }
 
     if (provider === "gemini") {
