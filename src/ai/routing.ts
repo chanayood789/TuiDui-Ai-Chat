@@ -148,12 +148,13 @@ const CREATIVE_OR_TRANSFORM_REQUEST =
   /^(?:ช่วย)?\s*(?:แต่ง|เขียน|ร่าง|ปรับคำ|เรียบเรียง|แปล|สรุปข้อความ|สรุปไฟล์|สรุปเอกสาร|ย่อข้อความ|แก้ไวยากรณ์|ตรวจคำผิด|คิดแคปชั่น|คิดชื่อ|สร้างเรื่อง|แต่งเรื่อง|เขียนกลอน|เขียนนิยาย)\b/i;
 
 const ANALYSIS_ONLY_REQUEST = /^(?:ช่วย)?\s*(?:วิเคราะห์|ประเมิน|ตรวจสอบ|อธิบาย)/i;
+const STICKER_FOLLOWUP_CHAT = /(?:ไหนวะ|ไหนอะ|ไหนอ่ะ|มีแต่ข้อความ|ยังไม่เห็นสติกเกอร์|ไม่เห็นสติกเกอร์)/u;
 const PERSONAL_CHAT_REQUEST =
   /^(?:(?:มึง|คุณ|เธอ|นาย|แก|เรา|ตุ๋ยดุ้ย)\s*)?(?:ชื่อ(?:อะไร|ว่าอะไร|เล่นอะไร)|เป็นใคร|คือใคร|จำฉันได้ไหม|จำเราได้ไหม)(?:\s*(?:วะ|เหรอ|หรอ|ครับ|คะ|ไหม|มั้ย))?[?？.!！\s]*$/i;
 
 export function wantsWebSearch(text: string): boolean {
   const value = text.trim();
-  if (!value || NON_RESEARCH_REQUEST.test(value) || CREATIVE_OR_TRANSFORM_REQUEST.test(value) || PERSONAL_CHAT_REQUEST.test(value)) return false;
+  if (!value || NON_RESEARCH_REQUEST.test(value) || CREATIVE_OR_TRANSFORM_REQUEST.test(value) || PERSONAL_CHAT_REQUEST.test(value) || STICKER_FOLLOWUP_CHAT.test(value)) return false;
   // Sticker requests are social chat actions, not factual research requests.
   if (/(?:ส่ง|ขอ|เอา)\s*สติกเกอร์|สติกเกอร์\s*(?:ให้หน่อย|ให้กู|ให้ฉัน|ให้ผม)/u.test(value)) return false;
   if (ANALYSIS_ONLY_REQUEST.test(value) && !wantsLiveInfo(value) && !EXPLICIT_SEARCH.test(value)) return false;
