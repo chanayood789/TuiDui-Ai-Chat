@@ -228,8 +228,8 @@ function geminiBody(input: {
       chat: input.chat,
     }),
   };
-  if (hydrogen || input.thinkingLevel) {
-    // Gemini 4 uses thinkingLevel, never thinkingBudget.
+  if (input.thinkingLevel || (hydrogen && input.deep)) {
+    // Gemini 4 deep requests use thinkingLevel, never thinkingBudget.
     generationConfig.thinkingConfig = { thinkingLevel: input.thinkingLevel ?? "XHIGH" };
   } else {
     generationConfig.temperature = input.temperature;
