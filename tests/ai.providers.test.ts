@@ -37,7 +37,7 @@ describe("Groq and Typhoon provider failover", () => {
     const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
       calls.push({ url: String(url), body, key: new Headers(init?.headers).get("x-goog-api-key") ?? "" });
-      const model = String(url).includes("gemini-helium-medium") ? "Helium answer" : "Hydrogen answer";
+      const model = String(url).includes("gemini-helium") ? "Helium answer" : "Hydrogen answer";
       return response({ candidates: [{ content: { parts: [{ text: model }] } }] });
     });
     const config = loadConfig({
