@@ -2,7 +2,8 @@ import { isAmbiguous, rankByQuery } from "@/src/search/thai";
 import type { AssetKind, AssetRecord, MemoryRecord, PendingAction } from "@/src/db/types";
 import { MIN_EXTRACTED_TEXT } from "@/src/ai/client";
 import { readDocument } from "@/src/files/extract";
-import { messagePlainText, textMessage, textWithPostbacks, wipeConfirmMessage } from "@/src/line/messages";
+import { linkCard, messagePlainText, textMessage, textWithPostbacks, wipeConfirmMessage } from "@/src/line/messages";
+import { generateAndStoreImage } from "@/src/image-generation/client";
 import type { LineMessage } from "@/src/line/types";
 import { optionalConversationSticker, requestedConversationStickers } from "@/src/line/stickers";
 import { consumePendingImageText, isImageAction, runImageAction, stageIncomingImage } from "@/src/bot/image-pending";
@@ -372,6 +373,22 @@ async function routeText(userId: string, text: string, deps: BotDeps): Promise<L
   if (stickerReply) return stickerReply;
   const imageMessages = await consumePendingImageText(userId, text, deps);
   if (imageMessages) return imageMessages;
+
+  const imageCommand = /^(?:ช่วย)?(?:สร้าง|วาด|ออกแบบ)(?:รูปภาพ|รูป|ภาพ)(?:ให้หน่อย)?\s*[:：]?\s*(.*)$/u.exec(text.trim());
+  if (imageCommand) {
+    const prompt = (imageCommand[1] ?? "").trim();
+    if (!prompt) return [textMessage("บอกลักษณะรูปที่อยากให้สร้างเพิ่มอีกนิด เช่น สร้างรูปแมวใส่ชุดนักบินอวกาศ")];
+    try {
+      const url = await generateAndStoreImage(deps.config, deps.files, { userId, prompt });
+      return [
+        textMessage("สร้างรูปให้แล้วครับ"),
+        linkCard({ altText: "ภาพที่สร้างด้วย TuiDui AI", title: "ภาพที่สร้างแล้ว", body: prompt.slice(0, 240), label: "เปิดรูป", url }),
+      ];
+    } catch (error) {
+      console.error("image generation failed", error instanceof Error ? error.message : "unknown");
+      return [textMessage("ตอนนี้สร้างรูปไม่สำเร็จครับ ตรวจสอบการตั้งค่า Worker หรือโควตาฟรีแล้วลองใหม่ได้ครับ")];
+    }
+  }
   return dispatch(userId, text, detectIntent(text, deps.now()), deps);
 }
 
