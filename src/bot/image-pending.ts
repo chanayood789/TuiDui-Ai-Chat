@@ -1,6 +1,7 @@
 import type { BotDeps } from "@/src/bot/types";
 import type { PendingImageRecord, TalkTone } from "@/src/db/types";
-import { textMessage, textWithPostbacks } from "@/src/line/messages";
+import { linkCard, textMessage, textWithPostbacks } from "@/src/line/messages";
+import { generateAndStoreImage } from "@/src/image-generation/client";
 import type { LineMessage } from "@/src/line/types";
 import { enforceMaleVoice, voiced } from "@/src/bot/persona";
 import { detectIntent } from "@/src/bot/intent";
@@ -10,8 +11,8 @@ import { normalizeUtterance, parseReminder, type ParseReminderResult } from "@/s
 export const IMAGE_FOLLOWUP_MS = 10 * 60 * 1000;
 const MAX_IMAGE_BYTES = 4_500_000;
 
-export type ImageAction = "img_save" | "img_analyze" | "img_remind" | "img_dismiss";
-export type ImageFollowUp = "save" | "analyze" | "remind" | "dismiss";
+export type ImageAction = "img_save" | "img_analyze" | "img_remind" | "img_dismiss" | "img_edit";
+export type ImageFollowUp = "save" | "analyze" | "remind" | "dismiss" | "edit";
 
 const SAVE = new Set([
   "เก็บไว้ในคลัง",
@@ -87,7 +88,7 @@ export function imagePostbackData(action: ImageAction, messageId: string): strin
 }
 
 export function isImageAction(value: string): value is ImageAction {
-  return value === "img_save" || value === "img_analyze" || value === "img_remind" || value === "img_dismiss";
+  return value === "img_save" || value === "img_analyze" || value === "img_remind" || value === "img_dismiss" || value === "img_edit";
 }
 
 function safeMessageId(value: string | undefined): string | null {
@@ -121,6 +122,7 @@ export function classifyImageFollowUp(raw: string): ImageFollowUp | null {
     SAVE.has(key) ||
     /^(?!.*(?:ไม่เก็บ|ไม่บันทึก|ไม่เอา|อย่า)).*(?:(?:เก็บ|บันทึก|เซฟ).*(?:รูป|ภาพ|คลัง|ทั้งหมด|ทุก(?:รูป|ภาพ)?)|(?:รูป|ภาพ).*(?:เข้าคลัง|ไว้ในคลัง)|เก็บทั้งหมด|เก็บทุกรูป|เก็บทุกภาพ)$/u.test(key)
   ) return "save";
+  if (key.length <= 500 && /(แก้รูป|แต่งรูป|ปรับรูป|แก้ภาพ|แต่งภาพ|ปรับภาพ|เปลี่ยนพื้นหลัง|ลบคน|ลบวัตถุ|เพิ่ม.*ในรูป|เพิ่ม.*ในภาพ|editimage|editthisimage)/iu.test(key)) return "edit";
   if (BARE_ANALYZE.has(key)) return "analyze";
   if (key.length <= 160 && IMAGE_FACT_LOOKUP_PATTERN.test(key)) return "analyze";
   if (key.length <= 160 && /รูปนี้|ภาพนี้|ในรูป|ในภาพ|ข้อความในรูป|ข้อความในภาพ/.test(key)) return "analyze";
@@ -373,6 +375,27 @@ export async function runImageAction(input: {
     return [textMessage(`${lead}\\n${enforceMaleVoice(summary, tone)}`)];
   }
 
+  if (input.action === "img_edit") {
+    const instruction = input.instruction?.trim() ?? "";
+    if (!instruction) return [textMessage("บอกหน่อยว่าอยากแก้รูปตรงไหน เช่น เปลี่ยนพื้นหลังเป็นทะเล")];
+    try {
+      const url = await generateAndStoreImage(input.deps.config, input.deps.files, {
+        userId: input.userId,
+        prompt: instruction,
+        image: { bytes: loaded.bytes, mimeType: loaded.contentType || "image/jpeg" },
+      });
+      await input.deps.repo.clearPendingImage(input.userId, messageId);
+      if (pending.blobPathname) await input.deps.files.remove?.(pending.blobPathname);
+      return [
+        textMessage("แก้รูปให้แล้วครับ"),
+        linkCard({ altText: "ภาพที่แก้ไขด้วย TuiDui AI", title: "ภาพที่แก้ไขแล้ว", body: instruction.slice(0, 240), label: "เปิดรูป", url }),
+      ];
+    } catch (error) {
+      console.error("image edit failed", error instanceof Error ? error.message : "unknown");
+      return [textMessage("แก้รูปไม่สำเร็จครับ ลองใช้รูปที่เล็กลงหรือเช็กโควตาฟรีของ Worker แล้วลองใหม่ได้ครับ")];
+    }
+  }
+
   if (input.action === "img_remind") {
     return remindFromImage(input.deps, input.userId, pending.lineMessageId, loaded, tone);
   }
@@ -587,7 +610,7 @@ export async function consumePendingImageText(userId: string, text: string, deps
 
   if (follow) {
     const action: ImageAction =
-      follow === "save" ? "img_save" : follow === "analyze" ? "img_analyze" : follow === "remind" ? "img_remind" : "img_dismiss";
+      follow === "save" ? "img_save" : follow === "analyze" ? "img_analyze" : follow === "remind" ? "img_remind" : follow === "edit" ? "img_edit" : "img_dismiss";
     if (follow === "save" && active.length > 0) {
       const requestedCount = requestedImageCount(text, active.length);
       const selected = active.slice(0, requestedCount);
