@@ -50,7 +50,7 @@ describe("Cloudflare image worker client", () => {
       },
       async remove() { return true; },
     };
-    const url = await generateAndStoreImage(config, files, { userId: "U1", prompt: "a blue cat" });
+    const url = await generateAndStoreImage(config, files, { userId: "U1", prompt: "a blue cat" }, async () => new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "image/png" } }));
     expect(url).toBe("https://files.example/image.png");
     expect(saved?.userId).toBe("U1");
     expect(saved?.contentType).toBe("image/png");
