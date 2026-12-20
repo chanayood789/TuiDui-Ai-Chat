@@ -41,10 +41,11 @@ async function authorized(request: Request, rawBody: string, secret: string): Pr
     false,
     ["verify"],
   );
+  const signatureBuffer = signature.buffer.slice(signature.byteOffset, signature.byteOffset + signature.byteLength) as ArrayBuffer;
   return crypto.subtle.verify(
     "HMAC",
     key,
-    signature,
+    signatureBuffer,
     new TextEncoder().encode(timestamp + "." + rawBody),
   );
 }
