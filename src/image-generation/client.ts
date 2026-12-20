@@ -74,8 +74,9 @@ export async function generateAndStoreImage(
   config: Pick<AppConfig, "imageWorkerUrl" | "imageWorkerSecret">,
   files: FileStore,
   input: ImageGenerationInput,
+  fetchImpl: typeof fetch = fetch,
 ): Promise<string> {
-  const bytes = await generateImage(config, input);
+  const bytes = await generateImage(config, input, fetchImpl);
   const stored = await files.save({
     userId: input.userId,
     filename: "generated-" + Date.now() + ".png",
