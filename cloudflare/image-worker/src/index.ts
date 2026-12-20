@@ -104,7 +104,7 @@ export default {
       const mimeType = typeof input.mimeType === "string" && /^image\/(jpeg|png|webp)$/.test(input.mimeType)
         ? input.mimeType
         : "image/jpeg";
-      form.append("input_image_0", new Blob([bytes], { type: mimeType }), "reference-image");
+      form.append("input_image_0", new Blob([new Uint8Array(bytes).buffer as ArrayBuffer], { type: mimeType }), "reference-image");
     }
 
     try {
@@ -120,7 +120,7 @@ export default {
       }
       const image = decodeBase64(result.image);
       if (!image?.byteLength) return json({ error: "model_returned_invalid_image" }, 502);
-      return new Response(image, {
+      return new Response(image.buffer.slice(image.byteOffset, image.byteOffset + image.byteLength) as ArrayBuffer, {
         headers: {
           "content-type": "image/png",
           "cache-control": "no-store",
