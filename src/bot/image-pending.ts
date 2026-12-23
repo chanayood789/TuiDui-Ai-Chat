@@ -1,7 +1,12 @@
 import type { BotDeps } from "@/src/bot/types";
 import type { PendingImageRecord, TalkTone } from "@/src/db/types";
 import { linkCard, textMessage, textWithPostbacks } from "@/src/line/messages";
-import { generateAndStoreImage } from "@/src/image-generation/client";
+import {
+  ImageGenerationError,
+  ImagePreparationError,
+  generateAndStoreImage,
+  isImageWorkerConfigured,
+} from "@/src/image-generation/client";
 import type { LineMessage } from "@/src/line/types";
 import { enforceMaleVoice, voiced } from "@/src/bot/persona";
 import { detectIntent } from "@/src/bot/intent";
@@ -113,7 +118,10 @@ export function softenImageText(raw: string): string {
   return text;
 }
 
-export function classifyImageFollowUp(raw: string): ImageFollowUp | null {
+export function classifyImageFollowUp(
+  raw: string,
+  options: { allowEdit?: boolean } = {},
+): ImageFollowUp | null {
   const key = softenImageText(raw);
   if (!key) return null;
   if (DISMISS.has(key)) return "dismiss";
@@ -122,7 +130,11 @@ export function classifyImageFollowUp(raw: string): ImageFollowUp | null {
     SAVE.has(key) ||
     /^(?!.*(?:ไม่เก็บ|ไม่บันทึก|ไม่เอา|อย่า)).*(?:(?:เก็บ|บันทึก|เซฟ).*(?:รูป|ภาพ|คลัง|ทั้งหมด|ทุก(?:รูป|ภาพ)?)|(?:รูป|ภาพ).*(?:เข้าคลัง|ไว้ในคลัง)|เก็บทั้งหมด|เก็บทุกรูป|เก็บทุกภาพ)$/u.test(key)
   ) return "save";
-  if (key.length <= 500 && /(แก้รูป|แต่งรูป|ปรับรูป|แก้ภาพ|แต่งภาพ|ปรับภาพ|เปลี่ยนพื้นหลัง|ลบคน|ลบวัตถุ|เพิ่ม.*ในรูป|เพิ่ม.*ในภาพ|editimage|editthisimage)/iu.test(key)) return "edit";
+  if (
+    options.allowEdit !== false &&
+    key.length <= 500 &&
+    /(แก้รูป|แต่งรูป|ปรับรูป|แก้ภาพ|แต่งภาพ|ปรับภาพ|เปลี่ยนพื้นหลัง|ลบคน|ลบวัตถุ|เพิ่ม.*ในรูป|เพิ่ม.*ในภาพ|editimage|editthisimage)/iu.test(key)
+  ) return "edit";
   if (BARE_ANALYZE.has(key)) return "analyze";
   if (key.length <= 160 && IMAGE_FACT_LOOKUP_PATTERN.test(key)) return "analyze";
   if (key.length <= 160 && /รูปนี้|ภาพนี้|ในรูป|ในภาพ|ข้อความในรูป|ข้อความในภาพ/.test(key)) return "analyze";
@@ -376,14 +388,23 @@ export async function runImageAction(input: {
   }
 
   if (input.action === "img_edit") {
+    if (!isImageWorkerConfigured(input.deps.config)) {
+      return [textMessage("ตอนนี้ยังไม่ได้เปิดใช้งานระบบแก้รูปครับ")];
+    }
     const instruction = input.instruction?.trim() ?? "";
     if (!instruction) return [textMessage("บอกหน่อยว่าอยากแก้รูปตรงไหน เช่น เปลี่ยนพื้นหลังเป็นทะเล")];
     try {
-      const url = await generateAndStoreImage(input.deps.config, input.deps.files, {
-        userId: input.userId,
-        prompt: instruction,
-        image: { bytes: loaded.bytes, mimeType: loaded.contentType || "image/jpeg" },
-      });
+      const url = await generateAndStoreImage(
+        input.deps.config,
+        input.deps.files,
+        input.deps.repo,
+        {
+          userId: input.userId,
+          prompt: instruction,
+          image: { bytes: loaded.bytes, mimeType: loaded.contentType },
+        },
+        { now: input.deps.now },
+      );
       await input.deps.repo.clearPendingImage(input.userId, messageId);
       if (pending.blobPathname) await input.deps.files.remove?.(pending.blobPathname);
       return [
@@ -392,7 +413,10 @@ export async function runImageAction(input: {
       ];
     } catch (error) {
       console.error("image edit failed", error instanceof Error ? error.message : "unknown");
-      return [textMessage("แก้รูปไม่สำเร็จครับ ลองใช้รูปที่เล็กลงหรือเช็กโควตาฟรีของ Worker แล้วลองใหม่ได้ครับ")];
+      if (error instanceof ImageGenerationError || error instanceof ImagePreparationError) {
+        return [textMessage(error.userMessage)];
+      }
+      return [textMessage("แก้รูปไม่สำเร็จครับ ลองใหม่อีกครั้งภายหลังได้ครับ")];
     }
   }
 
@@ -586,7 +610,7 @@ async function remindFromImage(
 /** Natural reply while a recent image is waiting. Null lets the normal command/chat path run. */
 export async function consumePendingImageText(userId: string, text: string, deps: BotDeps): Promise<LineMessage[] | null> {
   const now = deps.now();
-  const follow = classifyImageFollowUp(text);
+  const follow = classifyImageFollowUp(text, { allowEdit: isImageWorkerConfigured(deps.config) });
   const staged = await deps.repo.listPendingImages(userId, 20);
   const active: PendingImageRecord[] = [];
   for (const image of staged) {

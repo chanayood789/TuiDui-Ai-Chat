@@ -1,91 +1,374 @@
-import { createHmac } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import type { AppConfig } from "@/src/config";
+import type { Repository } from "@/src/db/repository";
 import type { FileStore } from "@/src/files/store";
+import {
+  detectImageMimeType,
+  extensionForImageMimeType,
+  isSupportedImageMimeType,
+  type SupportedImageMimeType,
+} from "@/src/image-generation/format";
+import {
+  ImagePreparationError,
+  prepareReferenceImage,
+  type PreparedReferenceImage,
+} from "@/src/image-generation/prepare";
+import {
+  DAILY_GLOBAL_CAP_CENTI_NEURONS,
+  DAILY_USER_CAP_CENTI_NEURONS,
+  estimateImageCentiNeurons,
+  quotaErrorMessage,
+  utcDateKey,
+} from "@/src/image-generation/quota";
 
-const MAX_INPUT_BYTES = 3_500_000;
+export const DEFAULT_IMAGE_WIDTH = 768;
+export const DEFAULT_IMAGE_HEIGHT = 768;
+/** Keep well inside LINE's ~30s replyToken window so replies don't fall back to push quota. */
+export const DEFAULT_IMAGE_WORKER_TIMEOUT_MS = 25_000;
+const MAX_PREPARED_INPUT_BYTES = 2_000_000;
 const MAX_OUTPUT_BYTES = 10_000_000;
+
+export type ImageGenerationErrorCode =
+  | "not_configured"
+  | "invalid_config"
+  | "invalid_prompt"
+  | "user_cap"
+  | "global_cap"
+  | "quota_unavailable"
+  | "timeout"
+  | "worker_error"
+  | "invalid_output"
+  | "storage_full"
+  | "storage_check_failed"
+  | "storage_failed";
+
+export class ImageGenerationError extends Error {
+  readonly code: ImageGenerationErrorCode;
+  readonly userMessage: string;
+
+  constructor(code: ImageGenerationErrorCode, message: string, userMessage: string) {
+    super(message);
+    this.name = "ImageGenerationError";
+    this.code = code;
+    this.userMessage = userMessage;
+  }
+}
 
 export interface ImageGenerationInput {
   userId: string;
   prompt: string;
-  image?: { bytes: Uint8Array; mimeType: string };
+  image?: { bytes: Uint8Array; mimeType?: string };
+  width?: 512 | 768 | 1024;
+  height?: 512 | 768 | 1024;
 }
 
-function endpoint(raw: string): string {
-  const url = new URL(raw);
-  if (url.protocol !== "https:" || url.username || url.password || url.hash) {
-    throw new Error("Image worker URL must be a clean HTTPS URL");
+export interface GeneratedImageResult {
+  bytes: Uint8Array;
+  mimeType: SupportedImageMimeType;
+}
+
+export interface ImageGenerationOptions {
+  fetchImpl?: typeof fetch;
+  now?: () => Date;
+  timeoutMs?: number;
+  nonceFactory?: () => string;
+  globalCapCentiNeurons?: number;
+  userCapCentiNeurons?: number;
+}
+
+/**
+ * Returns true only when both IMAGE_WORKER_URL and a >=32-char IMAGE_WORKER_SECRET are set.
+ * When false, create and edit commands must fall through to the bot's normal main-branch path.
+ */
+export function isImageWorkerConfigured(
+  config: Pick<AppConfig, "imageWorkerUrl" | "imageWorkerSecret">,
+): boolean {
+  return Boolean(config.imageWorkerUrl.trim() && config.imageWorkerSecret.trim().length >= 32);
+}
+
+/**
+ * Accepts either the bare Worker origin (https://worker.example.workers.dev) or the full
+ * /v1/image endpoint (with or without trailing slash), and rejects insecure or unexpected URLs.
+ */
+export function resolveImageWorkerEndpoint(raw: string): string {
+  let url: URL;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    throw new ImageGenerationError(
+      "invalid_config",
+      "Image worker URL is invalid",
+      "การตั้งค่า URL ของระบบสร้างรูปไม่ถูกต้องครับ",
+    );
   }
-  return url.toString();
+  if (url.protocol !== "https:" || url.username || url.password || url.hash || url.search) {
+    throw new ImageGenerationError(
+      "invalid_config",
+      "Image worker URL must be a clean HTTPS URL",
+      "การตั้งค่า URL ของระบบสร้างรูปต้องเป็น HTTPS ที่สะอาดครับ",
+    );
+  }
+  const normalizedPath = url.pathname.replace(/\/+$/, "") || "/";
+  if (normalizedPath === "/" || normalizedPath === "/v1/image") {
+    url.pathname = "/v1/image";
+    return url.toString();
+  }
+  throw new ImageGenerationError(
+    "invalid_config",
+    "Image worker URL path must be / or /v1/image",
+    "การตั้งค่า path ของระบบสร้างรูปไม่ถูกต้องครับ (ต้องเป็น / หรือ /v1/image)",
+  );
+}
+
+/**
+ * Matches explicit Thai image-generation commands while avoiding compound phrases such as
+ * "สร้างภาพรวม", "สร้างภาพลักษณ์", "ออกแบบรูปแบบ", "สร้างรูปธรรม", etc.
+ */
+const IMAGE_GENERATE_COMMAND =
+  /^(?:ช่วย)?(?:สร้าง|วาด|ออกแบบ)(?:รูปภาพ|รูป(?!แบบ|ธรรม|การ|คดี|ประโยค|เกม|ร่าง)|ภาพ(?!รวม|ลักษณ์|พจน์|สะท้อน|จำ|กว้าง|ใหญ่|ฉาย))(?:ให้หน่อย|หน่อย|ให้ที)?\s*[:：]?\s*(.*)$/u;
+
+export function parseImageGenerateCommand(text: string): { prompt: string } | null {
+  const match = IMAGE_GENERATE_COMMAND.exec(text.trim());
+  if (!match) return null;
+  return { prompt: (match[1] ?? "").trim() };
+}
+
+function isTimeoutError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  return error.name === "TimeoutError" || error.name === "AbortError";
 }
 
 export async function generateImage(
   config: Pick<AppConfig, "imageWorkerUrl" | "imageWorkerSecret">,
-  input: Omit<ImageGenerationInput, "userId">,
-  fetchImpl: typeof fetch = fetch,
-): Promise<Uint8Array> {
-  if (!config.imageWorkerUrl || config.imageWorkerSecret.length < 32) {
-    throw new Error("Image generation is not configured");
+  input: {
+    prompt: string;
+    image?: { bytes: Uint8Array; mimeType: SupportedImageMimeType };
+    width?: 512 | 768 | 1024;
+    height?: 512 | 768 | 1024;
+  },
+  options: Pick<ImageGenerationOptions, "fetchImpl" | "now" | "timeoutMs" | "nonceFactory"> = {},
+): Promise<GeneratedImageResult> {
+  if (!isImageWorkerConfigured(config)) {
+    throw new ImageGenerationError(
+      "not_configured",
+      "Image generation is not configured",
+      "ตอนนี้ยังไม่ได้เปิดใช้งานระบบสร้างรูปครับ",
+    );
   }
   const prompt = input.prompt.trim().slice(0, 1800);
-  if (!prompt) throw new Error("Image prompt is empty");
-  if (input.image && input.image.bytes.byteLength > MAX_INPUT_BYTES) {
-    throw new Error("Reference image is too large");
+  if (!prompt) {
+    throw new ImageGenerationError(
+      "invalid_prompt",
+      "Image prompt is empty",
+      "บอกลักษณะรูปที่อยากให้สร้างเพิ่มอีกนิดนะครับ",
+    );
   }
+  if (input.image && input.image.bytes.byteLength > MAX_PREPARED_INPUT_BYTES) {
+    throw new ImageGenerationError(
+      "worker_error",
+      "Reference image is too large",
+      "ไฟล์รูปมีขนาดใหญ่เกินไปครับ ลองส่งรูปที่เล็กลงแล้วลองใหม่นะครับ",
+    );
+  }
+
+  const endpointUrl = resolveImageWorkerEndpoint(config.imageWorkerUrl);
+  const width = input.width ?? DEFAULT_IMAGE_WIDTH;
+  const height = input.height ?? DEFAULT_IMAGE_HEIGHT;
   const body = JSON.stringify({
     prompt,
     ...(input.image
       ? { imageBase64: Buffer.from(input.image.bytes).toString("base64"), mimeType: input.image.mimeType }
       : {}),
-    width: 768,
-    height: 768,
+    width,
+    height,
   });
-  const timestamp = String(Date.now());
-  const signature = createHmac("sha256", config.imageWorkerSecret)
-    .update(timestamp + "." + body)
+
+  const now = options.now ?? (() => new Date());
+  const timestamp = String(now().getTime());
+  const nonce = (options.nonceFactory ?? (() => randomBytes(16).toString("hex")))();
+  const signature = createHmac("sha256", config.imageWorkerSecret.trim())
+    .update(timestamp + "." + nonce + ".POST./v1/image." + body)
     .digest("hex");
-  const response = await fetchImpl(endpoint(config.imageWorkerUrl), {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "x-tuidui-timestamp": timestamp,
-      "x-tuidui-signature": signature,
-    },
-    body,
-    signal: AbortSignal.timeout(90_000),
-    cache: "no-store",
-  });
+
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const timeoutMs = options.timeoutMs ?? DEFAULT_IMAGE_WORKER_TIMEOUT_MS;
+
+  let response: Response;
+  try {
+    response = await fetchImpl(endpointUrl, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-tuidui-timestamp": timestamp,
+        "x-tuidui-nonce": nonce,
+        "x-tuidui-signature": signature,
+      },
+      body,
+      signal: AbortSignal.timeout(timeoutMs),
+      cache: "no-store",
+    });
+  } catch (error) {
+    if (isTimeoutError(error)) {
+      throw new ImageGenerationError(
+        "timeout",
+        "Image worker request timed out after " + timeoutMs + "ms",
+        "สร้างรูปใช้เวลานานเกินไปครับ เพื่อไม่ให้ค้างจึงยกเลิกก่อน ลองใหม่อีกครั้งนะครับ",
+      );
+    }
+    throw new ImageGenerationError(
+      "worker_error",
+      "Image worker request failed: " + (error instanceof Error ? error.message : "unknown"),
+      "เชื่อมต่อระบบสร้างรูปไม่สำเร็จครับ ลองใหม่อีกครั้งภายหลังนะครับ",
+    );
+  }
+
   if (!response.ok) {
     const detail = await response.text().catch(() => "");
-    throw new Error("Image worker failed: HTTP " + response.status + (detail ? " " + detail.slice(0, 120) : ""));
+    throw new ImageGenerationError(
+      "worker_error",
+      "Image worker failed: HTTP " + response.status + (detail ? " " + detail.slice(0, 120) : ""),
+      "ตอนนี้สร้างรูปไม่สำเร็จครับ ตรวจสอบโควตาฟรีหรือลองใหม่อีกครั้งภายหลังได้ครับ",
+    );
   }
+
   const contentType = response.headers.get("content-type") ?? "";
   if (!contentType.toLowerCase().startsWith("image/")) {
-    throw new Error("Image worker returned a non-image response");
+    throw new ImageGenerationError(
+      "invalid_output",
+      "Image worker returned a non-image response",
+      "ระบบสร้างรูปส่งข้อมูลกลับมาไม่ถูกต้องครับ ลองใหม่อีกครั้งนะครับ",
+    );
   }
+
   const bytes = new Uint8Array(await response.arrayBuffer());
   if (!bytes.byteLength || bytes.byteLength > MAX_OUTPUT_BYTES) {
-    throw new Error("Generated image size is invalid");
+    throw new ImageGenerationError(
+      "invalid_output",
+      "Generated image size is invalid",
+      "ขนาดไฟล์รูปที่สร้างไม่ถูกต้องครับ ลองใหม่อีกครั้งนะครับ",
+    );
   }
-  return bytes;
+
+  const detectedMime = detectImageMimeType(bytes);
+  if (!isSupportedImageMimeType(detectedMime)) {
+    throw new ImageGenerationError(
+      "invalid_output",
+      "Image worker returned an unrecognized image format",
+      "ไฟล์รูปที่ระบบสร้างกลับมาไม่รองรับครับ ลองใหม่อีกครั้งนะครับ",
+    );
+  }
+
+  return { bytes, mimeType: detectedMime };
 }
 
 export async function generateAndStoreImage(
   config: Pick<AppConfig, "imageWorkerUrl" | "imageWorkerSecret">,
   files: FileStore,
+  repo: Pick<Repository, "reserveImageQuota">,
   input: ImageGenerationInput,
-  fetchImpl: typeof fetch = fetch,
+  options: ImageGenerationOptions = {},
 ): Promise<string> {
-  const bytes = await generateImage(config, input, fetchImpl);
+  if (!isImageWorkerConfigured(config)) {
+    throw new ImageGenerationError(
+      "not_configured",
+      "Image generation is not configured",
+      "ตอนนี้ยังไม่ได้เปิดใช้งานระบบสร้างรูปครับ",
+    );
+  }
+  const prompt = input.prompt.trim().slice(0, 1800);
+  if (!prompt) {
+    throw new ImageGenerationError(
+      "invalid_prompt",
+      "Image prompt is empty",
+      "บอกลักษณะรูปที่อยากให้สร้างเพิ่มอีกนิดนะครับ",
+    );
+  }
+
+  // Validate and resize reference image BEFORE reserving daily quota so unreadable images don't waste quota.
+  let prepared: PreparedReferenceImage | undefined;
+  if (input.image) {
+    prepared = await prepareReferenceImage(input.image.bytes);
+  }
+
+  const width = input.width ?? DEFAULT_IMAGE_WIDTH;
+  const height = input.height ?? DEFAULT_IMAGE_HEIGHT;
+  const now = options.now ?? (() => new Date());
+  const costCentiNeurons = estimateImageCentiNeurons({
+    outputWidth: width,
+    outputHeight: height,
+    inputImage: prepared ? { width: prepared.width, height: prepared.height } : undefined,
+  });
+
+  // Fail closed if daily quota cannot be read or is exceeded.
+  let reservation;
+  try {
+    reservation = await repo.reserveImageQuota({
+      lineUserId: input.userId,
+      utcDate: utcDateKey(now()),
+      costCentiNeurons,
+      globalLimitCentiNeurons: options.globalCapCentiNeurons ?? DAILY_GLOBAL_CAP_CENTI_NEURONS,
+      userLimitCentiNeurons: options.userCapCentiNeurons ?? DAILY_USER_CAP_CENTI_NEURONS,
+    });
+  } catch (error) {
+    console.error("image quota reservation failed", error instanceof Error ? error.message : "unknown");
+    throw new ImageGenerationError(
+      "quota_unavailable",
+      "Image quota counter is unavailable",
+      quotaErrorMessage("quota_unavailable"),
+    );
+  }
+
+  if (!reservation.allowed) {
+    throw new ImageGenerationError(
+      reservation.reason,
+      "Image daily quota denied: " + reservation.reason,
+      quotaErrorMessage(reservation.reason),
+    );
+  }
+
+  const generated = await generateImage(
+    config,
+    {
+      prompt,
+      width,
+      height,
+      ...(prepared ? { image: { bytes: prepared.bytes, mimeType: prepared.mimeType } } : {}),
+    },
+    options,
+  );
+
+  const ext = extensionForImageMimeType(generated.mimeType);
   const stored = await files.save({
     userId: input.userId,
-    filename: "generated-" + Date.now() + ".png",
-    bytes,
-    contentType: "image/png",
+    filename: "generated-" + now().getTime() + "." + ext,
+    bytes: generated.bytes,
+    contentType: generated.mimeType,
   });
+
   if (!stored.stored || !stored.url) {
     if (stored.pathname) await files.remove?.(stored.pathname);
-    throw new Error("Generated image could not be stored safely");
+    if (stored.reason === "storage_full") {
+      throw new ImageGenerationError(
+        "storage_full",
+        "Generated image could not be stored: storage_full",
+        "สร้างรูปเสร็จแล้วแต่พื้นที่จัดเก็บเต็มครับ (9.5 GB) กรุณาลบไฟล์เก่าก่อนแล้วลองใหม่ครับ",
+      );
+    }
+    if (stored.reason === "storage_check_failed") {
+      throw new ImageGenerationError(
+        "storage_check_failed",
+        "Generated image could not be stored: storage_check_failed",
+        "สร้างรูปเสร็จแล้วแต่ตรวจสอบพื้นที่จัดเก็บไม่ได้ครับ เพื่อป้องกันค่าใช้จ่ายจึงยังไม่บันทึก ลองใหม่ภายหลังครับ",
+      );
+    }
+    throw new ImageGenerationError(
+      "storage_failed",
+      "Generated image could not be stored safely",
+      "สร้างรูปเสร็จแล้วแต่บันทึกลงพื้นที่จัดเก็บไม่สำเร็จครับ ลองใหม่อีกครั้งภายหลังนะครับ",
+    );
   }
+
   return stored.url;
 }
+
+export { ImagePreparationError };

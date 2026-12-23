@@ -19,6 +19,7 @@ import {
 } from "@/src/db/types";
 
 const ADVISORY_LOCK = 84216421;
+const IMAGE_QUOTA_ADVISORY_LOCK = 84216422;
 
 function asDate(value: Date | string | null | undefined): Date | null {
   if (value == null) return null;
@@ -646,6 +647,69 @@ export function createPostgresRepository(databaseUrl: string): Repository {
     async releaseEvent(key) {
       await ensure();
       await pool.query("DELETE FROM processed_events WHERE event_key = $1", [key]);
+    },
+
+    async reserveImageQuota(input) {
+      await ensure();
+      const globalScope = "__global__";
+      const userScope = "user:" + input.lineUserId;
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        await client.query("SELECT pg_advisory_xact_lock($1)", [IMAGE_QUOTA_ADVISORY_LOCK]);
+        const current = await client.query(
+          `SELECT scope, centi_neurons
+           FROM image_generation_daily_usage
+           WHERE utc_date = $1 AND scope IN ($2, $3)`,
+          [input.utcDate, globalScope, userScope],
+        );
+        let globalUsed = 0;
+        let userUsed = 0;
+        for (const row of current.rows) {
+          const used = Number(row.centi_neurons ?? 0);
+          if (row.scope === globalScope) globalUsed = used;
+          if (row.scope === userScope) userUsed = used;
+        }
+        if (globalUsed + input.costCentiNeurons > input.globalLimitCentiNeurons) {
+          await client.query("ROLLBACK");
+          return {
+            allowed: false,
+            reason: "global_cap",
+            utcDate: input.utcDate,
+            costCentiNeurons: input.costCentiNeurons,
+          };
+        }
+        if (userUsed + input.costCentiNeurons > input.userLimitCentiNeurons) {
+          await client.query("ROLLBACK");
+          return {
+            allowed: false,
+            reason: "user_cap",
+            utcDate: input.utcDate,
+            costCentiNeurons: input.costCentiNeurons,
+          };
+        }
+        const upsertSql = `INSERT INTO image_generation_daily_usage (utc_date, scope, requests, centi_neurons, updated_at)
+          VALUES ($1, $2, 1, $3, NOW())
+          ON CONFLICT (utc_date, scope) DO UPDATE SET
+            requests = image_generation_daily_usage.requests + 1,
+            centi_neurons = image_generation_daily_usage.centi_neurons + EXCLUDED.centi_neurons,
+            updated_at = NOW()`;
+        await client.query(upsertSql, [input.utcDate, globalScope, input.costCentiNeurons]);
+        await client.query(upsertSql, [input.utcDate, userScope, input.costCentiNeurons]);
+        await client.query("COMMIT");
+        return {
+          allowed: true,
+          utcDate: input.utcDate,
+          costCentiNeurons: input.costCentiNeurons,
+          globalUsedCentiNeurons: globalUsed + input.costCentiNeurons,
+          userUsedCentiNeurons: userUsed + input.costCentiNeurons,
+        };
+      } catch (error) {
+        await client.query("ROLLBACK").catch(() => {});
+        throw error;
+      } finally {
+        client.release();
+      }
     },
 
     async wipeUser(lineUserId) {

@@ -1,3 +1,4 @@
+import type { ImageQuotaReservationInput, ImageQuotaReservationResult } from "@/src/image-generation/quota";
 import type { Repository } from "@/src/db/repository";
 import type {
   AssetRecord,
@@ -38,6 +39,7 @@ export class MemoryRepository implements Repository {
   deliveries = new Set<string>();
   deliveryClaims = new Map<string, number>();
   events = new Set<string>();
+  imageQuotaUsage = new Map<string, { requests: number; centiNeurons: number }>();
   private storageLock: Promise<void> = Promise.resolve();
 
   async withStorageLock<T>(operation: () => Promise<T>): Promise<T> {
@@ -317,6 +319,46 @@ export class MemoryRepository implements Repository {
 
   async releaseEvent(key: string): Promise<void> {
     this.events.delete(key);
+  }
+
+  async reserveImageQuota(input: ImageQuotaReservationInput): Promise<ImageQuotaReservationResult> {
+    const globalKey = input.utcDate + ":__global__";
+    const userKey = input.utcDate + ":user:" + input.lineUserId;
+    const globalCurrent = this.imageQuotaUsage.get(globalKey) ?? { requests: 0, centiNeurons: 0 };
+    const userCurrent = this.imageQuotaUsage.get(userKey) ?? { requests: 0, centiNeurons: 0 };
+    if (globalCurrent.centiNeurons + input.costCentiNeurons > input.globalLimitCentiNeurons) {
+      return {
+        allowed: false,
+        reason: "global_cap",
+        utcDate: input.utcDate,
+        costCentiNeurons: input.costCentiNeurons,
+      };
+    }
+    if (userCurrent.centiNeurons + input.costCentiNeurons > input.userLimitCentiNeurons) {
+      return {
+        allowed: false,
+        reason: "user_cap",
+        utcDate: input.utcDate,
+        costCentiNeurons: input.costCentiNeurons,
+      };
+    }
+    const nextGlobal = {
+      requests: globalCurrent.requests + 1,
+      centiNeurons: globalCurrent.centiNeurons + input.costCentiNeurons,
+    };
+    const nextUser = {
+      requests: userCurrent.requests + 1,
+      centiNeurons: userCurrent.centiNeurons + input.costCentiNeurons,
+    };
+    this.imageQuotaUsage.set(globalKey, nextGlobal);
+    this.imageQuotaUsage.set(userKey, nextUser);
+    return {
+      allowed: true,
+      utcDate: input.utcDate,
+      costCentiNeurons: input.costCentiNeurons,
+      globalUsedCentiNeurons: nextGlobal.centiNeurons,
+      userUsedCentiNeurons: nextUser.centiNeurons,
+    };
   }
 
   async wipeUser(lineUserId: string): Promise<void> {
