@@ -2,17 +2,18 @@ import { isAmbiguous, rankByQuery } from "@/src/search/thai";
 import type { AssetKind, AssetRecord, MemoryRecord, PendingAction } from "@/src/db/types";
 import { MIN_EXTRACTED_TEXT } from "@/src/ai/client";
 import { readDocument } from "@/src/files/extract";
-import { linkCard, messagePlainText, textMessage, textWithPostbacks, wipeConfirmMessage } from "@/src/line/messages";
+import { imageMessage, linkCard, messagePlainText, textMessage, textWithPostbacks, wipeConfirmMessage } from "@/src/line/messages";
 import {
   ImageGenerationError,
   ImagePreparationError,
-  generateAndStoreImage,
+  generateAndStoreImageDetailed,
   isImageWorkerConfigured,
   parseImageGenerateCommand,
 } from "@/src/image-generation/client";
 import type { LineMessage } from "@/src/line/types";
 import { optionalConversationSticker, requestedConversationStickers } from "@/src/line/stickers";
-import { consumePendingImageText, isImageAction, runImageAction, stageIncomingImage } from "@/src/bot/image-pending";
+import { consumePendingImageText, consumeQuotedImageEdit, isImageAction, runImageAction, stageGeneratedImage, stageIncomingImage } from "@/src/bot/image-pending";
+import { buildLineImageUrls } from "@/src/image-generation/line-delivery";
 import { detectIntent, type Intent } from "@/src/bot/intent";
 import { replyHelp, replyProMenu, replyReminderMenu, replySearchMenu, replySettings, replyToday, replyVault } from "@/src/bot/menus";
 import { buildSystemPrompt, dateTimeText, enforceMaleVoice, greetText, offlineChatText, thanksText, toneChangedText } from "@/src/bot/persona";
@@ -372,11 +373,20 @@ async function applyPick(deps: BotDeps, userId: string, pending: Extract<Pending
     : "ลบไฟล์จากพื้นที่จัดเก็บไม่สำเร็จครับ รายการยังอยู่ในคลัง ลองใหม่อีกครั้งนะครับ")];
 }
 
-async function routeText(userId: string, text: string, deps: BotDeps): Promise<LineMessage[]> {
+async function routeText(
+  userId: string,
+  text: string,
+  deps: BotDeps,
+  quotedMessageId?: string,
+): Promise<LineMessage[]> {
   // Handle sticker requests and sticker-related follow-ups before AI/search routing.
   const recent = await deps.repo.recentMessages(userId, 8);
   const stickerReply = requestedConversationStickers(text, recent.map((message) => message.content).join("\n"));
   if (stickerReply) return stickerReply;
+  if (quotedMessageId) {
+    const quotedEdit = await consumeQuotedImageEdit(userId, text, quotedMessageId, deps);
+    if (quotedEdit) return quotedEdit;
+  }
   const imageMessages = await consumePendingImageText(userId, text, deps);
   if (imageMessages) return imageMessages;
 
@@ -387,13 +397,22 @@ async function routeText(userId: string, text: string, deps: BotDeps): Promise<L
         return [textMessage("บอกลักษณะรูปที่อยากให้สร้างเพิ่มอีกนิด เช่น สร้างรูปแมวใส่ชุดนักบินอวกาศ")];
       }
       try {
-        const url = await generateAndStoreImage(
+        const stored = await generateAndStoreImageDetailed(
           deps.config,
           deps.files,
           deps.repo,
           { userId, prompt: imageCommand.prompt },
           { now: deps.now },
         );
+        // Keep the result as this user's newest pending image so a follow-up edit applies to it.
+        await stageGeneratedImage(userId, stored, deps);
+        let urls = null;
+        try {
+          urls = await buildLineImageUrls(deps.files, userId, stored);
+        } catch (error) {
+          console.error("LINE image message preparation failed", error instanceof Error ? error.message : "unknown");
+        }
+        if (urls) return [textMessage("สร้างรูปให้แล้วครับ"), imageMessage(urls)];
         return [
           textMessage("สร้างรูปให้แล้วครับ"),
           linkCard({
@@ -401,7 +420,7 @@ async function routeText(userId: string, text: string, deps: BotDeps): Promise<L
             title: "ภาพที่สร้างแล้ว",
             body: imageCommand.prompt.slice(0, 240),
             label: "เปิดรูป",
-            url,
+            url: stored.url,
           }),
         ];
       } catch (error) {
@@ -420,7 +439,7 @@ export async function handleText(
   userId: string,
   rawText: string,
   deps: BotDeps,
-  options: { includeOptionalSticker?: boolean } = {},
+  options: { includeOptionalSticker?: boolean; quotedMessageId?: string } = {},
 ): Promise<LineMessage[]> {
   const text = rawText.trim();
   const now = deps.now();
@@ -441,7 +460,7 @@ export async function handleText(
       messages = [textMessage("ยกเลิกการลบแล้วครับ ข้อมูลยังอยู่ครบ")];
     } else {
       await deps.repo.setPending(userId, null);
-      messages = await routeText(userId, text, deps);
+      messages = await routeText(userId, text, deps, options.quotedMessageId);
     }
   } else if (pending?.type === "pick" && /^[1-9]$/.test(text)) {
     messages = await applyPick(deps, userId, pending, Number(text));
@@ -449,7 +468,7 @@ export async function handleText(
     messages = await handlePendingFileChoice(userId, text, pending, deps);
   } else {
     if (pending) await deps.repo.setPending(userId, null);
-    messages = await routeText(userId, text, deps);
+    messages = await routeText(userId, text, deps, options.quotedMessageId);
   }
 
   if (options.includeOptionalSticker !== false && messages.length === 1 && messages[0]?.type === "text") {

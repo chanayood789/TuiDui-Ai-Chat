@@ -109,7 +109,15 @@ export interface LineFlexMessage {
   contents: LineFlexBubble;
 }
 
-export type LineMessage = LineTextMessage | LineTemplateMessage | LineFlexMessage | LineStickerMessage;
+/** LINE image message. URLs must be HTTPS, JPEG or PNG; original <= 10 MB, preview <= 1 MB, URLs <= 2000 chars. */
+export interface LineImageMessage {
+  type: "image";
+  originalContentUrl: string;
+  previewImageUrl: string;
+  quickReply?: LineQuickReply;
+}
+
+export type LineMessage = LineTextMessage | LineTemplateMessage | LineFlexMessage | LineStickerMessage | LineImageMessage;
 
 export interface LineContent {
   data: Buffer;
@@ -145,6 +153,8 @@ export interface IncomingEvent {
     stickerResourceType?: string;
     keywords?: string[];
     duration?: number;
+    /** Present when the user sent this message as a reply to an earlier message. */
+    quotedMessageId?: string;
   };
   postback?: { data?: string };
 }

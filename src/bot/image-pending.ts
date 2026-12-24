@@ -1,12 +1,14 @@
 import type { BotDeps } from "@/src/bot/types";
 import type { PendingImageRecord, TalkTone } from "@/src/db/types";
-import { linkCard, textMessage, textWithPostbacks } from "@/src/line/messages";
+import { imageMessage, linkCard, textMessage, textWithPostbacks } from "@/src/line/messages";
 import {
   ImageGenerationError,
   ImagePreparationError,
-  generateAndStoreImage,
+  generateAndStoreImageDetailed,
   isImageWorkerConfigured,
 } from "@/src/image-generation/client";
+import { buildLineImageUrls } from "@/src/image-generation/line-delivery";
+import type { LineImageReplyBuilder, StoredGeneratedImage } from "@/src/image-generation/stored";
 import type { LineMessage } from "@/src/line/types";
 import { enforceMaleVoice, voiced } from "@/src/bot/persona";
 import { detectIntent } from "@/src/bot/intent";
@@ -159,9 +161,9 @@ function receivedImageText(tone: TalkTone, nickname?: string | null): string {
   const who = nickname?.trim() ? `${nickname.trim()} ` : "";
   return voiced(
     tone,
-    `ได้รับรูปแล้วครับ ${who}ส่งรูปเพิ่มได้เลย หรือพิมพ์ “เก็บรูปทั้งหมดเข้าคลัง” เมื่อส่งครบแล้วครับ`,
-    `ได้รับรูปแล้วครับ ${who}ส่งเพิ่มได้เลย ถ้าครบแล้วพิมพ์ “เก็บรูปทั้งหมดเข้าคลัง” นะครับ`,
-    `ได้รับรูปแล้วเว้ย ${who}ส่งเพิ่มได้เลย ครบแล้วพิมพ์ “เก็บรูปทั้งหมดเข้าคลัง”`,
+    `ได้รับรูปแล้วครับ ${who}ส่งรูปเพิ่มได้เลย หรือพิมพ์ “เก็บรูปทั้งหมดเข้าคลัง” เมื่อส่งครบแล้วครับ ถ้าอยากให้แก้รูป พิมพ์บอกได้เลย เช่น “แก้รูปนี้ ใส่หมวกแดงให้หน่อย” (ภายใน 10 นาที)`,
+    `ได้รับรูปแล้วครับ ${who}ส่งเพิ่มได้เลย ถ้าครบแล้วพิมพ์ “เก็บรูปทั้งหมดเข้าคลัง” นะครับ อยากให้แก้รูปก็พิมพ์บอกได้ เช่น “เปลี่ยนพื้นหลังเป็นทะเล” ภายใน 10 นาที`,
+    `ได้รับรูปแล้วเว้ย ${who}ส่งเพิ่มได้เลย ครบแล้วพิมพ์ “เก็บรูปทั้งหมดเข้าคลัง” อยากให้แก้รูปก็พิมพ์มา เช่น “แก้รูปนี้ ใส่หมวกแดงให้หน่อย” ภายใน 10 นาที`,
   );
 }
 
@@ -303,6 +305,13 @@ export async function runImageAction(input: {
   action: ImageAction;
   messageId?: string;
   instruction?: string;
+  /** Extra text sent before the result, e.g. which of several photos was edited. */
+  note?: string;
+  /** Quoted library image: do not clear or delete any staged photo. */
+  keepSource?: boolean;
+  /** Source bytes already loaded (quoted library image). */
+  source?: { bytes: Uint8Array; contentType: string };
+  buildLineImage?: LineImageReplyBuilder;
 }): Promise<LineMessage[]> {
   const requested = input.messageId?.trim() ?? "";
   const explicit = requested ? safeMessageId(requested) : null;
@@ -330,7 +339,20 @@ export async function runImageAction(input: {
     }
   }
 
-  const resolved = await resolvePending(input.deps, input.userId, messageId);
+  const resolved = input.keepSource && input.source && input.action === "img_edit"
+    ? {
+        pending: {
+          lineUserId: input.userId,
+          lineMessageId: messageId,
+          contentType: input.source.contentType,
+          blobUrl: null,
+          blobPathname: null,
+          createdAt: input.deps.now(),
+        } as PendingImageRecord,
+        tone: (await loadUser(input.deps, input.userId)).tone,
+        missing: [] as LineMessage[],
+      }
+    : await resolvePending(input.deps, input.userId, messageId);
   if (!resolved.pending) {
     if (input.action === "img_save") {
       const existing = await input.deps.repo.findImageAssetByMessage(input.userId, messageId);
@@ -348,7 +370,7 @@ export async function runImageAction(input: {
     return [textMessage(voiced(tone, "ยกเลิกแล้วครับ รูปนี้ยังไม่ได้ถูกเก็บเข้าคลัง", "ยกเลิกแล้วครับ รูปนี้ยังไม่ได้ถูกเก็บเข้าคลัง", "โอเค ยกเลิกแล้ว รูปยังไม่เข้าคลังเว้ย"))];
   }
 
-  const loaded = await loadStagedBytes(input.deps, pending);
+  const loaded = input.source ?? (await loadStagedBytes(input.deps, pending));
   if (!loaded) return [textMessage(expiredText(tone))];
 
   if (input.action === "img_analyze") {
@@ -394,7 +416,7 @@ export async function runImageAction(input: {
     const instruction = input.instruction?.trim() ?? "";
     if (!instruction) return [textMessage("บอกหน่อยว่าอยากแก้รูปตรงไหน เช่น เปลี่ยนพื้นหลังเป็นทะเล")];
     try {
-      const url = await generateAndStoreImage(
+      const stored = await generateAndStoreImageDetailed(
         input.deps.config,
         input.deps.files,
         input.deps.repo,
@@ -405,12 +427,21 @@ export async function runImageAction(input: {
         },
         { now: input.deps.now },
       );
-      await input.deps.repo.clearPendingImage(input.userId, messageId);
-      if (pending.blobPathname) await input.deps.files.remove?.(pending.blobPathname);
-      return [
-        textMessage("แก้รูปให้แล้วครับ"),
-        linkCard({ altText: "ภาพที่แก้ไขด้วย TuiDui AI", title: "ภาพที่แก้ไขแล้ว", body: instruction.slice(0, 240), label: "เปิดรูป", url }),
-      ];
+      // Release only this staged copy of the source. A copy the user saved to the library is left alone.
+      if (!input.keepSource) {
+        await input.deps.repo.clearPendingImage(input.userId, messageId);
+        if (pending.blobPathname && !(await isSavedLibraryBlob(input.deps, input.userId, messageId, pending.blobPathname))) {
+          await input.deps.files.remove?.(pending.blobPathname);
+        }
+      }
+      // Remember the result so the next edit instruction can edit the edited image again.
+      await stageGeneratedImage(input.userId, stored, input.deps);
+      const prefix = input.note ? [textMessage(input.note)] : [];
+      return [...prefix, textMessage("แก้รูปให้แล้วครับ"), ...(await lineImageOrLink(input, stored, {
+        altText: "ภาพที่แก้ไขด้วย TuiDui AI",
+        title: "ภาพที่แก้ไขแล้ว",
+        body: instruction,
+      }))];
     } catch (error) {
       console.error("image edit failed", error instanceof Error ? error.message : "unknown");
       if (error instanceof ImageGenerationError || error instanceof ImagePreparationError) {
@@ -607,6 +638,114 @@ async function remindFromImage(
   ];
 }
 
+
+async function lineImageOrLink(
+  input: { userId: string; deps: BotDeps; buildLineImage?: LineImageReplyBuilder },
+  stored: StoredGeneratedImage,
+  card: { altText: string; title: string; body: string },
+): Promise<LineMessage[]> {
+  const build = input.buildLineImage ?? buildLineImageUrls;
+  let urls: { originalContentUrl: string; previewImageUrl: string } | null = null;
+  try {
+    urls = await build(input.deps.files, input.userId, stored);
+  } catch (error) {
+    console.error("LINE image message preparation failed", error instanceof Error ? error.message : "unknown");
+  }
+  if (urls) return [imageMessage(urls)];
+  return [linkCard({ altText: card.altText, title: card.title, body: card.body.slice(0, 240), label: "เปิดรูป", url: stored.url })];
+}
+
+async function isSavedLibraryBlob(deps: BotDeps, userId: string, messageId: string, pathname: string): Promise<boolean> {
+  try {
+    const asset = await deps.repo.findImageAssetByMessage(userId, messageId);
+    return Boolean(asset && asset.blobPathname === pathname);
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Remembers a generated or edited image as this user's newest pending image, so the next edit
+ * instruction (within IMAGE_FOLLOWUP_MS) applies to it. Best effort: failures never block the reply.
+ */
+export async function stageGeneratedImage(userId: string, stored: StoredGeneratedImage, deps: BotDeps): Promise<void> {
+  if (!stored.pathname) return;
+  try {
+    const latest = await deps.repo.getPendingImage(userId);
+    const now = deps.now();
+    const createdAt = latest && latest.createdAt.getTime() >= now.getTime()
+      ? new Date(latest.createdAt.getTime() + 1)
+      : now;
+    const id = "gen-" + now.getTime().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
+    await deps.repo.upsertPendingImage({
+      lineUserId: userId,
+      lineMessageId: id,
+      contentType: stored.mimeType,
+      blobUrl: stored.url,
+      blobPathname: stored.pathname,
+      createdAt,
+    });
+  } catch (error) {
+    console.error("staging generated image failed", error instanceof Error ? error.message : "unknown");
+  }
+}
+
+async function fetchSignedBytes(url: string | null): Promise<Uint8Array | null> {
+  if (!url) return null;
+  try {
+    const response = await fetch(url);
+    if (!response.ok) return null;
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    return bytes.byteLength > 0 ? bytes : null;
+  } catch (error) {
+    console.error("quoted image fetch failed", error instanceof Error ? error.message : "unknown");
+    return null;
+  }
+}
+
+/**
+ * Edit requested by replying to (quoting) an earlier message. The quoted id is looked up only among
+ * this user's staged photos and this user's saved library images, so another user's image is never used.
+ * Returns null when the text is not an edit request, so quoted replies keep their normal behaviour.
+ */
+export async function consumeQuotedImageEdit(
+  userId: string,
+  text: string,
+  quotedMessageId: string,
+  deps: BotDeps,
+): Promise<LineMessage[] | null> {
+  if (!isImageWorkerConfigured(deps.config)) return null;
+  const quoted = safeMessageId(quotedMessageId);
+  if (!quoted) return null;
+  if (classifyImageFollowUp(text, { allowEdit: true }) !== "edit") return null;
+  const staged = await deps.repo.getPendingImageByMessage(userId, quoted);
+  if (staged) {
+    return runImageAction({ userId, deps, action: "img_edit", messageId: quoted, instruction: text });
+  }
+  const asset = await deps.repo.findImageAssetByMessage(userId, quoted);
+  if (asset && asset.lineUserId === userId && asset.kind === "image") {
+    const user = await loadUser(deps, userId);
+    const bytes = await fetchSignedBytes(asset.blobUrl);
+    if (!bytes) return [textMessage(expiredText(user.tone))];
+    return runImageAction({
+      userId,
+      deps,
+      action: "img_edit",
+      messageId: quoted,
+      instruction: text,
+      keepSource: true,
+      source: { bytes, contentType: asset.mimeType || "image/jpeg" },
+    });
+  }
+  const user = await loadUser(deps, userId);
+  return [textMessage(voiced(
+    user.tone,
+    "แก้รูปที่ตอบกลับนี้ไม่ได้ครับ ตอบกลับได้เฉพาะรูปที่คุณส่งมาเอง หรือส่งรูปใหม่แล้วพิมพ์บอกว่าอยากแก้แบบไหนได้เลยครับ",
+    "แก้รูปที่ตอบกลับนี้ไม่ได้นะ ตอบกลับได้เฉพาะรูปที่ส่งมาเอง หรือส่งรูปใหม่แล้วบอกได้เลยว่าจะให้แก้แบบไหน",
+    "แก้รูปที่ตอบกลับนี้ไม่ได้เว้ย ตอบกลับได้เฉพาะรูปที่มึงส่งมาเอง หรือส่งรูปใหม่แล้วบอกมาว่าจะให้แก้แบบไหน",
+  ))];
+}
+
 /** Natural reply while a recent image is waiting. Null lets the normal command/chat path run. */
 export async function consumePendingImageText(userId: string, text: string, deps: BotDeps): Promise<LineMessage[] | null> {
   const now = deps.now();
@@ -668,8 +807,22 @@ export async function consumePendingImageText(userId: string, text: string, deps
       return [textMessage(`บันทึกสำเร็จ ${savedCount}/${selected.length} รูปครับ\n${failures.join("\n")}`)];
     }
     const pending = active[0];
-    if (!pending) return null;
-    return runImageAction({ userId, deps, action, messageId: pending.lineMessageId, instruction: text });
+    if (!pending) {
+      if (follow === "edit") {
+        const user = await loadUser(deps, userId);
+        return [textMessage(voiced(
+          user.tone,
+          "ยังไม่มีรูปให้แก้ครับ ส่งรูปมาก่อน แล้วพิมพ์บอกว่าอยากแก้แบบไหน เช่น “แก้รูปนี้ ใส่หมวกแดงให้หน่อย” ภายใน 10 นาที หรือจะตอบกลับ (reply) รูปที่เคยส่งมาก็ได้ครับ",
+          "ยังไม่มีรูปให้แก้นะ ส่งรูปมาก่อน แล้วบอกได้เลยว่าอยากแก้แบบไหน ภายใน 10 นาที",
+          "ยังไม่มีรูปให้แก้เว้ย ส่งรูปมาก่อน แล้วบอกมาว่าจะให้แก้แบบไหน ภายใน 10 นาที",
+        ))];
+      }
+      return null;
+    }
+    const note = follow === "edit" && active.length > 1
+      ? "มีรูปที่ส่งมา " + active.length + " รูป ผมแก้รูปล่าสุดให้นะครับ"
+      : undefined;
+    return runImageAction({ userId, deps, action, messageId: pending.lineMessageId, instruction: text, note });
   }
   return null;
 }

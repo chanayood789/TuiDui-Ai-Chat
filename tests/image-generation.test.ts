@@ -462,7 +462,11 @@ describe("image generation client, quota, and preparation", () => {
       expect(sentDims).not.toBeNull();
       expect(sentDims!.width).toBeLessThan(512);
       expect(sentDims!.height).toBeLessThan(512);
-      expect(await repo.getPendingImage("U9")).toBeNull();
+      // The source photo is released; the edited result becomes the newest pending image for a further edit.
+      expect(await repo.getPendingImageByMessage("U9", "m9")).toBeNull();
+      const nextPending = await repo.getPendingImage("U9");
+      expect(nextPending?.lineMessageId.startsWith("gen-")).toBe(true);
+      expect(nextPending?.blobPathname).toBe("tuidui/U9/generated-1798099200000.png");
       expect(removed.length).toBe(1);
       expect(saved.some((s) => s.filename.startsWith("generated-") && s.contentType === "image/png")).toBe(true);
     } finally {
