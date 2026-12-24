@@ -163,10 +163,19 @@ export function isNaturalImageEditInstruction(raw: string): boolean {
   if (parseImageGenerateCommand(text)) return false;
   if (/^(?:ช่วย)?(?:สร้าง|วาด|ออกแบบ)(?:รูป|ภาพ)/u.test(compact)) return false;
 
+  // Requests with no edit verb at the start.
+  // "ขอเป็นสไตล์การ์ตูน", "ขอเป็นกลางคืน"
+  if (/^(?:ช่วย)?ขอเป็น/u.test(compact)) return true;
+  // "พื้นหลังเป็นทะเลหน่อย", "ฉากหลังสีฟ้า"
+  if (/^(?:ช่วย|ขอ|อยากได้|อยากให้)?(?:พื้นหลัง|ฉากหลัง|แบคกราวด์|แบ็กกราวด์|background)(?:ในรูป|ในภาพ)?(?:เป็น|เปลี่ยน|สี)/iu.test(compact)) return true;
+  // "ให้ผู้ชายใส่หมวก", "ให้ท้องฟ้าเป็นสีชมพู"
+  if (/^(?:ช่วย)?(?:ขอ)?ให้(?!ดู|บอก|รู้|อ่าน|เช็ค|เช็ก|ทาย)/u.test(compact) && /(?:ใส่|เป็น|ถือ|เปลี่ยน|เพิ่ม|ถอด|มี)/u.test(compact)) return true;
   // Short colour requests such as "ขอสีฟ้า".
   if (/^ขอ(?:เป็น)?(?:สี|พื้นหลัง|ฉากหลัง|ภาพ|รูป)/u.test(compact)) return true;
-  const polite = "(?:ช่วย|ขอ|ลอง|อยากให้|อยากได้|ทำให้|ทำ)?";
-  const verbs = "(?:เพิ่ม|ใส่|เติม|ลบ|เอา|ตัด|เปลี่ยน|ปรับ|แต่ง|แก้|ทำ|แปลง|ทำให้|ระบาย|ทา|ย้อม|เบลอ|ครอป|ครอบ|หมุน|พลิก|กลับด้าน|ซูม|ขยาย|ย่อ|เขียน|แปะ|วาง|ติด|ถอด|ล้าง|รีทัช|remove|add|change|replace|make)";
+  // Polite words may come before the verb, and the subject may come first:
+  // "ช่วยในรูปเปลี่ยน...", "ผู้ชายในรูปเปลี่ยนเป็น...", "คนทางขวาใส่หมวก".
+  const polite = "(?:ช่วย|ขอให้|ขอ|ลอง|อยากให้|อยากได้|ทำให้|ทำ)?(?:ในรูป|ในภาพ|รูปนี้|ภาพนี้)?(?:ช่วย)?(?:\\S{0,24}?(?:ในรูป|ในภาพ|รูปนี้|ภาพนี้|ทางซ้าย|ทางขวา|ด้านซ้าย|ด้านขวา|ข้างหลัง|ข้างหน้า))?";
+  const verbs = "(?:เพิ่ม|ใส่|เปลียน|เปลื่ยน|เติม|ลบ|เอา|ตัด|เปลี่ยน|ปรับ|แต่ง|แก้|ทำ|แปลง|ทำให้|ระบาย|ทา|ย้อม|เบลอ|ครอป|ครอบ|หมุน|พลิก|กลับด้าน|ซูม|ขยาย|ย่อ|เขียน|แปะ|วาง|ติด|ถอด|ล้าง|รีทัช|remove|add|change|replace|make)";
   if (!new RegExp("^" + polite + verbs, "iu").test(compact)) return false;
   // Conversational phrases that start with an edit verb but are not picture edits.
   if (/^(?:เปลี่ยนใจ|เปลี่ยนเรื่อง|เปลี่ยนหัวข้อ|เพิ่มเพื่อน|เพิ่มเงิน|ปรับความเข้าใจ|ตัดปัญหา|ขอโทษ)/u.test(compact)) return false;
@@ -442,7 +451,7 @@ export async function runImageAction(input: {
     await input.deps.repo.clearPendingImage(input.userId, messageId);
     if (pending.blobPathname) await input.deps.files.remove?.(pending.blobPathname);
     const lead = voiced(tone, "วิเคราะห์รูปให้แล้วครับ", "วิเคราะห์รูปให้แล้วครับ", "วิเคราะห์ให้แล้วเว้ย");
-    return [textMessage(`${lead}\\n${enforceMaleVoice(summary, tone)}`)];
+    return [textMessage(`${lead}\n${enforceMaleVoice(summary, tone)}`)];
   }
 
   if (input.action === "img_edit") {
@@ -510,7 +519,7 @@ function analyzePrompt(instruction: string | undefined, tone: TalkTone): string 
       ? "ใช้สไตล์เพื่อนสนิท อบอุ่น เป็นธรรมชาติ ไม่เป็นทางการเกินไป"
       : "ใช้สไตล์สุภาพเป็นกันเอง ลงท้ายครับ/นะครับอย่างเป็นธรรมชาติ";
   const extra = imageAnalyzeInstruction(instruction);
-  return `${IMAGE_ANALYZE_PROMPT}\\nกฎความถูกต้อง: ห้ามเดาประเทศ เมือง สถานที่ หรือสาขาจากโลโก้ แบรนด์ สถาปัตยกรรม หรือบรรยากาศเพียงอย่างเดียว ต้องแยกสิ่งที่เห็นจริงออกจากข้อสันนิษฐาน หากไม่มีหลักฐานเพียงพอให้บอกว่ายังระบุไม่ได้อย่างแน่ชัด\\nสไตล์คำตอบ: ${style}${extra ? `\\nคำถามจากผู้ใช้: ${extra}\\nตอบคำถามนี้จากภาพโดยตรง` : ""}`;
+  return `${IMAGE_ANALYZE_PROMPT}\nกฎความถูกต้อง: ห้ามเดาประเทศ เมือง สถานที่ หรือสาขาจากโลโก้ แบรนด์ สถาปัตยกรรม หรือบรรยากาศเพียงอย่างเดียว ต้องแยกสิ่งที่เห็นจริงออกจากข้อสันนิษฐาน หากไม่มีหลักฐานเพียงพอให้บอกว่ายังระบุไม่ได้อย่างแน่ชัด\nสไตล์คำตอบ: ${style}${extra ? `\nคำถามจากผู้ใช้: ${extra}\nตอบคำถามนี้จากภาพโดยตรง` : ""}\nถ้าข้อความของผู้ใช้ดูเหมือนขอให้แก้ไขหรือแต่งภาพ ห้ามบอกว่าแก้รูปไม่ได้หรือบอกว่าตัวเองเป็นแค่ AI วิเคราะห์ภาพ ให้ตอบสั้น ๆ ว่าถ้าต้องการแก้รูป ให้ส่งรูปแล้วพิมพ์สิ่งที่อยากเปลี่ยนได้เลย เช่น "เพิ่มบ้านเข้าไปสามหลัง" หรือ "เปลี่ยนพื้นหลังเป็นทะเล" หรือให้ตอบกลับ (reply) รูปนั้นแล้วพิมพ์คำสั่ง จากนั้นค่อยตอบคำถามถ้ามี`;
 }
 
 async function describeFor(
@@ -813,8 +822,10 @@ export async function consumePendingImageText(userId: string, text: string, deps
     ))];
   }
 
+  // "analyze" here can come only from the broad rule that any mention of the photo ("ในรูป", "รูปนี้"...)
+  // is a question about it, or from a place/brand lookup. An edit request wins over both.
   const naturalEdit =
-    !follow &&
+    (!follow || follow === "analyze") &&
     active.length > 0 &&
     isImageWorkerConfigured(deps.config) &&
     detectIntent(text, now).type === "chat" &&

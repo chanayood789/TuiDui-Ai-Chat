@@ -473,7 +473,7 @@ export async function handleText(
 
   if (options.includeOptionalSticker !== false && messages.length === 1 && messages[0]?.type === "text") {
     const recent = await deps.repo.recentMessages(userId, 8);
-    const stickerContext = recent.map((message) => message.content).join("\\n");
+    const stickerContext = recent.map((message) => message.content).join("\n");
     const requestedStickers = requestedConversationStickers(text, stickerContext);
     if (requestedStickers) messages.push(...requestedStickers);
     else {
