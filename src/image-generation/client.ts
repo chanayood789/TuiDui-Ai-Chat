@@ -2,6 +2,7 @@ import { createHmac, randomBytes } from "node:crypto";
 import type { AppConfig } from "@/src/config";
 import type { Repository } from "@/src/db/repository";
 import type { FileStore } from "@/src/files/store";
+import type { StoredGeneratedImage } from "@/src/image-generation/stored";
 import {
   detectImageMimeType,
   extensionForImageMimeType,
@@ -268,6 +269,17 @@ export async function generateAndStoreImage(
   input: ImageGenerationInput,
   options: ImageGenerationOptions = {},
 ): Promise<string> {
+  return (await generateAndStoreImageDetailed(config, files, repo, input, options)).url;
+}
+
+/** Same as generateAndStoreImage, but also returns the stored bytes so a LINE image message can be prepared. */
+export async function generateAndStoreImageDetailed(
+  config: Pick<AppConfig, "imageWorkerUrl" | "imageWorkerSecret">,
+  files: FileStore,
+  repo: Pick<Repository, "reserveImageQuota">,
+  input: ImageGenerationInput,
+  options: ImageGenerationOptions = {},
+): Promise<StoredGeneratedImage> {
   if (!isImageWorkerConfigured(config)) {
     throw new ImageGenerationError(
       "not_configured",
@@ -368,7 +380,7 @@ export async function generateAndStoreImage(
     );
   }
 
-  return stored.url;
+  return { url: stored.url, pathname: stored.pathname, bytes: generated.bytes, mimeType: generated.mimeType };
 }
 
 export { ImagePreparationError };
