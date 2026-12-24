@@ -287,6 +287,13 @@ function parseDimensions(bytes: Uint8Array, mimeType: SupportedImageMimeType): {
 }
 
 /** Accepts integer output sides within the model's documented 256-1920 range; anything else falls back to 768. */
+/** True when Workers AI refused the request through its content filter (documented as error 3030). */
+export function isContentFlaggedError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  const code = (error as { code?: unknown } | null)?.code;
+  return code === 3030 || /\b3030\b/.test(message) || /has been flagged/i.test(message);
+}
+
 export function normalizeOutputSide(value: unknown): number {
   if (typeof value !== "number" || !Number.isInteger(value)) return 768;
   if (value < 256 || value > 1920) return 768;
@@ -414,7 +421,10 @@ export default {
         },
       });
     } catch (error) {
-      console.error("Workers AI image inference failed", error instanceof Error ? error.message : "unknown");
+      const message = error instanceof Error ? error.message : "unknown";
+      console.error("Workers AI image inference failed", message);
+      // Cloudflare's hosted output filter rejects some prompts/images (error 3030, "Your output has been flagged").
+      if (isContentFlaggedError(error)) return json({ error: "content_flagged" }, 422);
       return json({ error: "image_inference_failed" }, 502);
     }
   },

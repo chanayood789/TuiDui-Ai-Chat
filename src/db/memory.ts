@@ -361,6 +361,17 @@ export class MemoryRepository implements Repository {
     };
   }
 
+  async refundImageQuota(input: ImageQuotaReservationInput): Promise<void> {
+    for (const key of [input.utcDate + ":__global__", input.utcDate + ":user:" + input.lineUserId]) {
+      const current = this.imageQuotaUsage.get(key);
+      if (!current) continue;
+      this.imageQuotaUsage.set(key, {
+        requests: Math.max(current.requests - 1, 0),
+        centiNeurons: Math.max(current.centiNeurons - input.costCentiNeurons, 0),
+      });
+    }
+  }
+
   async wipeUser(lineUserId: string): Promise<void> {
     const reminderIds = new Set(this.reminders.filter((reminder) => reminder.lineUserId === lineUserId).map((reminder) => reminder.id));
     for (const key of [...this.deliveries]) {

@@ -49,5 +49,7 @@ export interface Repository {
   claimEvent(key: string): Promise<boolean>;
   releaseEvent(key: string): Promise<void>;
   reserveImageQuota(input: ImageQuotaReservationInput): Promise<ImageQuotaReservationResult>;
+  /** Optional: give back a reservation when the Worker refused or failed before producing an image. */
+  refundImageQuota?(input: ImageQuotaReservationInput): Promise<void>;
   wipeUser(lineUserId: string): Promise<void>;
 }

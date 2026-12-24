@@ -44,6 +44,8 @@ export type ImageGenerationErrorCode =
   | "quota_unavailable"
   | "timeout"
   | "worker_error"
+  | "content_flagged"
+  | "worker_busy"
   | "invalid_output"
   | "storage_full"
   | "storage_check_failed"
@@ -231,10 +233,32 @@ export async function generateImage(
 
   if (!response.ok) {
     const detail = await response.text().catch(() => "");
+    const failure = "Image worker failed: HTTP " + response.status + (detail ? " " + detail.slice(0, 120) : "");
+    if (detail.includes("content_flagged")) {
+      throw new ImageGenerationError(
+        "content_flagged",
+        failure,
+        "ระบบ AI ไม่ยอมสร้างรูปตามคำขอนี้ครับ ตัวกรองเนื้อหาของโมเดลปฏิเสธคำสั่งหรือรูปนี้ (เช่น ชื่อตัวการ์ตูน ตัวละคร หรือแบรนด์ที่มีลิขสิทธิ์) ลองใช้คำขออื่นที่ไม่ติดตัวกรองนี้ได้ครับ",
+      );
+    }
+    if (response.status === 429) {
+      throw new ImageGenerationError(
+        "worker_busy",
+        failure,
+        "ตอนนี้ระบบสร้างรูปฟรีถูกใช้งานครบจำนวนที่ให้บริการได้ชั่วคราวครับ ลองใหม่ภายหลังนะครับ",
+      );
+    }
+    if (response.status === 401 || response.status === 403 || response.status === 503) {
+      throw new ImageGenerationError(
+        "worker_error",
+        failure,
+        "ระบบสร้างรูปยังไม่พร้อมใช้งานครับ ลองใหม่อีกครั้งภายหลังนะครับ",
+      );
+    }
     throw new ImageGenerationError(
       "worker_error",
-      "Image worker failed: HTTP " + response.status + (detail ? " " + detail.slice(0, 120) : ""),
-      "ตอนนี้สร้างรูปไม่สำเร็จครับ ตรวจสอบโควตาฟรีหรือลองใหม่อีกครั้งภายหลังได้ครับ",
+      failure,
+      "ระบบสร้างรูปขัดข้องชั่วคราวครับ ลองใหม่อีกครั้งภายหลังได้ครับ",
     );
   }
 
@@ -271,7 +295,7 @@ export async function generateImage(
 export async function generateAndStoreImage(
   config: Pick<AppConfig, "imageWorkerUrl" | "imageWorkerSecret">,
   files: FileStore,
-  repo: Pick<Repository, "reserveImageQuota">,
+  repo: Pick<Repository, "reserveImageQuota" | "refundImageQuota">,
   input: ImageGenerationInput,
   options: ImageGenerationOptions = {},
 ): Promise<string> {
@@ -282,7 +306,7 @@ export async function generateAndStoreImage(
 export async function generateAndStoreImageDetailed(
   config: Pick<AppConfig, "imageWorkerUrl" | "imageWorkerSecret">,
   files: FileStore,
-  repo: Pick<Repository, "reserveImageQuota">,
+  repo: Pick<Repository, "reserveImageQuota" | "refundImageQuota">,
   input: ImageGenerationInput,
   options: ImageGenerationOptions = {},
 ): Promise<StoredGeneratedImage> {
@@ -349,16 +373,40 @@ export async function generateAndStoreImageDetailed(
     );
   }
 
-  const generated = await generateImage(
-    config,
-    {
-      prompt,
-      width,
-      height,
-      ...(prepared ? { image: { bytes: prepared.bytes, mimeType: prepared.mimeType } } : {}),
-    },
-    options,
-  );
+  let generated: GeneratedImageResult;
+  try {
+    generated = await generateImage(
+      config,
+      {
+        prompt,
+        width,
+        height,
+        ...(prepared ? { image: { bytes: prepared.bytes, mimeType: prepared.mimeType } } : {}),
+      },
+      options,
+    );
+  } catch (error) {
+    // The Worker answered with an error, so no image was produced. Give the reservation back,
+    // except on timeout, where the model may still have run and spent Neurons.
+    if (
+      error instanceof ImageGenerationError &&
+      (error.code === "worker_error" || error.code === "content_flagged" || error.code === "worker_busy") &&
+      repo.refundImageQuota
+    ) {
+      await repo
+        .refundImageQuota({
+          lineUserId: input.userId,
+          utcDate: utcDateKey(now()),
+          costCentiNeurons,
+          globalLimitCentiNeurons: options.globalCapCentiNeurons ?? DAILY_GLOBAL_CAP_CENTI_NEURONS,
+          userLimitCentiNeurons: options.userCapCentiNeurons ?? DAILY_USER_CAP_CENTI_NEURONS,
+        })
+        .catch((refundError) => {
+          console.error("image quota refund failed", refundError instanceof Error ? refundError.message : "unknown");
+        });
+    }
+    throw error;
+  }
 
   let outputBytes = generated.bytes;
   let outputMime: string = generated.mimeType;
