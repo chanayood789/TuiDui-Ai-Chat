@@ -2,7 +2,14 @@ import { isAmbiguous, rankByQuery } from "@/src/search/thai";
 import type { AssetKind, AssetRecord, MemoryRecord, PendingAction } from "@/src/db/types";
 import { MIN_EXTRACTED_TEXT } from "@/src/ai/client";
 import { readDocument } from "@/src/files/extract";
-import { messagePlainText, textMessage, textWithPostbacks, wipeConfirmMessage } from "@/src/line/messages";
+import { linkCard, messagePlainText, textMessage, textWithPostbacks, wipeConfirmMessage } from "@/src/line/messages";
+import {
+  ImageGenerationError,
+  ImagePreparationError,
+  generateAndStoreImage,
+  isImageWorkerConfigured,
+  parseImageGenerateCommand,
+} from "@/src/image-generation/client";
 import type { LineMessage } from "@/src/line/types";
 import { optionalConversationSticker, requestedConversationStickers } from "@/src/line/stickers";
 import { consumePendingImageText, isImageAction, runImageAction, stageIncomingImage } from "@/src/bot/image-pending";
@@ -372,10 +379,49 @@ async function routeText(userId: string, text: string, deps: BotDeps): Promise<L
   if (stickerReply) return stickerReply;
   const imageMessages = await consumePendingImageText(userId, text, deps);
   if (imageMessages) return imageMessages;
+
+  if (isImageWorkerConfigured(deps.config)) {
+    const imageCommand = parseImageGenerateCommand(text);
+    if (imageCommand) {
+      if (!imageCommand.prompt) {
+        return [textMessage("บอกลักษณะรูปที่อยากให้สร้างเพิ่มอีกนิด เช่น สร้างรูปแมวใส่ชุดนักบินอวกาศ")];
+      }
+      try {
+        const url = await generateAndStoreImage(
+          deps.config,
+          deps.files,
+          deps.repo,
+          { userId, prompt: imageCommand.prompt },
+          { now: deps.now },
+        );
+        return [
+          textMessage("สร้างรูปให้แล้วครับ"),
+          linkCard({
+            altText: "ภาพที่สร้างด้วย TuiDui AI",
+            title: "ภาพที่สร้างแล้ว",
+            body: imageCommand.prompt.slice(0, 240),
+            label: "เปิดรูป",
+            url,
+          }),
+        ];
+      } catch (error) {
+        console.error("image generation failed", error instanceof Error ? error.message : "unknown");
+        if (error instanceof ImageGenerationError || error instanceof ImagePreparationError) {
+          return [textMessage(error.userMessage)];
+        }
+        return [textMessage("ตอนนี้สร้างรูปไม่สำเร็จครับ ลองใหม่อีกครั้งภายหลังได้ครับ")];
+      }
+    }
+  }
   return dispatch(userId, text, detectIntent(text, deps.now()), deps);
 }
 
-export async function handleText(userId: string, rawText: string, deps: BotDeps): Promise<LineMessage[]> {
+export async function handleText(
+  userId: string,
+  rawText: string,
+  deps: BotDeps,
+  options: { includeOptionalSticker?: boolean } = {},
+): Promise<LineMessage[]> {
   const text = rawText.trim();
   const now = deps.now();
   await deps.repo.ensureUser(userId, { morningSummaryTime: deps.config.morningSummaryDefault });
@@ -406,7 +452,7 @@ export async function handleText(userId: string, rawText: string, deps: BotDeps)
     messages = await routeText(userId, text, deps);
   }
 
-  if (messages.length === 1 && messages[0]?.type === "text") {
+  if (options.includeOptionalSticker !== false && messages.length === 1 && messages[0]?.type === "text") {
     const recent = await deps.repo.recentMessages(userId, 8);
     const stickerContext = recent.map((message) => message.content).join("\\n");
     const requestedStickers = requestedConversationStickers(text, stickerContext);
@@ -535,7 +581,7 @@ export async function handleAudio(
       bytes: input.bytes,
     })).trim().slice(0, 4000);
     if (!transcript) return [textMessage("ฟังเสียงนี้ไม่ชัดครับ ลองอัดเสียงใหม่หรือพิมพ์ข้อความแทนได้เลย")];
-    const response = await handleText(userId, transcript, deps);
+    const response = await handleText(userId, transcript, deps, { includeOptionalSticker: false });
     return [textMessage(`ได้ยินว่า: ${transcript.slice(0, 1000)}`), ...response];
   } catch (error) {
     console.error("audio transcription failed", error instanceof Error ? error.message : error);

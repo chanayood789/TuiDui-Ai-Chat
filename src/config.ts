@@ -9,7 +9,7 @@ export interface AppConfig {
  cronSecret:string; monitoringPassword:string; aiProvider:AiProviderName; geminiApiKey:string; geminiApiKeys:string[];
  openaiApiKey:string; openrouterApiKey:string; groqApiKey:string; groqModel:string; typhoonApiKey:string; typhoonModel:string; tavilyApiKey:string; exaApiKey:string; aiModel:string; aiSmartModel:string;
  aiFallbackModels:string[]; aiVisionModel:string; aiMaxOutputTokens:number;
- morningSummaryDefault:string; liffId:string; lineLiffChannelId:string; appBaseUrl:string;
+ morningSummaryDefault:string; liffId:string; lineLiffChannelId:string; appBaseUrl:string; imageWorkerUrl:string; imageWorkerSecret:string;
 }
 function clean(value:string|undefined):string{return(value??"").trim();}
 function dedupeTrimmed(values:string[]):string[]{const out:string[]=[];const seen=new Set<string>();for(const value of values){const id=value.trim();if(!id||seen.has(id))continue;seen.add(id);out.push(id);}return out;}
@@ -33,7 +33,7 @@ export function loadConfig(env:Record<string,string|undefined>=process.env):AppC
  cronSecret:clean(env.CRON_SECRET),monitoringPassword:clean(env.MONITORING_PASSWORD),aiProvider,geminiApiKeys,geminiApiKey:geminiApiKeys[0]??"",openaiApiKey:clean(env.OPENAI_API_KEY),openrouterApiKey:clean(env.OPENROUTER_API_KEY),groqApiKey:clean(env.GROQ_API_KEY),groqModel:clean(env.GROQ_MODEL)||"openai/gpt-oss-20b",typhoonApiKey:clean(env.TYPHOON_API_KEY),typhoonModel:clean(env.TYPHOON_MODEL)||"typhoon-v2.5-30b-a3b-instruct",tavilyApiKey:clean(env.TAVILY_API_KEY),exaApiKey:clean(env.EXA_API_KEY),
  aiModel,aiSmartModel,aiFallbackModels:parseModelList(env.AI_FALLBACK_MODELS,DEFAULT_FALLBACK_MODELS),aiVisionModel:clean(env.AI_VISION_MODEL)||aiModel,
  aiMaxOutputTokens:Number.isFinite(maxTokens)&&maxTokens>0?Math.min(maxTokens,4096):1024,morningSummaryDefault:/^\d{2}:\d{2}$/.test(morning)?morning:"08:00",
- liffId,lineLiffChannelId:clean(env.LINE_LIFF_CHANNEL_ID),appBaseUrl:resolveBaseUrl(env)};
+ liffId,lineLiffChannelId:clean(env.LINE_LIFF_CHANNEL_ID),appBaseUrl:resolveBaseUrl(env),imageWorkerUrl:clean(env.IMAGE_WORKER_URL),imageWorkerSecret:clean(env.IMAGE_WORKER_SECRET)};
 }
 export function magicLinkSecret(config:Pick<AppConfig,"lineChannelSecret"|"cronSecret">):string{return config.lineChannelSecret||config.cronSecret;}
 export function liffChannelId(config:Pick<AppConfig,"lineLiffChannelId"|"liffId">):string{return config.lineLiffChannelId||config.liffId.split("-")[0]||"";}

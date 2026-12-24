@@ -1,3 +1,4 @@
+import type { ImageQuotaReservationInput, ImageQuotaReservationResult } from "@/src/image-generation/quota";
 import type {
   AssetRecord,
   MemoryRecord,
@@ -47,5 +48,6 @@ export interface Repository {
   releaseDelivery(key: string): Promise<void>;
   claimEvent(key: string): Promise<boolean>;
   releaseEvent(key: string): Promise<void>;
+  reserveImageQuota(input: ImageQuotaReservationInput): Promise<ImageQuotaReservationResult>;
   wipeUser(lineUserId: string): Promise<void>;
 }
