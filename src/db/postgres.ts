@@ -712,6 +712,29 @@ export function createPostgresRepository(databaseUrl: string): Repository {
       }
     },
 
+    async refundImageQuota(input) {
+      await ensure();
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        await client.query("SELECT pg_advisory_xact_lock($1)", [IMAGE_QUOTA_ADVISORY_LOCK]);
+        await client.query(
+          `UPDATE image_generation_daily_usage
+           SET centi_neurons = GREATEST(centi_neurons - $3, 0),
+               requests = GREATEST(requests - 1, 0),
+               updated_at = NOW()
+           WHERE utc_date = $1 AND scope IN ($2, $4)`,
+          [input.utcDate, "__global__", input.costCentiNeurons, "user:" + input.lineUserId],
+        );
+        await client.query("COMMIT");
+      } catch (error) {
+        await client.query("ROLLBACK").catch(() => {});
+        throw error;
+      } finally {
+        client.release();
+      }
+    },
+
     async wipeUser(lineUserId) {
       await ensure();
       const client = await pool.connect();
