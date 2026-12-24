@@ -1,7 +1,7 @@
 /**
  * Cloudflare Workers AI FLUX.2 Klein 4B neuron accounting (exact centi-neurons = 1/100 neuron).
  * - Workers AI Free allocation: 10,000 neurons/day, resets at 00:00 UTC (07:00 Asia/Bangkok).
- * - Output tile (512x512, rounded up): 26.05 neurons = 2,605 centi-neurons.
+ * - Output: 104.20 neurons per MP (1024x1024), with outputs below 1 MP billed at the 1 MP minimum.
  * - Input reference tile (512x512, rounded up): 5.37 neurons = 537 centi-neurons.
  * - For 768x768 output: ceil(768/512) * ceil(768/512) = 4 tiles = 104.20 neurons (generate)
  *   or 4 output + 1 input tile (< 512x512) = 109.57 neurons (edit).
@@ -49,12 +49,17 @@ export function tileCount(width: number, height: number): number {
   return Math.ceil(Math.max(1, width) / TILE_SIZE) * Math.ceil(Math.max(1, height) / TILE_SIZE);
 }
 
+/** Cloudflare pricing: FLUX.2 Klein 4B output is 104.20 neurons per MP, with a 1 MP minimum. */
+export const OUTPUT_NEURONS_PER_MP_CENTI = 10_420;
+export const MP_PIXELS = 1024 * 1024;
+
 export function estimateImageCentiNeurons(input: {
   outputWidth: number;
   outputHeight: number;
   inputImage?: { width: number; height: number };
 }): number {
-  const outputCost = tileCount(input.outputWidth, input.outputHeight) * OUTPUT_NEURONS_PER_TILE_CENTI;
+  const pixels = Math.max(1, input.outputWidth) * Math.max(1, input.outputHeight);
+  const outputCost = Math.ceil((OUTPUT_NEURONS_PER_MP_CENTI * Math.max(MP_PIXELS, pixels)) / MP_PIXELS);
   const inputCost = input.inputImage
     ? tileCount(input.inputImage.width, input.inputImage.height) * INPUT_NEURONS_PER_TILE_CENTI
     : 0;

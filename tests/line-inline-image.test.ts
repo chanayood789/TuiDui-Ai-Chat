@@ -238,7 +238,7 @@ describe("creation and editing reply with the image in chat", () => {
     const reply = await stageIncomingImage("U1", { messageId: "m1", bytes: photo, contentType: "image/jpeg" }, deps);
     expect(texts(reply)).toContain("ได้รับรูปแล้ว");
     expect(texts(reply)).toContain("เก็บรูปทั้งหมดเข้าคลัง");
-    expect(texts(reply)).toContain("แก้รูปนี้ ใส่หมวกแดงให้หน่อย");
+    expect(texts(reply)).toContain("เพิ่มบ้านเข้าไปสามหลัง");
   });
 });
 

@@ -4,6 +4,12 @@ import type { Repository } from "@/src/db/repository";
 import type { FileStore } from "@/src/files/store";
 import type { StoredGeneratedImage } from "@/src/image-generation/stored";
 import {
+  chooseEditOutputSize,
+  EDIT_PRESERVE_INSTRUCTION,
+  normalizeEditOutput,
+  readOrientedAspect,
+} from "@/src/image-generation/edit-size";
+import {
   detectImageMimeType,
   extensionForImageMimeType,
   isSupportedImageMimeType,
@@ -59,8 +65,8 @@ export interface ImageGenerationInput {
   userId: string;
   prompt: string;
   image?: { bytes: Uint8Array; mimeType?: string };
-  width?: 512 | 768 | 1024;
-  height?: 512 | 768 | 1024;
+  width?: number;
+  height?: number;
 }
 
 export interface GeneratedImageResult {
@@ -144,8 +150,8 @@ export async function generateImage(
   input: {
     prompt: string;
     image?: { bytes: Uint8Array; mimeType: SupportedImageMimeType };
-    width?: 512 | 768 | 1024;
-    height?: 512 | 768 | 1024;
+    width?: number;
+    height?: number;
   },
   options: Pick<ImageGenerationOptions, "fetchImpl" | "now" | "timeoutMs" | "nonceFactory"> = {},
 ): Promise<GeneratedImageResult> {
@@ -156,7 +162,7 @@ export async function generateImage(
       "ตอนนี้ยังไม่ได้เปิดใช้งานระบบสร้างรูปครับ",
     );
   }
-  const prompt = input.prompt.trim().slice(0, 1800);
+  let prompt = input.prompt.trim().slice(0, 1800);
   if (!prompt) {
     throw new ImageGenerationError(
       "invalid_prompt",
@@ -287,7 +293,7 @@ export async function generateAndStoreImageDetailed(
       "ตอนนี้ยังไม่ได้เปิดใช้งานระบบสร้างรูปครับ",
     );
   }
-  const prompt = input.prompt.trim().slice(0, 1800);
+  let prompt = input.prompt.trim().slice(0, 1800);
   if (!prompt) {
     throw new ImageGenerationError(
       "invalid_prompt",
@@ -298,12 +304,17 @@ export async function generateAndStoreImageDetailed(
 
   // Validate and resize reference image BEFORE reserving daily quota so unreadable images don't waste quota.
   let prepared: PreparedReferenceImage | undefined;
+  let editSize: { width: number; height: number } | null = null;
   if (input.image) {
     prepared = await prepareReferenceImage(input.image.bytes);
+    // Keep the original aspect ratio (after EXIF orientation) instead of always returning 768x768.
+    const aspect = (await readOrientedAspect(input.image.bytes)) ?? { width: prepared.width, height: prepared.height };
+    editSize = chooseEditOutputSize(aspect.width, aspect.height);
+    prompt = (prompt.slice(0, 1800 - EDIT_PRESERVE_INSTRUCTION.length) + EDIT_PRESERVE_INSTRUCTION).trim();
   }
 
-  const width = input.width ?? DEFAULT_IMAGE_WIDTH;
-  const height = input.height ?? DEFAULT_IMAGE_HEIGHT;
+  const width = input.width ?? editSize?.width ?? DEFAULT_IMAGE_WIDTH;
+  const height = input.height ?? editSize?.height ?? DEFAULT_IMAGE_HEIGHT;
   const now = options.now ?? (() => new Date());
   const costCentiNeurons = estimateImageCentiNeurons({
     outputWidth: width,
@@ -349,12 +360,19 @@ export async function generateAndStoreImageDetailed(
     options,
   );
 
-  const ext = extensionForImageMimeType(generated.mimeType);
+  let outputBytes = generated.bytes;
+  let outputMime: string = generated.mimeType;
+  if (editSize && width === editSize.width && height === editSize.height) {
+    const normalized = await normalizeEditOutput(generated.bytes, generated.mimeType, editSize);
+    outputBytes = normalized.bytes;
+    outputMime = normalized.mimeType;
+  }
+  const ext = extensionForImageMimeType(outputMime as SupportedImageMimeType);
   const stored = await files.save({
     userId: input.userId,
     filename: "generated-" + now().getTime() + "." + ext,
-    bytes: generated.bytes,
-    contentType: generated.mimeType,
+    bytes: outputBytes,
+    contentType: outputMime,
   });
 
   if (!stored.stored || !stored.url) {
@@ -380,7 +398,7 @@ export async function generateAndStoreImageDetailed(
     );
   }
 
-  return { url: stored.url, pathname: stored.pathname, bytes: generated.bytes, mimeType: generated.mimeType };
+  return { url: stored.url, pathname: stored.pathname, bytes: outputBytes, mimeType: outputMime };
 }
 
 export { ImagePreparationError };
