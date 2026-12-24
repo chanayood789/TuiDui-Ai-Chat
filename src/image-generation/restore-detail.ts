@@ -15,7 +15,7 @@ import sharp from "sharp";
  */
 
 export const RESTORE_ANALYSIS_WIDTH = 384;
-export const RESTORE_MASK_WIDTH = 512;
+export const RESTORE_MASK_WIDTH = 1024;
 export const RESTORE_MIN_ALIGN_SCORE = 0.8;
 export const RESTORE_MAX_CHANGED_FRACTION = 0.45;
 export const RESTORE_MIN_CHANGED_FRACTION = 0.002;
@@ -166,32 +166,32 @@ export async function alignOutputToOriginal(original: Uint8Array, output: Uint8A
 }
 
 function boxBlurGray(src: Float32Array, w: number, h: number, r: number): Float32Array {
+  // Same as a direct window average that ignores samples outside the image, computed with running sums.
   const tmp = new Float32Array(w * h);
   const out = new Float32Array(w * h);
   for (let y = 0; y < h; y += 1) {
+    const row = y * w;
+    let sum = 0;
+    for (let x = 0; x <= r && x < w; x += 1) sum += src[row + x]!;
     for (let x = 0; x < w; x += 1) {
-      let sum = 0;
-      let n = 0;
-      for (let k = -r; k <= r; k += 1) {
-        const xx = x + k;
-        if (xx < 0 || xx >= w) continue;
-        sum += src[y * w + xx]!;
-        n += 1;
-      }
-      tmp[y * w + x] = sum / n;
+      const n = Math.min(w - 1, x + r) - Math.max(0, x - r) + 1;
+      tmp[row + x] = sum / n;
+      const add = x + r + 1;
+      const rem = x - r;
+      if (add < w) sum += src[row + add]!;
+      if (rem >= 0) sum -= src[row + rem]!;
     }
   }
-  for (let y = 0; y < h; y += 1) {
-    for (let x = 0; x < w; x += 1) {
-      let sum = 0;
-      let n = 0;
-      for (let k = -r; k <= r; k += 1) {
-        const yy = y + k;
-        if (yy < 0 || yy >= h) continue;
-        sum += tmp[yy * w + x]!;
-        n += 1;
-      }
+  for (let x = 0; x < w; x += 1) {
+    let sum = 0;
+    for (let y = 0; y <= r && y < h; y += 1) sum += tmp[y * w + x]!;
+    for (let y = 0; y < h; y += 1) {
+      const n = Math.min(h - 1, y + r) - Math.max(0, y - r) + 1;
       out[y * w + x] = sum / n;
+      const add = y + r + 1;
+      const rem = y - r;
+      if (add < h) sum += tmp[add * w + x]!;
+      if (rem >= 0) sum -= tmp[rem * w + x]!;
     }
   }
   return out;
@@ -215,6 +215,38 @@ function morph(mask: Uint8Array, w: number, h: number, r: number, mode: "dilate"
         }
       }
       out[y * w + x] = v;
+    }
+  }
+  return out;
+}
+
+/** Separable square morphology on 0/1 masks (same result as `morph`, much faster). */
+function morphSep(mask: Uint8Array, w: number, h: number, r: number, mode: "dilate" | "erode"): Uint8Array {
+  if (r <= 0) return Uint8Array.from(mask);
+  const tmp = new Uint8Array(w * h);
+  const out = new Uint8Array(w * h);
+  const want = mode === "dilate" ? 1 : 0;
+  for (let y = 0; y < h; y += 1) {
+    const row = y * w;
+    let cnt = 0;
+    for (let x = 0; x <= r && x < w; x += 1) if (mask[row + x] === want) cnt += 1;
+    for (let x = 0; x < w; x += 1) {
+      tmp[row + x] = cnt > 0 ? want : 1 - want;
+      const add = x + r + 1;
+      const rem = x - r;
+      if (add < w && mask[row + add] === want) cnt += 1;
+      if (rem >= 0 && mask[row + rem] === want) cnt -= 1;
+    }
+  }
+  for (let x = 0; x < w; x += 1) {
+    let cnt = 0;
+    for (let y = 0; y <= r && y < h; y += 1) if (tmp[y * w + x] === want) cnt += 1;
+    for (let y = 0; y < h; y += 1) {
+      out[y * w + x] = cnt > 0 ? want : 1 - want;
+      const add = y + r + 1;
+      const rem = y - r;
+      if (add < h && tmp[add * w + x] === want) cnt += 1;
+      if (rem >= 0 && tmp[rem * w + x] === want) cnt -= 1;
     }
   }
   return out;
@@ -277,6 +309,279 @@ async function rgbRaw(pipeline: ReturnType<typeof sharp>): Promise<{ data: Buffe
   return { data, width: info.width, height: info.height };
 }
 
+
+export const RESTORE_OPEN_RADIUS = 3;
+export const RESTORE_MIN_COMPONENT_FRACTION = 0.02;
+
+/** Connected components (8-connectivity). Returns labels and sizes (index 0 unused). */
+function labelComponents(mask: Uint8Array, w: number, h: number, value: number): { lab: Int32Array; sizes: number[] } {
+  const lab = new Int32Array(w * h);
+  const sizes = [0];
+  const stack = new Int32Array(w * h);
+  let n = 0;
+  for (let s = 0; s < w * h; s += 1) {
+    if (mask[s] !== value || lab[s]) continue;
+    n += 1;
+    let sp = 0;
+    stack[sp++] = s;
+    lab[s] = n;
+    let size = 0;
+    while (sp > 0) {
+      const p = stack[--sp]!;
+      size += 1;
+      const y = Math.floor(p / w);
+      const x = p - y * w;
+      for (let dy = -1; dy <= 1; dy += 1) {
+        const yy = y + dy;
+        if (yy < 0 || yy >= h) continue;
+        for (let dx = -1; dx <= 1; dx += 1) {
+          const xx = x + dx;
+          if (xx < 0 || xx >= w) continue;
+          const q = yy * w + xx;
+          if (mask[q] === value && !lab[q]) {
+            lab[q] = n;
+            stack[sp++] = q;
+          }
+        }
+      }
+    }
+    sizes.push(size);
+  }
+  return { lab, sizes };
+}
+
+function keepLargeComponents(mask: Uint8Array, w: number, h: number, frac: number): Uint8Array {
+  const { lab, sizes } = labelComponents(mask, w, h, 1);
+  let big = 0;
+  for (let i = 1; i < sizes.length; i += 1) big = Math.max(big, sizes[i]!);
+  const out = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i += 1) {
+    const l = lab[i]!;
+    if (l && sizes[l]! >= Math.max(12, frac * big)) out[i] = 1;
+  }
+  return out;
+}
+
+/** Fill background holes enclosed by the mask (not reaching the frame border or uncovered area). */
+function fillSmallHoles(mask: Uint8Array, valid: Uint8Array, w: number, h: number, maxFrac: number): Uint8Array {
+  const inv = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i += 1) inv[i] = mask[i] ? 0 : 1;
+  const { lab, sizes } = labelComponents(inv, w, h, 1);
+  const border = new Set<number>();
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const i = y * w + x;
+      if (inv[i] && (y === 0 || x === 0 || y === h - 1 || x === w - 1 || !valid[i])) border.add(lab[i]!);
+    }
+  }
+  const out = Uint8Array.from(mask);
+  for (let i = 0; i < w * h; i += 1) {
+    const l = lab[i]!;
+    if (l && !border.has(l) && sizes[l]! < maxFrac * w * h) out[i] = 1;
+  }
+  return out;
+}
+
+async function nearestUp(small: Uint8Array, sw: number, sh: number, W: number, H: number): Promise<Uint8Array> {
+  const { data, info } = await sharp(small, { raw: { width: sw, height: sh, channels: 1 } })
+    .resize(W, H, { fit: "fill", kernel: "nearest" })
+    .toColourspace("b-w")
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const out = new Uint8Array(W * H);
+  for (let i = 0; i < W * H; i += 1) out[i] = data[i * info.channels]! > 127 ? 1 : 0;
+  return out;
+}
+
+function boxF(src: Float32Array, w: number, h: number, r: number): Float32Array {
+  if (r <= 0) return Float32Array.from(src);
+  const tmp = new Float32Array(w * h);
+  const out = new Float32Array(w * h);
+  for (let y = 0; y < h; y += 1) {
+    let sum = 0;
+    for (let x = -r; x <= r; x += 1) sum += src[y * w + Math.min(w - 1, Math.max(0, x))]!;
+    for (let x = 0; x < w; x += 1) {
+      tmp[y * w + x] = sum / (2 * r + 1);
+      sum += src[y * w + Math.min(w - 1, x + r + 1)]! - src[y * w + Math.max(0, x - r)]!;
+    }
+  }
+  for (let x = 0; x < w; x += 1) {
+    let sum = 0;
+    for (let y = -r; y <= r; y += 1) sum += tmp[Math.min(h - 1, Math.max(0, y)) * w + x]!;
+    for (let y = 0; y < h; y += 1) {
+      out[y * w + x] = sum / (2 * r + 1);
+      sum += tmp[Math.min(h - 1, y + r + 1) * w + x]! - tmp[Math.max(0, y - r) * w + x]!;
+    }
+  }
+  return out;
+}
+
+/** Low-frequency tone/colour correction for the model image, computed at reduced resolution. */
+function localToneCorrection(
+  B: Buffer, C: Buffer, V: Uint8Array, origZoneSmall: Uint8Array, ww: number, wh: number, TW: number, TH: number,
+): { low: Float32Array[]; cw: number; ch: number; f: number } {
+  const f = Math.max(1, Math.round(TW / 900));
+  const cw = Math.ceil(TW / f);
+  const ch = Math.ceil(TH / f);
+  const Ol = [new Float32Array(cw * ch), new Float32Array(cw * ch), new Float32Array(cw * ch)];
+  const Cl = [new Float32Array(cw * ch), new Float32Array(cw * ch), new Float32Array(cw * ch)];
+  const wt = new Float32Array(cw * ch);
+  const cnt = new Float32Array(cw * ch);
+  for (let y = 0; y < TH; y += 1) {
+    const cy = Math.floor(y / f);
+    const my = Math.min(wh - 1, Math.floor((y * wh) / TH));
+    for (let x = 0; x < TW; x += 1) {
+      const cx = Math.floor(x / f);
+      const ci = cy * cw + cx;
+      const i = y * TW + x;
+      for (let c = 0; c < 3; c += 1) {
+        Ol[c]![ci]! += B[i * 3 + c]!;
+        Cl[c]![ci]! += C[i * 3 + c]!;
+      }
+      cnt[ci]! += 1;
+      const mx = Math.min(ww - 1, Math.floor((x * ww) / TW));
+      if (origZoneSmall[my * ww + mx] && V[i]) wt[ci]! += 1;
+    }
+  }
+  for (let i = 0; i < cw * ch; i += 1) {
+    const k = Math.max(1, cnt[i]!);
+    for (let c = 0; c < 3; c += 1) {
+      Ol[c]![i]! /= k;
+      Cl[c]![i]! /= k;
+    }
+    wt[i]! /= k;
+  }
+  const rb = Math.max(1, Math.round(6 / f));
+  const diff = [0, 1, 2].map((c) => {
+    const a = boxF(Ol[c]!, cw, ch, rb);
+    const b = boxF(Cl[c]!, cw, ch, rb);
+    const d = new Float32Array(cw * ch);
+    for (let i = 0; i < cw * ch; i += 1) d[i] = a[i]! - b[i]!;
+    return d;
+  });
+  let rr = Math.max(2, Math.round(12 / f));
+  let v = diff.map((d) => {
+    const o = new Float32Array(cw * ch);
+    for (let i = 0; i < cw * ch; i += 1) o[i] = d[i]! * wt[i]!;
+    return o;
+  });
+  let wcur = Float32Array.from(wt);
+  let outV: Float32Array[] = v;
+  let outW: Float32Array = wcur;
+  for (let it = 0; it < 4; it += 1) {
+    const bv: Float32Array[] = v.map((vc) => boxF(vc, cw, ch, rr));
+    outV = bv;
+    const bw: Float32Array = boxF(wcur, cw, ch, rr);
+    outW = bw;
+    v = outV.map((ov, c) => {
+      const o = new Float32Array(cw * ch);
+      for (let i = 0; i < cw * ch; i += 1) o[i] = outW[i]! > 1e-6 ? ov[i]! : v[c]![i]!;
+      return o;
+    });
+    const nw = new Float32Array(cw * ch);
+    for (let i = 0; i < cw * ch; i += 1) nw[i] = outW[i]! > 1e-6 ? outW[i]! : wcur[i]!;
+    wcur = nw;
+    rr *= 2;
+  }
+  const rs = Math.max(1, Math.round(8 / f));
+  const corrLow = outV.map((ov) => {
+    const o = new Float32Array(cw * ch);
+    for (let i = 0; i < cw * ch; i += 1) o[i] = ov[i]! / Math.max(outW[i]!, 1e-6);
+    return boxF(o, cw, ch, rs);
+  });
+  return { low: corrLow as Float32Array[], cw, ch, f };
+}
+
+/**
+ * Weight for the tone correction: 1 outside the changed area and at its boundary, fading to 0 deep
+ * inside the edit, so the edited object keeps the model's own colour while the model background
+ * around it still meets the original at the same tone.
+ */
+function toneFadeWeight(changed: Uint8Array, ww: number, wh: number, fadePx: number): Float32Array {
+  const INF = 1e9;
+  const d = new Float32Array(ww * wh);
+  for (let i = 0; i < ww * wh; i += 1) d[i] = changed[i] ? INF : 0;
+  const at = (x: number, y: number) => (x < 0 || y < 0 || x >= ww || y >= wh ? 0 : d[y * ww + x]!);
+  for (let y = 0; y < wh; y += 1) for (let x = 0; x < ww; x += 1) {
+    const i = y * ww + x;
+    if (d[i] === 0) continue;
+    d[i] = Math.min(d[i]!, at(x - 1, y) + 1, at(x, y - 1) + 1, at(x - 1, y - 1) + 1.414, at(x + 1, y - 1) + 1.414);
+  }
+  for (let y = wh - 1; y >= 0; y -= 1) for (let x = ww - 1; x >= 0; x -= 1) {
+    const i = y * ww + x;
+    if (d[i] === 0) continue;
+    d[i] = Math.min(d[i]!, at(x + 1, y) + 1, at(x, y + 1) + 1, at(x + 1, y + 1) + 1.414, at(x - 1, y + 1) + 1.414);
+  }
+  const w = new Float32Array(ww * wh);
+  for (let i = 0; i < ww * wh; i += 1) {
+    const t = Math.min(1, d[i]! / fadePx);
+    w[i] = 1 - t * t * (3 - 2 * t);
+  }
+  return w;
+}
+
+function medianOfSample(vals: Float32Array): number {
+  const arr = Float64Array.from(vals).sort();
+  const mid = Math.floor(arr.length / 2);
+  return arr.length % 2 ? arr[mid]! : (arr[mid - 1]! + arr[mid]!) / 2;
+}
+
+/**
+ * Grain level (robust sigma of the high-pass residual) of original and model in confidently unchanged
+ * areas, measured on a subsample of pixels; returns the noise sigma to add to the model.
+ */
+function grainToAdd(
+  B: Buffer, C: Buffer, V: Uint8Array, origZoneSmall: Uint8Array, ww: number, wh: number, TW: number, TH: number,
+): [number, number, number] {
+  const step = Math.max(1, Math.round(Math.sqrt((TW * TH) / 400_000)));
+  const add: number[] = [];
+  const lum = (src: Buffer, i: number) => (src[i * 3]! + src[i * 3 + 1]! + src[i * 3 + 2]!) / 3;
+  const samples: Float32Array[] = [];
+  for (const src of [B, C]) {
+    const vals: number[] = [];
+    for (let y = 1; y < TH - 1; y += step) {
+      const my = Math.min(wh - 1, Math.floor((y * wh) / TH));
+      for (let x = 1; x < TW - 1; x += step) {
+        const i = y * TW + x;
+        const mx = Math.min(ww - 1, Math.floor((x * ww) / TW));
+        if (!origZoneSmall[my * ww + mx] || !V[i]) continue;
+        let sum = 0;
+        for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) sum += lum(src, i + dy * TW + dx);
+        vals.push(lum(src, i) - sum / 9);
+      }
+    }
+    samples.push(Float32Array.from(vals));
+  }
+  const sigma = samples.map((v) => {
+    if (v.length < 100) return 0;
+    const med = medianOfSample(v);
+    const dev = new Float32Array(v.length);
+    for (let i = 0; i < v.length; i += 1) dev[i] = Math.abs(v[i]! - med);
+    return 1.4826 * medianOfSample(dev);
+  });
+  // Same estimate for all channels (the residual is measured on luminance).
+  const s = Math.sqrt(Math.max(0, sigma[0]! ** 2 - sigma[1]! ** 2));
+  void add;
+  return [s, s, s];
+}
+
+function makeNoise(N: number, sigma: number): Float32Array {
+  let seed = 0x9e3779b9;
+  const rand = () => {
+    seed |= 0;
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  // Sum of four uniforms, close to gaussian with sigma 1.
+  const base = new Float32Array(N);
+  if (sigma > 0.05) {
+    for (let i = 0; i < N; i += 1) base[i] = (rand() + rand() + rand() + rand() - 2) * 1.7320508;
+  }
+  return base;
+}
+
 export async function restoreOriginalDetail(
   originalBytes: Uint8Array,
   outputBytes: Uint8Array,
@@ -316,6 +621,7 @@ export async function restoreOriginalDetail(
     if (residual === null || residual < RESTORE_MIN_GLOBAL_RESIDUAL) return keep("looks like a global edit (style, lighting or blur)", { globalResidual: residual ?? undefined });
 
     const align = await alignOutputToOriginal(originalBytes, outputBytes);
+    if (residual === null || residual < RESTORE_MIN_GLOBAL_RESIDUAL) return keep("looks like a global edit (style, lighting or blur)", { globalResidual: residual ?? undefined });
     if (align.score < RESTORE_MIN_ALIGN_SCORE) return keep("alignment not reliable", { alignScore: align.score });
 
     const base = sharp(originalBytes, { failOn: "error" }).rotate().resize(TW, TH, { fit: "fill", kernel: "lanczos3" });
@@ -351,16 +657,21 @@ export async function restoreOriginalDetail(
       }
     }
 
-    // Change mask at low resolution.
+    // Change mask at low resolution (about 1024 px wide, so thin outlines can be told from real changes).
     const ww = Math.min(RESTORE_MASK_WIDTH, TW);
     const wh = Math.max(1, Math.round((TH * ww) / TW));
+    const scaleM = ww / 1024;
+    const rad = (r: number) => Math.max(1, Math.round(r * scaleM));
     const Bw = await rgbRaw(base.clone().resize(ww, wh, { fit: "fill" }));
     const Cw = await rgbRaw(sharp(C, { raw: { width: TW, height: TH, channels: 3 } }).resize(ww, wh, { fit: "fill" }));
+    const Vw = await sharp(V, { raw: { width: TW, height: TH, channels: 1 } }).resize(ww, wh, { fit: "fill", kernel: "nearest" }).toColourspace("b-w").raw().toBuffer({ resolveWithObject: true });
     const n = ww * wh;
+    const Vm = new Uint8Array(n);
+    for (let i = 0; i < n; i += 1) Vm[i] = Vw.data[i * Vw.info.channels]! > 0 ? 1 : 0;
     const offset = [0, 1, 2].map((c) => {
-      const diffs = new Float64Array(n);
-      for (let i = 0; i < n; i += 1) diffs[i] = Cw.data[i * 3 + c]! - Bw.data[i * 3 + c]!;
-      return median(diffs);
+      const diffs: number[] = [];
+      for (let i = 0; i < n; i += 1) if (Vm[i]) diffs.push(Cw.data[i * 3 + c]! - Bw.data[i * 3 + c]!);
+      return diffs.length ? median(Float64Array.from(diffs)) : 0;
     });
     const chanB = [new Float32Array(n), new Float32Array(n), new Float32Array(n)];
     const chanC = [new Float32Array(n), new Float32Array(n), new Float32Array(n)];
@@ -370,13 +681,13 @@ export async function restoreOriginalDetail(
         chanC[c]![i] = Cw.data[i * 3 + c]! - offset[c]!;
       }
     }
-    const blurB = chanB.map((ch) => boxBlurGray(ch, ww, wh, 2));
-    const blurC = chanC.map((ch) => boxBlurGray(ch, ww, wh, 2));
+    const blurB = chanB.map((ch) => boxBlurGray(ch, ww, wh, rad(2)));
+    const blurC = chanC.map((ch) => boxBlurGray(ch, ww, wh, rad(2)));
     let changed: Uint8Array = new Uint8Array(n);
     let changedCount = 0;
     for (let i = 0; i < n; i += 1) {
       const d = (Math.abs(blurC[0]![i]! - blurB[0]![i]!) + Math.abs(blurC[1]![i]! - blurB[1]![i]!) + Math.abs(blurC[2]![i]! - blurB[2]![i]!)) / 3;
-      if (d > RESTORE_DIFF_THRESHOLD) {
+      if (d > RESTORE_DIFF_THRESHOLD && Vm[i]) {
         changed[i] = 1;
         changedCount += 1;
       }
@@ -385,33 +696,105 @@ export async function restoreOriginalDetail(
     if (changedFraction > RESTORE_MAX_CHANGED_FRACTION) return keep("too much of the image changed", { alignScore: align.score, changedFraction });
     if (changedFraction < RESTORE_MIN_CHANGED_FRACTION) return keep("no local change detected", { alignScore: align.score, changedFraction });
 
-    changed = morph(changed, ww, wh, 3, "dilate");
-    let keepOrig: Uint8Array = new Uint8Array(n);
-    for (let i = 0; i < n; i += 1) keepOrig[i] = changed[i] ? 0 : 1;
-    keepOrig = morph(keepOrig, ww, wh, 2, "erode");
+    // Close small gaps, treating the area the model output does not cover as changed.
+    const outsideOrChanged = new Uint8Array(n);
+    for (let i = 0; i < n; i += 1) outsideOrChanged[i] = changed[i] || !Vm[i] ? 1 : 0;
+    const closed = morphSep(morphSep(outsideOrChanged, ww, wh, rad(2), "dilate"), ww, wh, rad(2), "erode");
+    for (let i = 0; i < n; i += 1) changed[i] = closed[i] && Vm[i] ? 1 : 0;
+    // Opening: drop thin outlines (edges the model redrew or shifted slightly) and keep solid changed areas.
+    changed = morphSep(morphSep(changed, ww, wh, rad(RESTORE_OPEN_RADIUS), "erode"), ww, wh, rad(RESTORE_OPEN_RADIUS), "dilate");
+    // Keep only coherent components.
+    changed = keepLargeComponents(changed, ww, wh, RESTORE_MIN_COMPONENT_FRACTION);
+    // Close gaps inside the kept areas.
+    changed = morphSep(morphSep(changed, ww, wh, rad(3), "dilate"), ww, wh, rad(3), "erode");
+    for (let i = 0; i < n; i += 1) if (!Vm[i]) changed[i] = 0;
+    changed = fillSmallHoles(changed, Vm, ww, wh, 0.01);
+    let keptCount = 0;
+    for (let i = 0; i < n; i += 1) keptCount += changed[i]!;
+    if (keptCount / n < RESTORE_MIN_CHANGED_FRACTION) return keep("no coherent local change detected", { alignScore: align.score, changedFraction });
 
-    const maskSmall = Buffer.alloc(n);
-    for (let i = 0; i < n; i += 1) maskSmall[i] = keepOrig[i] ? 255 : 0;
-    const sigma = Math.max(2, TW / 250);
-    const maskFull = await sharp(maskSmall, { raw: { width: ww, height: wh, channels: 1 } })
+    const modelZone = morphSep(changed, ww, wh, rad(4), "dilate");
+    const farZone = morphSep(changed, ww, wh, rad(7), "dilate");
+    const origZoneSmall = new Uint8Array(n);
+    for (let i = 0; i < n; i += 1) origZoneSmall[i] = !farZone[i] && Vm[i] ? 1 : 0;
+
+    // Soft mask: 1 = original, 0 = model.
+    const inv = new Uint8Array(n);
+    for (let i = 0; i < n; i += 1) inv[i] = modelZone[i] ? 0 : 255;
+    const soft = await sharp(inv, { raw: { width: ww, height: wh, channels: 1 } })
       .resize(TW, TH, { fit: "fill", kernel: "cubic" })
-      .blur(sigma)
       .toColourspace("b-w")
       .raw()
       .toBuffer({ resolveWithObject: true });
-    const mc = maskFull.info.channels;
+    const sc = soft.info.channels;
+    const N = TW * TH;
+    const mask = new Float32Array(N);
+    for (let i = 0; i < N; i += 1) {
+      const m = soft.data[i * sc]! / 255;
+      mask[i] = V[i] ? Math.min(1, Math.max(0, (m - 0.15) / 0.7)) : 1;
+    }
 
-    const R = Buffer.alloc(TW * TH * 3);
-    for (let i = 0; i < TW * TH; i += 1) {
-      const m = V[i] ? maskFull.data[i * mc]! / 255 : 0;
-      for (let c = 0; c < 3; c += 1) {
-        const b = B.data[i * 3 + c]!;
-        const o = V[i] ? C[i * 3 + c]! : b;
-        R[i * 3 + c] = Math.round(b * m + o * (1 - m));
+    // Local tone match: low-frequency difference (original - model) estimated in confidently unchanged
+    // areas and spread over the frame, so the model part meets the original at the same tone.
+    const corr = localToneCorrection(B.data, C, V, origZoneSmall, ww, wh, TW, TH);
+    const fadeSmall = toneFadeWeight(changed, ww, wh, Math.max(3, 14 * scaleM));
+    const fadeBuf = await sharp(Buffer.from(fadeSmall.buffer), { raw: { width: ww, height: wh, channels: 1 } })
+      .resize(TW, TH, { fit: "fill", kernel: "linear" })
+      .toColourspace("b-w")
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const fc = fadeBuf.info.channels;
+
+    // Grain match: the model output is almost grain-free; add noise so its areas have the original's grain.
+    const grain = grainToAdd(B.data, C, V, origZoneSmall, ww, wh, TW, TH);
+    const noise = makeNoise(N, grain[0]);
+
+    const R = Buffer.alloc(N * 3);
+    const { low, cw, ch, f } = corr;
+    const xi0 = new Int32Array(TW);
+    const xi1 = new Int32Array(TW);
+    const xfx = new Float32Array(TW);
+    for (let x = 0; x < TW; x += 1) {
+      const gx = Math.min(cw - 1, Math.max(0, (x + 0.5) / f - 0.5));
+      const x0 = Math.floor(gx);
+      xi0[x] = x0;
+      xi1[x] = Math.min(cw - 1, x0 + 1);
+      xfx[x] = gx - x0;
+    }
+    const gs = grain[0];
+    for (let y = 0; y < TH; y += 1) {
+      const gy = Math.min(ch - 1, Math.max(0, (y + 0.5) / f - 0.5));
+      const y0 = Math.floor(gy);
+      const y1 = Math.min(ch - 1, y0 + 1);
+      const fy = gy - y0;
+      for (let x = 0; x < TW; x += 1) {
+        const i = y * TW + x;
+        const m = mask[i]!;
+        const p = i * 3;
+        if (!V[i] || m >= 1) {
+          R[p] = B.data[p]!;
+          R[p + 1] = B.data[p + 1]!;
+          R[p + 2] = B.data[p + 2]!;
+          continue;
+        }
+        const x0 = xi0[x]!;
+        const x1 = xi1[x]!;
+        const fx = xfx[x]!;
+        const fw = fadeBuf.data[i * fc]! / 255;
+        const nv = noise[i]! * gs;
+        for (let c = 0; c < 3; c += 1) {
+          const src = low[c]!;
+          const ta = src[y0 * cw + x0]! * (1 - fx) + src[y0 * cw + x1]! * fx;
+          const tb = src[y1 * cw + x0]! * (1 - fx) + src[y1 * cw + x1]! * fx;
+          const cv = (ta * (1 - fy) + tb * fy) * fw;
+          const o = B.data[p + c]!;
+          const b = Math.min(255, Math.max(0, C[p + c]! + cv + nv));
+          R[p + c] = m <= 0 ? Math.round(b) : Math.round(b * (1 - m) + o * m);
+        }
       }
     }
     const encoded = await sharp(R, { raw: { width: TW, height: TH, channels: 3 } })
-      .jpeg({ quality: RESTORE_JPEG_QUALITY, mozjpeg: true })
+      .jpeg({ quality: RESTORE_JPEG_QUALITY, mozjpeg: true, trellisQuantisation: false })
       .toBuffer();
     return {
       bytes: new Uint8Array(encoded),
