@@ -14,6 +14,7 @@ import { enforceMaleVoice, voiced } from "@/src/bot/persona";
 import { detectIntent } from "@/src/bot/intent";
 import { describeReminder } from "@/src/reminders/format";
 import { normalizeUtterance, parseReminder, type ParseReminderResult } from "@/src/reminders/parse";
+import { parseImageGenerateCommand } from "@/src/image-generation/client";
 
 export const IMAGE_FOLLOWUP_MS = 10 * 60 * 1000;
 const MAX_IMAGE_BYTES = 4_500_000;
@@ -143,6 +144,41 @@ export function classifyImageFollowUp(
   return null;
 }
 
+/**
+ * Natural edit instruction without the word "แก้รูป", used only while this user has a waiting photo
+ * (or replied to one of their own photos). Deterministic rules; returns false for anything that
+ * looks like a question, reminder, note, memory, search, sticker, new-image or ordinary chat message.
+ */
+export function isNaturalImageEditInstruction(raw: string): boolean {
+  const text = normalizeUtterance(raw).replace(/\s+/g, " ").trim();
+  if (!text || text.length > 200) return false;
+  const compact = text.replace(/\s+/g, "");
+  // Questions and lookups.
+  if (/[?？]/.test(text)) return false;
+  if (/(อะไร|ทำไม|ที่ไหน|ยังไง|อย่างไร|เท่าไหร่|เท่าไร|กี่โมง|ใคร|เมื่อไหร่|เมื่อไร|หรือเปล่า|รึเปล่า|หรือยัง|ใช่ไหม|ใช่มั้ย|ไหมครับ|มั้ยครับ|ไหมคะ)/u.test(compact)) return false;
+  if (/(ไหม|มั้ย)$/u.test(softenImageText(text))) return false;
+  // Existing commands keep priority.
+  if (/^(?:ขอบคุณ|สวัสดี|หวัดดี)/u.test(compact)) return false;
+  if (/(เตือน|นัดหมาย|ปลุก|โน้ต|จด|บันทึก|ความจำ|จำไว้|จำหน่อย|ค้นหา|หารูป|หาไฟล์|สติกเกอร์|สติ๊กเกอร์)/u.test(compact)) return false;
+  if (parseImageGenerateCommand(text)) return false;
+  if (/^(?:ช่วย)?(?:สร้าง|วาด|ออกแบบ)(?:รูป|ภาพ)/u.test(compact)) return false;
+
+  // Short colour requests such as "ขอสีฟ้า".
+  if (/^ขอ(?:เป็น)?(?:สี|พื้นหลัง|ฉากหลัง|ภาพ|รูป)/u.test(compact)) return true;
+  const polite = "(?:ช่วย|ขอ|ลอง|อยากให้|อยากได้|ทำให้|ทำ)?";
+  const verbs = "(?:เพิ่ม|ใส่|เติม|ลบ|เอา|ตัด|เปลี่ยน|ปรับ|แต่ง|แก้|ทำ|แปลง|ทำให้|ระบาย|ทา|ย้อม|เบลอ|ครอป|ครอบ|หมุน|พลิก|กลับด้าน|ซูม|ขยาย|ย่อ|เขียน|แปะ|วาง|ติด|ถอด|ล้าง|รีทัช|remove|add|change|replace|make)";
+  if (!new RegExp("^" + polite + verbs, "iu").test(compact)) return false;
+  // Conversational phrases that start with an edit verb but are not picture edits.
+  if (/^(?:เปลี่ยนใจ|เปลี่ยนเรื่อง|เปลี่ยนหัวข้อ|เพิ่มเพื่อน|เพิ่มเงิน|ปรับความเข้าใจ|ตัดปัญหา|ขอโทษ)/u.test(compact)) return false;
+  // "ลบรูปนี้" / "เอารูปนี้ออก" is about the photo itself (discard), not editing its content.
+  if (/^(?:ช่วย)?(?:ลบ|เอา)(?:รูป|ภาพ)(?:นี้|นั้น)?(?:ออก)?(?:ให้หน่อย|หน่อย|ที|ทีครับ|นะ)?$/u.test(compact)) return false;
+  // "เอา" alone is ambiguous ("เอารูปนี้..."); require a removal/addition cue.
+  if (/^(?:ช่วย|ขอ)?เอา/u.test(compact) && !/(ออก|เพิ่ม|ใส่|เปลี่ยน)/u.test(compact)) return false;
+  // "ทำ" must be "ทำให้..." (make it ...).
+  if (/^(?:ช่วย|ขอ)?ทำ(?!ให้|เป็น)/u.test(compact)) return false;
+  return true;
+}
+
 export function imageAnalyzeInstruction(raw: string | undefined): string | undefined {
   if (!raw?.trim()) return undefined;
   const key = softenImageText(raw);
@@ -161,9 +197,9 @@ function receivedImageText(tone: TalkTone, nickname?: string | null): string {
   const who = nickname?.trim() ? `${nickname.trim()} ` : "";
   return voiced(
     tone,
-    `ได้รับรูปแล้วครับ ${who}ส่งรูปเพิ่มได้เลย หรือพิมพ์ “เก็บรูปทั้งหมดเข้าคลัง” เมื่อส่งครบแล้วครับ ถ้าอยากให้แก้รูป พิมพ์บอกได้เลย เช่น “แก้รูปนี้ ใส่หมวกแดงให้หน่อย” (ภายใน 10 นาที)`,
+    `ได้รับรูปแล้วครับ ${who}ส่งรูปเพิ่มได้เลย หรือพิมพ์ “เก็บรูปทั้งหมดเข้าคลัง” เมื่อส่งครบแล้วครับ ถ้าอยากให้แก้รูป พิมพ์บอกได้เลย เช่น “เพิ่มบ้านเข้าไปสามหลัง” หรือ “ใส่หมวกแดงให้หน่อย” (ภายใน 10 นาที)`,
     `ได้รับรูปแล้วครับ ${who}ส่งเพิ่มได้เลย ถ้าครบแล้วพิมพ์ “เก็บรูปทั้งหมดเข้าคลัง” นะครับ อยากให้แก้รูปก็พิมพ์บอกได้ เช่น “เปลี่ยนพื้นหลังเป็นทะเล” ภายใน 10 นาที`,
-    `ได้รับรูปแล้วเว้ย ${who}ส่งเพิ่มได้เลย ครบแล้วพิมพ์ “เก็บรูปทั้งหมดเข้าคลัง” อยากให้แก้รูปก็พิมพ์มา เช่น “แก้รูปนี้ ใส่หมวกแดงให้หน่อย” ภายใน 10 นาที`,
+    `ได้รับรูปแล้วเว้ย ${who}ส่งเพิ่มได้เลย ครบแล้วพิมพ์ “เก็บรูปทั้งหมดเข้าคลัง” อยากให้แก้รูปก็พิมพ์มา เช่น “เพิ่มบ้านเข้าไปสามหลัง” ภายใน 10 นาที`,
   );
 }
 
@@ -717,7 +753,12 @@ export async function consumeQuotedImageEdit(
   if (!isImageWorkerConfigured(deps.config)) return null;
   const quoted = safeMessageId(quotedMessageId);
   if (!quoted) return null;
-  if (classifyImageFollowUp(text, { allowEdit: true }) !== "edit") return null;
+  const explicitEdit = classifyImageFollowUp(text, { allowEdit: true }) === "edit";
+  const naturalEdit =
+    !explicitEdit &&
+    detectIntent(text, deps.now()).type === "chat" &&
+    isNaturalImageEditInstruction(text);
+  if (!explicitEdit && !naturalEdit) return null;
   const staged = await deps.repo.getPendingImageByMessage(userId, quoted);
   if (staged) {
     return runImageAction({ userId, deps, action: "img_edit", messageId: quoted, instruction: text });
@@ -737,6 +778,7 @@ export async function consumeQuotedImageEdit(
       source: { bytes, contentType: asset.mimeType || "image/jpeg" },
     });
   }
+  if (naturalEdit) return null;
   const user = await loadUser(deps, userId);
   return [textMessage(voiced(
     user.tone,
@@ -769,6 +811,18 @@ export async function consumePendingImageText(userId: string, text: string, deps
       "ตอนนี้ไม่มีรูปที่รอเก็บเข้าคลังครับ ยังไม่ได้บันทึกรูปเพิ่ม ส่งมาใหม่ได้เลย",
       "ตอนนี้ไม่มีรูปที่รอเก็บเข้าคลังเว้ย ยังไม่ได้บันทึกอะไรเพิ่ม ส่งมาใหม่ดิ",
     ))];
+  }
+
+  const naturalEdit =
+    !follow &&
+    active.length > 0 &&
+    isImageWorkerConfigured(deps.config) &&
+    detectIntent(text, now).type === "chat" &&
+    isNaturalImageEditInstruction(text);
+  if (naturalEdit) {
+    const pending = active[0]!;
+    const note = active.length > 1 ? "มีรูปที่ส่งมา " + active.length + " รูป ผมแก้รูปล่าสุดให้นะครับ" : undefined;
+    return runImageAction({ userId, deps, action: "img_edit", messageId: pending.lineMessageId, instruction: text, note });
   }
 
   if (follow) {

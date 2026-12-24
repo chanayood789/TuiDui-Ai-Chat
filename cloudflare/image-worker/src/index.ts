@@ -286,6 +286,13 @@ function parseDimensions(bytes: Uint8Array, mimeType: SupportedImageMimeType): {
   return null;
 }
 
+/** Accepts integer output sides within the model's documented 256-1920 range; anything else falls back to 768. */
+export function normalizeOutputSide(value: unknown): number {
+  if (typeof value !== "number" || !Number.isInteger(value)) return 768;
+  if (value < 256 || value > 1920) return 768;
+  return value;
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     if (request.method !== "POST" || new URL(request.url).pathname !== ENDPOINT_PATH) {
@@ -342,8 +349,11 @@ export default {
     const prompt = typeof input.prompt === "string" ? input.prompt.trim() : "";
     if (!prompt || prompt.length > MAX_PROMPT_LENGTH) return json({ error: "invalid_prompt" }, 400);
 
-    const width = input.width === 512 || input.width === 768 || input.width === 1024 ? input.width : 768;
-    const height = input.height === 512 || input.height === 768 || input.height === 1024 ? input.height : 768;
+    // Backward compatible: missing or invalid sizes still default to 768, as before.
+    // Any integer from 256 to 1920 is accepted so edits can keep the source aspect ratio
+    // (FLUX.2 Klein 4B on Workers AI accepts width/height in that range).
+    const width = normalizeOutputSide(input.width);
+    const height = normalizeOutputSide(input.height);
     const form = new FormData();
     form.append("prompt", prompt);
     form.append("width", String(width));

@@ -156,9 +156,12 @@ describe("image generation client, quota, and preparation", () => {
         inputImage: { width: 511, height: 383 },
       }),
     ).toBe(10_957);
-    // Boundary checks
-    expect(estimateImageCentiNeurons({ outputWidth: 512, outputHeight: 512 })).toBe(2_605);
-    expect(estimateImageCentiNeurons({ outputWidth: 513, outputHeight: 512 })).toBe(5_210);
+    // Outputs below 1 MP are billed at the 1 MP minimum (Cloudflare pricing page)
+    expect(estimateImageCentiNeurons({ outputWidth: 512, outputHeight: 512 })).toBe(10_420);
+    expect(estimateImageCentiNeurons({ outputWidth: 720, outputHeight: 1280 })).toBe(10_420);
+    expect(estimateImageCentiNeurons({ outputWidth: 864, outputHeight: 1152 })).toBe(10_420);
+    // Above 1 MP, billed proportionally
+    expect(estimateImageCentiNeurons({ outputWidth: 1024, outputHeight: 1280 })).toBe(13_025);
     // Daily caps stay well below 10,000 neurons (1,000,000 centi-neurons)
     expect(DAILY_GLOBAL_CAP_CENTI_NEURONS).toBe(400_000);
     expect(DAILY_USER_CAP_CENTI_NEURONS).toBe(60_000);
