@@ -3,6 +3,7 @@ import type { AppConfig } from "@/src/config";
 import type { Repository } from "@/src/db/repository";
 import type { FileStore } from "@/src/files/store";
 import type { StoredGeneratedImage } from "@/src/image-generation/stored";
+import { restoreOriginalDetail } from "@/src/image-generation/restore-detail";
 import {
   chooseEditOutputSize,
   EDIT_PRESERVE_INSTRUCTION,
@@ -414,6 +415,24 @@ export async function generateAndStoreImageDetailed(
     const normalized = await normalizeEditOutput(generated.bytes, generated.mimeType, editSize);
     outputBytes = normalized.bytes;
     outputMime = normalized.mimeType;
+  }
+  // For edits, put unchanged areas of the user's photo back at its own resolution when it is safe to do so.
+  if (input.image && editSize) {
+    const restored = await restoreOriginalDetail(input.image.bytes, outputBytes, outputMime);
+    if (restored.applied) {
+      outputBytes = restored.bytes;
+      outputMime = restored.mimeType;
+    }
+    console.info(
+      "edit detail restore",
+      JSON.stringify({
+        applied: restored.applied,
+        reason: restored.reason,
+        ms: restored.ms,
+        alignScore: restored.alignScore === undefined ? undefined : Number(restored.alignScore.toFixed(3)),
+        changedFraction: restored.changedFraction === undefined ? undefined : Number(restored.changedFraction.toFixed(3)),
+      }),
+    );
   }
   const ext = extensionForImageMimeType(outputMime as SupportedImageMimeType);
   const stored = await files.save({
