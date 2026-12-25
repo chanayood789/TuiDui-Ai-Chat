@@ -136,3 +136,119 @@ describe("restoreOriginalDetail boundary quality", () => {
     }
   }, 60000);
 });
+
+async function meanRgbRegion(bytes: Uint8Array, left: number, top: number, width: number, height: number) {
+  const { data, info } = await sharp(bytes).resize(OW, OH, { fit: "fill" }).extract({ left, top, width, height }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const m = [0, 0, 0];
+  for (let i = 0; i < data.length; i += info.channels) for (let c = 0; c < 3; c += 1) m[c]! += data[i + c]!;
+  return m.map((v) => v / (info.width * info.height));
+}
+
+function dist(a: number[], b: number[]) {
+  return Math.abs(a[0]! - b[0]!) + Math.abs(a[1]! - b[1]!) + Math.abs(a[2]! - b[2]!);
+}
+
+/** Textured scene with a black garment and a brown table, leaving background texture visible. */
+async function garmentOriginal(): Promise<Buffer> {
+  const base = await grainyOriginal();
+  const svg = Buffer.from(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="' + OW + '" height="' + OH + '">' +
+      '<rect x="620" y="280" width="520" height="520" fill="rgb(16,14,16)" fill-opacity="0.35"/>' +
+      '<rect x="560" y="800" width="680" height="180" fill="rgb(96,66,38)" fill-opacity="0.35"/>' +
+      '</svg>',
+  );
+  return sharp(base).composite([{ input: svg }]).jpeg({ quality: 95 }).toBuffer();
+}
+
+async function garmentModel(original: Buffer): Promise<Buffer> {
+  const smooth = await sharp(original).resize(MW, MH).blur(1.2).linear(1, 9).png().toBuffer();
+  const sx = MW / OW;
+  const sy = MH / OH;
+  const rect = (x: number, y: number, w: number, h: number, fill: string) =>
+    '<rect x="' + Math.round(x * sx) + '" y="' + Math.round(y * sy) + '" width="' + Math.round(w * sx) + '" height="' + Math.round(h * sy) + '" fill="' + fill + '"/>';
+  const svg = Buffer.from(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="' + MW + '" height="' + MH + '">' +
+      rect(620, 280, 520, 520, "rgb(196,22,48)") +
+      rect(620, 500, 18, 160, "rgb(108,78,82)") +
+      rect(800, 820, 180, 90, "rgb(124,64,42)") +
+      '</svg>',
+  );
+  const edited = await sharp(smooth).composite([{ input: svg }]).png().toBuffer();
+  return sharp(edited).resize(1248, 832).jpeg({ quality: 92 }).toBuffer();
+}
+
+describe("restoreOriginalDetail edit completeness", () => {
+  it("keeps weakly different model pixels inside the replaced object", async () => {
+    const original = await garmentOriginal();
+    const edited = await garmentModel(original);
+    const r = await restoreOriginalDetail(new Uint8Array(original), new Uint8Array(edited), "image/jpeg");
+    expect(r.applied, r.reason).toBe(true);
+    const res = await meanRgbRegion(r.bytes, 623, 545, 10, 60);
+    const mod = await meanRgbRegion(edited, 623, 545, 10, 60);
+    const orig = await meanRgbRegion(original, 623, 545, 10, 60);
+    expect(dist(res, mod)).toBeLessThan(dist(res, orig));
+    expect(dist(res, mod)).toBeLessThan(30);
+  }, 60000);
+
+  it("returns a weak changed patch outside the replaced object to the original", async () => {
+    const original = await garmentOriginal();
+    const edited = await garmentModel(original);
+    const r = await restoreOriginalDetail(new Uint8Array(original), new Uint8Array(edited), "image/jpeg");
+    expect(r.applied, r.reason).toBe(true);
+    const res = await meanRgbRegion(r.bytes, 840, 850, 90, 40);
+    const orig = await meanRgbRegion(original, 840, 850, 90, 40);
+    const mod = await meanRgbRegion(edited, 840, 850, 90, 40);
+    expect(dist(res, orig)).toBeLessThan(dist(res, mod));
+  }, 60000);
+
+  it("does not add a regular vertical pattern inside the edited object", async () => {
+    const original = await garmentOriginal();
+    const edited = await garmentModel(original);
+    const r = await restoreOriginalDetail(new Uint8Array(original), new Uint8Array(edited), "image/jpeg");
+    expect(r.applied, r.reason).toBe(true);
+    const region = { left: 660, top: 320, width: 240, height: 180 };
+    const res = await sharp(r.bytes).resize(OW, OH, { fit: "fill" }).extract(region).greyscale().raw().toBuffer({ resolveWithObject: true });
+    const mod = await sharp(edited).resize(OW, OH, { fit: "fill" }).extract(region).greyscale().raw().toBuffer({ resolveWithObject: true });
+    const colPeriod = (img: { data: Buffer; info: { width: number; height: number } }) => {
+      const { width, height } = img.info;
+      const cols = new Float64Array(width);
+      for (let x = 0; x < width; x += 1) {
+        let s = 0;
+        for (let y = 0; y < height; y += 1) s += img.data[y * width + x]!;
+        cols[x] = s / height;
+      }
+      const hp = new Float64Array(width);
+      for (let x = 2; x < width - 2; x += 1) hp[x] = cols[x]! - (cols[x - 2]! + cols[x - 1]! + cols[x + 1]! + cols[x + 2]!) / 4;
+      let best = 0;
+      let denom = 0;
+      for (let x = 0; x < width; x += 1) denom += hp[x]! * hp[x]!;
+      for (let lag = 3; lag <= 16; lag += 1) {
+        let num = 0;
+        for (let x = 0; x < width - lag; x += 1) num += hp[x]! * hp[x + lag]!;
+        best = Math.max(best, denom > 1e-6 ? num / denom : 0);
+      }
+      return best;
+    };
+    expect(colPeriod(res)).toBeLessThan(Math.max(0.35, colPeriod(mod) + 0.15));
+  }, 60000);
+
+  it("returns a detached redrawn patch away from the edit to the original", async () => {
+    const original = await grainyOriginal();
+    const smooth = await sharp(original).resize(MW, MH).blur(1.2).png().toBuffer();
+    const svg = Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="' + MW + '" height="' + MH + '">' +
+        '<rect x="420" y="260" width="220" height="160" fill="rgb(20,200,40)"/>' +
+        '<rect x="70" y="520" width="70" height="50" fill="rgb(230,40,200)"/>' +
+        '</svg>',
+    );
+    const edited = await sharp(await sharp(smooth).composite([{ input: svg }]).png().toBuffer()).resize(1248, 832).jpeg({ quality: 92 }).toBuffer();
+    const r = await restoreOriginalDetail(new Uint8Array(original), new Uint8Array(edited), "image/jpeg");
+    expect(r.applied, r.reason).toBe(true);
+    const left = Math.round(80 * OW / MW);
+    const top = Math.round(530 * OH / MH);
+    const res = await meanRgbRegion(r.bytes, left, top, 60, 40);
+    const orig = await meanRgbRegion(original, left, top, 60, 40);
+    const mod = await meanRgbRegion(edited, left, top, 60, 40);
+    expect(dist(res, orig)).toBeLessThan(dist(res, mod));
+  }, 60000);
+});

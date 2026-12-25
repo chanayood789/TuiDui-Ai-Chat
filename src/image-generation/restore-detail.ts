@@ -362,6 +362,116 @@ function keepLargeComponents(mask: Uint8Array, w: number, h: number, frac: numbe
   return out;
 }
 
+
+export const RESTORE_STRONG_DIFF_THRESHOLD = 32;
+export const RESTORE_EDIT_REACH = 2;
+/** Largest neck-cut radius, in mask pixels at 1024 px wide. */
+export const RESTORE_NECK_MAX = 18;
+/** Keep cutting necks only while the surviving core still holds this share of the edit's strong change. */
+export const RESTORE_NECK_KEEP_STRONG = 0.55;
+/** Extra reach past the neck radius, to restore the edit's own boundary after the cut. */
+export const RESTORE_NECK_EXTRA = 4;
+/** How far, in mask pixels at width 1024, to grow the kept edit back through opened changed pixels. */
+export const RESTORE_EDIT_RECOVER = 40;
+/** Closing radius, in mask pixels at width 1024, of the strong core that forms the edited object envelope. */
+export const RESTORE_ENVELOPE_RADIUS = 16;
+
+function strongScores(lab: Int32Array, sizes: number[], strong: Uint8Array): Float64Array {
+  const score = new Float64Array(sizes.length);
+  for (let i = 0; i < lab.length; i += 1) {
+    if (!strong[i]) continue;
+    const l = lab[i]!;
+    if (l) score[l] = score[l]! + 1;
+  }
+  return score;
+}
+
+function argmaxScore(score: Float64Array): number {
+  let main = 0;
+  for (let l = 1; l < score.length; l += 1) if (score[l]! > score[main]!) main = l;
+  return main;
+}
+
+/**
+ * Keep the changed region that belongs to the real edit.
+ * Start from the changed component holding most of the strong change, plus components that touch it.
+ * Then, while the edit itself is thick enough to survive, cut thin bridges (necks) that join it to
+ * redrawn neighbours such as nearby objects, and keep only what stays attached to the edit's core.
+ * Small or detached changed islands go back to the original.
+ */
+function keepEditRegion(
+  mask: Uint8Array,
+  strong: Uint8Array,
+  w: number,
+  h: number,
+  reach: number,
+  openRadius: number,
+  scaleM: number,
+): { mask: Uint8Array; keptStrong: number; totalStrong: number } {
+  const n = w * h;
+  const { lab, sizes } = labelComponents(mask, w, h, 1);
+  const score = strongScores(lab, sizes, strong);
+  let totalStrong = 0;
+  for (let i = 0; i < n; i += 1) if (strong[i]) totalStrong += 1;
+  const main = argmaxScore(score);
+  const out = new Uint8Array(n);
+  if (!main) return { mask: out, keptStrong: 0, totalStrong };
+  const seed = new Uint8Array(n);
+  for (let i = 0; i < n; i += 1) if (lab[i] === main) seed[i] = 1;
+  const near = reach > 0 ? morphSep(seed, w, h, reach, "dilate") : seed;
+  const keep = new Uint8Array(sizes.length);
+  keep[main] = 1;
+  for (let i = 0; i < n; i += 1) {
+    const l = lab[i]!;
+    if (l && near[i]) keep[l] = 1;
+  }
+  let connected: Uint8Array = new Uint8Array(n);
+  for (let i = 0; i < n; i += 1) {
+    const l = lab[i]!;
+    if (l && keep[l]) connected[i] = 1;
+  }
+
+  const ref = score[main]!;
+  const maxR = Math.max(openRadius + 1, Math.round(RESTORE_NECK_MAX * scaleM));
+  let bestR = openRadius;
+  let bestCore: Uint8Array | null = null;
+  for (let R = openRadius + 2; R <= maxR; R += 2) {
+    const eroded = morphSep(mask, w, h, R, "erode");
+    const parts = labelComponents(eroded, w, h, 1);
+    const sc = strongScores(parts.lab, parts.sizes, strong);
+    const m = argmaxScore(sc);
+    if (!m || sc[m]! < RESTORE_NECK_KEEP_STRONG * ref) break;
+    bestR = R;
+    const core = new Uint8Array(n);
+    for (let i = 0; i < n; i += 1) if (parts.lab[i] === m) core[i] = 1;
+    bestCore = core;
+  }
+
+  let chosen = connected;
+  if (bestCore && bestR > openRadius) {
+    const extra = Math.max(1, Math.round(RESTORE_NECK_EXTRA * scaleM));
+    const grown = morphSep(bestCore, w, h, bestR + extra, "dilate");
+    const cand = new Uint8Array(n);
+    for (let i = 0; i < n; i += 1) cand[i] = grown[i] && mask[i] ? 1 : 0;
+    const parts = labelComponents(cand, w, h, 1);
+    const touch = new Uint8Array(parts.sizes.length);
+    for (let i = 0; i < n; i += 1) if (bestCore[i] && parts.lab[i]) touch[parts.lab[i]!] = 1;
+    const cut = new Uint8Array(n);
+    for (let i = 0; i < n; i += 1) {
+      const l = parts.lab[i]!;
+      if (l && touch[l] && connected[i]) cut[i] = 1;
+    }
+    chosen = cut;
+  }
+
+  let keptStrong = 0;
+  for (let i = 0; i < n; i += 1) {
+    if (chosen[i]) out[i] = 1;
+    if (chosen[i] && strong[i]) keptStrong += 1;
+  }
+  return { mask: out, keptStrong, totalStrong };
+}
+
 /** Fill background holes enclosed by the mask (not reaching the frame border or uncovered area). */
 function fillSmallHoles(mask: Uint8Array, valid: Uint8Array, w: number, h: number, maxFrac: number): Uint8Array {
   const inv = new Uint8Array(w * h);
@@ -621,7 +731,6 @@ export async function restoreOriginalDetail(
     if (residual === null || residual < RESTORE_MIN_GLOBAL_RESIDUAL) return keep("looks like a global edit (style, lighting or blur)", { globalResidual: residual ?? undefined });
 
     const align = await alignOutputToOriginal(originalBytes, outputBytes);
-    if (residual === null || residual < RESTORE_MIN_GLOBAL_RESIDUAL) return keep("looks like a global edit (style, lighting or blur)", { globalResidual: residual ?? undefined });
     if (align.score < RESTORE_MIN_ALIGN_SCORE) return keep("alignment not reliable", { alignScore: align.score });
 
     const base = sharp(originalBytes, { failOn: "error" }).rotate().resize(TW, TH, { fit: "fill", kernel: "lanczos3" });
@@ -684,6 +793,7 @@ export async function restoreOriginalDetail(
     const blurB = chanB.map((ch) => boxBlurGray(ch, ww, wh, rad(2)));
     const blurC = chanC.map((ch) => boxBlurGray(ch, ww, wh, rad(2)));
     let changed: Uint8Array = new Uint8Array(n);
+    const strong = new Uint8Array(n);
     let changedCount = 0;
     for (let i = 0; i < n; i += 1) {
       const d = (Math.abs(blurC[0]![i]! - blurB[0]![i]!) + Math.abs(blurC[1]![i]! - blurB[1]![i]!) + Math.abs(blurC[2]![i]! - blurB[2]![i]!)) / 3;
@@ -691,6 +801,7 @@ export async function restoreOriginalDetail(
         changed[i] = 1;
         changedCount += 1;
       }
+      if (d > RESTORE_STRONG_DIFF_THRESHOLD && Vm[i]) strong[i] = 1;
     }
     const changedFraction = changedCount / n;
     if (changedFraction > RESTORE_MAX_CHANGED_FRACTION) return keep("too much of the image changed", { alignScore: align.score, changedFraction });
@@ -703,12 +814,63 @@ export async function restoreOriginalDetail(
     for (let i = 0; i < n; i += 1) changed[i] = closed[i] && Vm[i] ? 1 : 0;
     // Opening: drop thin outlines (edges the model redrew or shifted slightly) and keep solid changed areas.
     changed = morphSep(morphSep(changed, ww, wh, rad(RESTORE_OPEN_RADIUS), "erode"), ww, wh, rad(RESTORE_OPEN_RADIUS), "dilate");
-    // Keep only coherent components.
-    changed = keepLargeComponents(changed, ww, wh, RESTORE_MIN_COMPONENT_FRACTION);
+    // Keep only the region connected to the real edit; detached changed islands return to the original.
+    const opened = Uint8Array.from(changed);
+    const region = keepEditRegion(changed, strong, ww, wh, rad(RESTORE_EDIT_REACH), rad(RESTORE_OPEN_RADIUS), scaleM);
+    changed = region.mask;
+    // Neck cutting can drop parts of the edit that are joined only through a narrow changed bridge
+    // (for example a cuff beside a hand). Grow the kept region back through the opened change mask,
+    // but only a limited distance, so detached redrawn neighbours stay original.
+    // Edit completeness beats keeping a sharp original fragment next to the edit.
+    {
+      const reach = Math.max(8, Math.round(RESTORE_EDIT_RECOVER * scaleM));
+      let grown = Uint8Array.from(changed);
+      for (let step = 0; step < reach; step += 1) {
+        const dil = morphSep(grown, ww, wh, 1, "dilate");
+        let added = 0;
+        for (let i = 0; i < n; i += 1) {
+          if (!grown[i] && dil[i] && opened[i]) {
+            grown[i] = 1;
+            added += 1;
+          }
+        }
+        if (!added) break;
+      }
+      changed = grown;
+    }
     // Close gaps inside the kept areas.
     changed = morphSep(morphSep(changed, ww, wh, rad(3), "dilate"), ww, wh, rad(3), "erode");
     for (let i = 0; i < n; i += 1) if (!Vm[i]) changed[i] = 0;
     changed = fillSmallHoles(changed, Vm, ww, wh, 0.01);
+    // Weakly changed surroundings that stayed attached to the edit (a shadow, a reflection,
+    // a blurred neighbour) go back to the original. Weak areas inside or touching the replaced
+    // object stay model pixels: a larger closing of the strong core is that object's envelope.
+    // Dark red shadow over black cloth is only a small colour difference, so it must not be
+    // dropped just because it is not itself a strong change.
+    const core = new Uint8Array(n);
+    for (let i = 0; i < n; i += 1) core[i] = changed[i] && strong[i] ? 1 : 0;
+    const envelope = fillSmallHoles(
+      morphSep(morphSep(core, ww, wh, rad(RESTORE_ENVELOPE_RADIUS), "dilate"), ww, wh, rad(RESTORE_ENVELOPE_RADIUS), "erode"),
+      Vm,
+      ww,
+      wh,
+      1,
+    );
+    const nearEnv = morphSep(envelope, ww, wh, rad(3), "dilate");
+    for (let i = 0; i < n; i += 1) {
+      changed[i] = Vm[i] && (envelope[i] || (changed[i] && nearEnv[i])) ? 1 : 0;
+    }
+    // Round the outline so square morphology corners do not show as patches.
+    {
+      const bytes = Buffer.alloc(n);
+      for (let i = 0; i < n; i += 1) bytes[i] = changed[i]! * 255;
+      const blurred = await sharp(bytes, { raw: { width: ww, height: wh, channels: 1 } })
+        .blur(Math.max(0.8, 1.8 * scaleM))
+        .toColourspace("b-w")
+        .raw()
+        .toBuffer();
+      for (let i = 0; i < n; i += 1) changed[i] = Vm[i] && blurred[i]! >= 128 ? 1 : 0;
+    }
     let keptCount = 0;
     for (let i = 0; i < n; i += 1) keptCount += changed[i]!;
     if (keptCount / n < RESTORE_MIN_CHANGED_FRACTION) return keep("no coherent local change detected", { alignScore: align.score, changedFraction });
@@ -738,7 +900,10 @@ export async function restoreOriginalDetail(
     // areas and spread over the frame, so the model part meets the original at the same tone.
     const corr = localToneCorrection(B.data, C, V, origZoneSmall, ww, wh, TW, TH);
     const fadeSmall = toneFadeWeight(changed, ww, wh, Math.max(3, 14 * scaleM));
-    const fadeBuf = await sharp(Buffer.from(fadeSmall.buffer), { raw: { width: ww, height: wh, channels: 1 } })
+    // fadeSmall holds floats; sharp reads raw bytes, so quantise to 8-bit first.
+    const fadeBytes = Buffer.alloc(fadeSmall.length);
+    for (let i = 0; i < fadeSmall.length; i += 1) fadeBytes[i] = Math.round(Math.min(1, Math.max(0, fadeSmall[i]!)) * 255);
+    const fadeBuf = await sharp(fadeBytes, { raw: { width: ww, height: wh, channels: 1 } })
       .resize(TW, TH, { fit: "fill", kernel: "linear" })
       .toColourspace("b-w")
       .raw()
