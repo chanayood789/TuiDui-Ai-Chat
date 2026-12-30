@@ -269,7 +269,7 @@ async function geminiOnce(input: {
       ];
 
   const send = async (variant: { thinking: boolean; search: boolean }) => {
-    const timeout = input.timeoutMs ?? (hydrogen ? 20_000 : 12_000);
+    const timeout = input.timeoutMs ?? (hydrogen || input.thinkingLevel ? 20_000 : 12_000);
     const startedAt = Date.now();
     try {
       const response = await input.fetchImpl(url, {
@@ -988,6 +988,12 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
       decision.explicit === "pro" ||
       decision.reason === "preference-deep" ||
       decision.reason === "auto-complex";
+    // Two-model deep answers are opt-in: an explicit /pro, /deep, /hydrogen or "คิดลึก:"
+    // request, or a deep-mode user asking a genuinely deep (complex) question.
+    // Ordinary chat from deep-mode users stays on the normal single-model path.
+    const parallelDeep =
+      decision.explicit === "pro" ||
+      (decision.reason === "preference-deep" && decision.complex);
     const chatTokens = outputTokenCap(decision.model, cap, config.aiSmartModel, { chat: true, deep });
     const parts = historyParts(input.history, userText);
     const runGemini = (system: string, useSearch: boolean) =>
@@ -1166,7 +1172,7 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
       }
     }
 
-    if (provider === "gemini" && deep && config.aiHeliumModel) {
+    if (provider === "gemini" && parallelDeep && config.aiHeliumModel) {
       const keys = resolveGeminiApiKeys(config);
       if (keys.length >= 2) {
       const [hydrogen, helium] = await Promise.allSettled([
@@ -1214,8 +1220,17 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
         logAi({ provider: "gemini", model: config.aiHeliumModel, fallback: false, search: false, searchSource: "none", keyIndex: 2 });
       }
       if (hydrogen.status === "rejected" && helium.status === "rejected") {
-        throw hydrogen.reason;
-      }
+        // Both deep models failed: continue to the normal single-model Gemini path
+        // below, which keeps the existing Gemini key/model chain and Groq/Typhoon fallback.
+        console.warn(
+          "Parallel Gemini deep answers failed; continuing with the normal chat path",
+          hydrogen.reason instanceof Error ? hydrogen.reason.message : "unknown error",
+        );
+      } else if (hydrogen.status === "fulfilled" && helium.status === "rejected") {
+        return hydrogen.value.text;
+      } else if (helium.status === "fulfilled" && hydrogen.status === "rejected") {
+        return helium.value.text;
+      } else {
       return [
         "【Gemini Hydrogen】",
         hydrogenText,
@@ -1223,6 +1238,7 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
         "【Gemini Helium】",
         heliumText,
       ].join("\n");
+      }
       }
     }
 
