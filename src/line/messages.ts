@@ -51,6 +51,68 @@ export function textMessage(text: string, quickReplies?: Array<{ label: string; 
   return message;
 }
 
+export const LINE_TEXT_LIMIT = 4900;
+export const LINE_REPLY_MESSAGE_LIMIT = 5;
+const PARALLEL_ANSWER_LABELS = ["【Gemini Hydrogen】", "【Gemini Helium】"] as const;
+
+function splitTextChunks(text: string, limit: number): string[] {
+  const chunks: string[] = [];
+  let rest = text.trim();
+  while (rest.length > limit) {
+    let cut = rest.lastIndexOf("\n", limit);
+    if (cut < limit / 2) cut = rest.lastIndexOf(" ", limit);
+    if (cut < limit / 2) cut = limit;
+    // Never split a surrogate pair.
+    const tail = rest.charCodeAt(cut - 1);
+    if (tail >= 0xd800 && tail <= 0xdbff) cut -= 1;
+    chunks.push(rest.slice(0, cut).trim());
+    rest = rest.slice(cut).trim();
+  }
+  if (rest) chunks.push(rest);
+  return chunks;
+}
+
+function shortenFairly(text: string, limit: number): string {
+  if (text.length <= limit) return text;
+  const marker = "\n…";
+  return `${splitTextChunks(text, Math.max(1, limit - marker.length))[0] ?? ""}${marker}`.slice(0, limit);
+}
+
+/**
+ * Turns one chat answer into LINE text messages.
+ * Ordinary answers keep the existing single-message behavior.
+ * A parallel Hydrogen + Helium answer is sent as one message per model, so the
+ * 4900-character cut cannot drop the second answer. Each part is split further
+ * only when needed, within LINE's 5-message reply limit; past that, both parts
+ * are shortened to share the available space.
+ */
+export function chatTextMessages(text: string): LineTextMessage[] {
+  const trimmed = text.trim();
+  const [hydrogenLabel, heliumLabel] = PARALLEL_ANSWER_LABELS;
+  const heliumAt = trimmed.startsWith(hydrogenLabel) ? trimmed.indexOf(`\n${heliumLabel}`) : -1;
+  if (heliumAt < 0) return [textMessage(trimmed)];
+  const parts = [trimmed.slice(0, heliumAt).trim(), trimmed.slice(heliumAt + 1).trim()];
+  if (parts.join("\n\n").length <= LINE_TEXT_LIMIT && parts.every((part) => part.length <= LINE_TEXT_LIMIT)) {
+    return [textMessage(trimmed)];
+  }
+  let chunks = parts.map((part) => splitTextChunks(part, LINE_TEXT_LIMIT));
+  if (chunks[0]!.length + chunks[1]!.length > LINE_REPLY_MESSAGE_LIMIT) {
+    // Give each answer a fair share of the 5 messages, letting a short answer lend its spare slots.
+    const half = Math.floor(LINE_REPLY_MESSAGE_LIMIT / 2);
+    const firstSlots = Math.min(chunks[0]!.length, Math.max(half, LINE_REPLY_MESSAGE_LIMIT - chunks[1]!.length));
+    const slots = [firstSlots, LINE_REPLY_MESSAGE_LIMIT - firstSlots];
+    chunks = chunks.map((partChunks, index) => {
+      const kept = partChunks.slice(0, slots[index]!);
+      if (partChunks.length > kept.length) {
+        const last = kept.length - 1;
+        kept[last] = shortenFairly(partChunks.slice(last).join("\n"), LINE_TEXT_LIMIT);
+      }
+      return kept;
+    });
+  }
+  return chunks.flat().map((chunk) => textMessage(chunk));
+}
+
 export function linkCard(input: { altText: string; title: string; body: string; label: string; url: string }): LineMessage {
   return {
     type: "flex",

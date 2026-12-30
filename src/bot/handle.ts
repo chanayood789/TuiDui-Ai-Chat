@@ -2,7 +2,7 @@ import { isAmbiguous, rankByQuery } from "@/src/search/thai";
 import type { AssetKind, AssetRecord, MemoryRecord, PendingAction } from "@/src/db/types";
 import { MIN_EXTRACTED_TEXT } from "@/src/ai/client";
 import { readDocument } from "@/src/files/extract";
-import { imageMessage, linkCard, messagePlainText, textMessage, textWithPostbacks, wipeConfirmMessage } from "@/src/line/messages";
+import { chatTextMessages, imageMessage, linkCard, messagePlainText, textMessage, textWithPostbacks, wipeConfirmMessage } from "@/src/line/messages";
 import {
   ImageGenerationError,
   ImagePreparationError,
@@ -341,7 +341,7 @@ async function chat(deps: BotDeps, userId: string, text: string): Promise<LineMe
       aiMode: user.aiMode,
       webSearchEnabled: user.webSearchEnabled,
     });
-    return [textMessage(enforceMaleVoice(answer, user.tone, user.nickname))];
+    return chatTextMessages(enforceMaleVoice(answer, user.tone, user.nickname));
   } catch (error) {
     console.error("ai chat failed", error instanceof Error ? error.message : error);
     return [textMessage("ตุ๋ยดุ้ยติดขัดตอนคิดคำตอบครับ ลองใหม่อีกครั้งนะครับ")];

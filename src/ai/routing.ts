@@ -221,7 +221,7 @@ export function isSearchToolRejection(status: number, body: string): boolean {
 }
 
 export function isHydrogenModel(model: string, smartModel: string): boolean {
-  return model === smartModel || model === "gemini-4-hydrogen";
+  return model === "gemini-4-hydrogen" || (model === smartModel && /hydrogen/i.test(model));
 }
 
 /** User-visible `แหล่งอ้างอิง:` list. One or two sites is enough on a phone. */
