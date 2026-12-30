@@ -92,4 +92,13 @@ export const SCHEMA_STATEMENTS: string[] = [
   )`,
   `CREATE INDEX IF NOT EXISTS processed_events_created_idx ON processed_events (created_at)`,
   `CREATE INDEX IF NOT EXISTS backup_runs_updated_idx ON backup_runs (updated_at)`,
+  `CREATE TABLE IF NOT EXISTS image_generation_daily_usage (
+    utc_date TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    requests INTEGER NOT NULL DEFAULT 0,
+    centi_neurons INTEGER NOT NULL DEFAULT 0,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (utc_date, scope)
+  )`,
+  `CREATE INDEX IF NOT EXISTS image_generation_daily_usage_updated_idx ON image_generation_daily_usage (updated_at)`,
 ];

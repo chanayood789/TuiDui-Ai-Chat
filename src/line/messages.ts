@@ -272,8 +272,13 @@ export function parsePostback(data: string): { action: string; id?: string } {
   return { action: params.get("a") ?? "", id };
 }
 
+export function imageMessage(urls: { originalContentUrl: string; previewImageUrl: string }): LineMessage {
+  return { type: "image", originalContentUrl: urls.originalContentUrl, previewImageUrl: urls.previewImageUrl };
+}
+
 export function messagePlainText(message: LineMessage): string {
   if (message.type === "text") return message.text;
+  if (message.type === "image") return "[รูปภาพ]";
   if (message.type === "flex") return message.altText;
   if (message.type === "sticker") return "สติกเกอร์";
   return message.template.text;

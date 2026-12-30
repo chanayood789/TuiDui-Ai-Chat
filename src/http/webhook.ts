@@ -24,7 +24,8 @@ async function messagesFor(event: IncomingEvent, deps: BotDeps): Promise<LineMes
   if (event.type === "follow") return [textMessage(welcomeText())];
   if (event.type === "postback" && event.postback?.data) return handlePostback(userId, event.postback.data, deps);
   if (event.type === "message" && event.message?.type === "text" && event.message.text) {
-    return handleText(userId, event.message.text, deps);
+    const quoted = typeof event.message.quotedMessageId === "string" ? event.message.quotedMessageId.trim() : "";
+    return handleText(userId, event.message.text, deps, quoted ? { quotedMessageId: quoted } : {});
   }
   if (event.type === "message" && event.message?.type === "sticker") {
     const keywords = Array.isArray(event.message.keywords)

@@ -1,17 +1,26 @@
 import type { BotDeps } from "@/src/bot/types";
 import type { PendingImageRecord, TalkTone } from "@/src/db/types";
-import { textMessage, textWithPostbacks } from "@/src/line/messages";
+import { imageMessage, linkCard, textMessage, textWithPostbacks } from "@/src/line/messages";
+import {
+  ImageGenerationError,
+  ImagePreparationError,
+  generateAndStoreImageDetailed,
+  isImageWorkerConfigured,
+} from "@/src/image-generation/client";
+import { buildLineImageUrls } from "@/src/image-generation/line-delivery";
+import type { LineImageReplyBuilder, StoredGeneratedImage } from "@/src/image-generation/stored";
 import type { LineMessage } from "@/src/line/types";
 import { enforceMaleVoice, voiced } from "@/src/bot/persona";
 import { detectIntent } from "@/src/bot/intent";
 import { describeReminder } from "@/src/reminders/format";
 import { normalizeUtterance, parseReminder, type ParseReminderResult } from "@/src/reminders/parse";
+import { parseImageGenerateCommand } from "@/src/image-generation/client";
 
 export const IMAGE_FOLLOWUP_MS = 10 * 60 * 1000;
 const MAX_IMAGE_BYTES = 4_500_000;
 
-export type ImageAction = "img_save" | "img_analyze" | "img_remind" | "img_dismiss";
-export type ImageFollowUp = "save" | "analyze" | "remind" | "dismiss";
+export type ImageAction = "img_save" | "img_analyze" | "img_remind" | "img_dismiss" | "img_edit";
+export type ImageFollowUp = "save" | "analyze" | "remind" | "dismiss" | "edit";
 
 const SAVE = new Set([
   "เก็บไว้ในคลัง",
@@ -87,7 +96,7 @@ export function imagePostbackData(action: ImageAction, messageId: string): strin
 }
 
 export function isImageAction(value: string): value is ImageAction {
-  return value === "img_save" || value === "img_analyze" || value === "img_remind" || value === "img_dismiss";
+  return value === "img_save" || value === "img_analyze" || value === "img_remind" || value === "img_dismiss" || value === "img_edit";
 }
 
 function safeMessageId(value: string | undefined): string | null {
@@ -112,7 +121,10 @@ export function softenImageText(raw: string): string {
   return text;
 }
 
-export function classifyImageFollowUp(raw: string): ImageFollowUp | null {
+export function classifyImageFollowUp(
+  raw: string,
+  options: { allowEdit?: boolean } = {},
+): ImageFollowUp | null {
   const key = softenImageText(raw);
   if (!key) return null;
   if (DISMISS.has(key)) return "dismiss";
@@ -121,10 +133,59 @@ export function classifyImageFollowUp(raw: string): ImageFollowUp | null {
     SAVE.has(key) ||
     /^(?!.*(?:ไม่เก็บ|ไม่บันทึก|ไม่เอา|อย่า)).*(?:(?:เก็บ|บันทึก|เซฟ).*(?:รูป|ภาพ|คลัง|ทั้งหมด|ทุก(?:รูป|ภาพ)?)|(?:รูป|ภาพ).*(?:เข้าคลัง|ไว้ในคลัง)|เก็บทั้งหมด|เก็บทุกรูป|เก็บทุกภาพ)$/u.test(key)
   ) return "save";
+  if (
+    options.allowEdit !== false &&
+    key.length <= 500 &&
+    /(แก้รูป|แต่งรูป|ปรับรูป|แก้ภาพ|แต่งภาพ|ปรับภาพ|เปลี่ยนพื้นหลัง|ลบคน|ลบวัตถุ|เพิ่ม.*ในรูป|เพิ่ม.*ในภาพ|editimage|editthisimage)/iu.test(key)
+  ) return "edit";
   if (BARE_ANALYZE.has(key)) return "analyze";
   if (key.length <= 160 && IMAGE_FACT_LOOKUP_PATTERN.test(key)) return "analyze";
   if (key.length <= 160 && /รูปนี้|ภาพนี้|ในรูป|ในภาพ|ข้อความในรูป|ข้อความในภาพ/.test(key)) return "analyze";
   return null;
+}
+
+/**
+ * Natural edit instruction without the word "แก้รูป", used only while this user has a waiting photo
+ * (or replied to one of their own photos). Deterministic rules; returns false for anything that
+ * looks like a question, reminder, note, memory, search, sticker, new-image or ordinary chat message.
+ */
+export function isNaturalImageEditInstruction(raw: string): boolean {
+  const text = normalizeUtterance(raw).replace(/\s+/g, " ").trim();
+  if (!text || text.length > 200) return false;
+  const compact = text.replace(/\s+/g, "");
+  // Questions and lookups.
+  if (/[?？]/.test(text)) return false;
+  if (/(อะไร|ทำไม|ที่ไหน|ยังไง|อย่างไร|เท่าไหร่|เท่าไร|กี่โมง|ใคร|เมื่อไหร่|เมื่อไร|หรือเปล่า|รึเปล่า|หรือยัง|ใช่ไหม|ใช่มั้ย|ไหมครับ|มั้ยครับ|ไหมคะ)/u.test(compact)) return false;
+  if (/(ไหม|มั้ย)$/u.test(softenImageText(text))) return false;
+  // Existing commands keep priority.
+  if (/^(?:ขอบคุณ|สวัสดี|หวัดดี)/u.test(compact)) return false;
+  if (/(เตือน|นัดหมาย|ปลุก|โน้ต|จด|บันทึก|ความจำ|จำไว้|จำหน่อย|ค้นหา|หารูป|หาไฟล์|สติกเกอร์|สติ๊กเกอร์)/u.test(compact)) return false;
+  if (parseImageGenerateCommand(text)) return false;
+  if (/^(?:ช่วย)?(?:สร้าง|วาด|ออกแบบ)(?:รูป|ภาพ)/u.test(compact)) return false;
+
+  // Requests with no edit verb at the start.
+  // "ขอเป็นสไตล์การ์ตูน", "ขอเป็นกลางคืน"
+  if (/^(?:ช่วย)?ขอเป็น/u.test(compact)) return true;
+  // "พื้นหลังเป็นทะเลหน่อย", "ฉากหลังสีฟ้า"
+  if (/^(?:ช่วย|ขอ|อยากได้|อยากให้)?(?:พื้นหลัง|ฉากหลัง|แบคกราวด์|แบ็กกราวด์|background)(?:ในรูป|ในภาพ)?(?:เป็น|เปลี่ยน|สี)/iu.test(compact)) return true;
+  // "ให้ผู้ชายใส่หมวก", "ให้ท้องฟ้าเป็นสีชมพู"
+  if (/^(?:ช่วย)?(?:ขอ)?ให้(?!ดู|บอก|รู้|อ่าน|เช็ค|เช็ก|ทาย)/u.test(compact) && /(?:ใส่|เป็น|ถือ|เปลี่ยน|เพิ่ม|ถอด|มี)/u.test(compact)) return true;
+  // Short colour requests such as "ขอสีฟ้า".
+  if (/^ขอ(?:เป็น)?(?:สี|พื้นหลัง|ฉากหลัง|ภาพ|รูป)/u.test(compact)) return true;
+  // Polite words may come before the verb, and the subject may come first:
+  // "ช่วยในรูปเปลี่ยน...", "ผู้ชายในรูปเปลี่ยนเป็น...", "คนทางขวาใส่หมวก".
+  const polite = "(?:ช่วย|ขอให้|ขอ|ลอง|อยากให้|อยากได้|ทำให้|ทำ)?(?:ในรูป|ในภาพ|รูปนี้|ภาพนี้)?(?:ช่วย)?(?:\\S{0,24}?(?:ในรูป|ในภาพ|รูปนี้|ภาพนี้|ทางซ้าย|ทางขวา|ด้านซ้าย|ด้านขวา|ข้างหลัง|ข้างหน้า))?";
+  const verbs = "(?:เพิ่ม|ใส่|เปลียน|เปลื่ยน|เติม|ลบ|เอา|ตัด|เปลี่ยน|ปรับ|แต่ง|แก้|ทำ|แปลง|ทำให้|ระบาย|ทา|ย้อม|เบลอ|ครอป|ครอบ|หมุน|พลิก|กลับด้าน|ซูม|ขยาย|ย่อ|เขียน|แปะ|วาง|ติด|ถอด|ล้าง|รีทัช|remove|add|change|replace|make)";
+  if (!new RegExp("^" + polite + verbs, "iu").test(compact)) return false;
+  // Conversational phrases that start with an edit verb but are not picture edits.
+  if (/^(?:เปลี่ยนใจ|เปลี่ยนเรื่อง|เปลี่ยนหัวข้อ|เพิ่มเพื่อน|เพิ่มเงิน|ปรับความเข้าใจ|ตัดปัญหา|ขอโทษ)/u.test(compact)) return false;
+  // "ลบรูปนี้" / "เอารูปนี้ออก" is about the photo itself (discard), not editing its content.
+  if (/^(?:ช่วย)?(?:ลบ|เอา)(?:รูป|ภาพ)(?:นี้|นั้น)?(?:ออก)?(?:ให้หน่อย|หน่อย|ที|ทีครับ|นะ)?$/u.test(compact)) return false;
+  // "เอา" alone is ambiguous ("เอารูปนี้..."); require a removal/addition cue.
+  if (/^(?:ช่วย|ขอ)?เอา/u.test(compact) && !/(ออก|เพิ่ม|ใส่|เปลี่ยน)/u.test(compact)) return false;
+  // "ทำ" must be "ทำให้..." (make it ...).
+  if (/^(?:ช่วย|ขอ)?ทำ(?!ให้|เป็น)/u.test(compact)) return false;
+  return true;
 }
 
 export function imageAnalyzeInstruction(raw: string | undefined): string | undefined {
@@ -145,9 +206,9 @@ function receivedImageText(tone: TalkTone, nickname?: string | null): string {
   const who = nickname?.trim() ? `${nickname.trim()} ` : "";
   return voiced(
     tone,
-    `ได้รับรูปแล้วครับ ${who}ส่งรูปเพิ่มได้เลย หรือพิมพ์ “เก็บรูปทั้งหมดเข้าคลัง” เมื่อส่งครบแล้วครับ`,
-    `ได้รับรูปแล้วครับ ${who}ส่งเพิ่มได้เลย ถ้าครบแล้วพิมพ์ “เก็บรูปทั้งหมดเข้าคลัง” นะครับ`,
-    `ได้รับรูปแล้วเว้ย ${who}ส่งเพิ่มได้เลย ครบแล้วพิมพ์ “เก็บรูปทั้งหมดเข้าคลัง”`,
+    `ได้รับรูปแล้วครับ ${who}ส่งรูปเพิ่มได้เลย หรือพิมพ์ “เก็บรูปทั้งหมดเข้าคลัง” เมื่อส่งครบแล้วครับ ถ้าอยากให้แก้รูป พิมพ์บอกได้เลย เช่น “เพิ่มบ้านเข้าไปสามหลัง” หรือ “ใส่หมวกแดงให้หน่อย” (ภายใน 10 นาที)`,
+    `ได้รับรูปแล้วครับ ${who}ส่งเพิ่มได้เลย ถ้าครบแล้วพิมพ์ “เก็บรูปทั้งหมดเข้าคลัง” นะครับ อยากให้แก้รูปก็พิมพ์บอกได้ เช่น “เปลี่ยนพื้นหลังเป็นทะเล” ภายใน 10 นาที`,
+    `ได้รับรูปแล้วเว้ย ${who}ส่งเพิ่มได้เลย ครบแล้วพิมพ์ “เก็บรูปทั้งหมดเข้าคลัง” อยากให้แก้รูปก็พิมพ์มา เช่น “เพิ่มบ้านเข้าไปสามหลัง” ภายใน 10 นาที`,
   );
 }
 
@@ -289,6 +350,13 @@ export async function runImageAction(input: {
   action: ImageAction;
   messageId?: string;
   instruction?: string;
+  /** Extra text sent before the result, e.g. which of several photos was edited. */
+  note?: string;
+  /** Quoted library image: do not clear or delete any staged photo. */
+  keepSource?: boolean;
+  /** Source bytes already loaded (quoted library image). */
+  source?: { bytes: Uint8Array; contentType: string };
+  buildLineImage?: LineImageReplyBuilder;
 }): Promise<LineMessage[]> {
   const requested = input.messageId?.trim() ?? "";
   const explicit = requested ? safeMessageId(requested) : null;
@@ -316,7 +384,20 @@ export async function runImageAction(input: {
     }
   }
 
-  const resolved = await resolvePending(input.deps, input.userId, messageId);
+  const resolved = input.keepSource && input.source && input.action === "img_edit"
+    ? {
+        pending: {
+          lineUserId: input.userId,
+          lineMessageId: messageId,
+          contentType: input.source.contentType,
+          blobUrl: null,
+          blobPathname: null,
+          createdAt: input.deps.now(),
+        } as PendingImageRecord,
+        tone: (await loadUser(input.deps, input.userId)).tone,
+        missing: [] as LineMessage[],
+      }
+    : await resolvePending(input.deps, input.userId, messageId);
   if (!resolved.pending) {
     if (input.action === "img_save") {
       const existing = await input.deps.repo.findImageAssetByMessage(input.userId, messageId);
@@ -334,7 +415,7 @@ export async function runImageAction(input: {
     return [textMessage(voiced(tone, "ยกเลิกแล้วครับ รูปนี้ยังไม่ได้ถูกเก็บเข้าคลัง", "ยกเลิกแล้วครับ รูปนี้ยังไม่ได้ถูกเก็บเข้าคลัง", "โอเค ยกเลิกแล้ว รูปยังไม่เข้าคลังเว้ย"))];
   }
 
-  const loaded = await loadStagedBytes(input.deps, pending);
+  const loaded = input.source ?? (await loadStagedBytes(input.deps, pending));
   if (!loaded) return [textMessage(expiredText(tone))];
 
   if (input.action === "img_analyze") {
@@ -370,7 +451,49 @@ export async function runImageAction(input: {
     await input.deps.repo.clearPendingImage(input.userId, messageId);
     if (pending.blobPathname) await input.deps.files.remove?.(pending.blobPathname);
     const lead = voiced(tone, "วิเคราะห์รูปให้แล้วครับ", "วิเคราะห์รูปให้แล้วครับ", "วิเคราะห์ให้แล้วเว้ย");
-    return [textMessage(`${lead}\\n${enforceMaleVoice(summary, tone)}`)];
+    return [textMessage(`${lead}\n${enforceMaleVoice(summary, tone)}`)];
+  }
+
+  if (input.action === "img_edit") {
+    if (!isImageWorkerConfigured(input.deps.config)) {
+      return [textMessage("ตอนนี้ยังไม่ได้เปิดใช้งานระบบแก้รูปครับ")];
+    }
+    const instruction = input.instruction?.trim() ?? "";
+    if (!instruction) return [textMessage("บอกหน่อยว่าอยากแก้รูปตรงไหน เช่น เปลี่ยนพื้นหลังเป็นทะเล")];
+    try {
+      const stored = await generateAndStoreImageDetailed(
+        input.deps.config,
+        input.deps.files,
+        input.deps.repo,
+        {
+          userId: input.userId,
+          prompt: instruction,
+          image: { bytes: loaded.bytes, mimeType: loaded.contentType },
+        },
+        { now: input.deps.now },
+      );
+      // Release only this staged copy of the source. A copy the user saved to the library is left alone.
+      if (!input.keepSource) {
+        await input.deps.repo.clearPendingImage(input.userId, messageId);
+        if (pending.blobPathname && !(await isSavedLibraryBlob(input.deps, input.userId, messageId, pending.blobPathname))) {
+          await input.deps.files.remove?.(pending.blobPathname);
+        }
+      }
+      // Remember the result so the next edit instruction can edit the edited image again.
+      await stageGeneratedImage(input.userId, stored, input.deps);
+      const prefix = input.note ? [textMessage(input.note)] : [];
+      return [...prefix, textMessage("แก้รูปให้แล้วครับ"), ...(await lineImageOrLink(input, stored, {
+        altText: "ภาพที่แก้ไขด้วย TuiDui AI",
+        title: "ภาพที่แก้ไขแล้ว",
+        body: instruction,
+      }))];
+    } catch (error) {
+      console.error("image edit failed", error instanceof Error ? error.message : "unknown");
+      if (error instanceof ImageGenerationError || error instanceof ImagePreparationError) {
+        return [textMessage(error.userMessage)];
+      }
+      return [textMessage("แก้รูปไม่สำเร็จครับ ลองใหม่อีกครั้งภายหลังได้ครับ")];
+    }
   }
 
   if (input.action === "img_remind") {
@@ -396,7 +519,7 @@ function analyzePrompt(instruction: string | undefined, tone: TalkTone): string 
       ? "ใช้สไตล์เพื่อนสนิท อบอุ่น เป็นธรรมชาติ ไม่เป็นทางการเกินไป"
       : "ใช้สไตล์สุภาพเป็นกันเอง ลงท้ายครับ/นะครับอย่างเป็นธรรมชาติ";
   const extra = imageAnalyzeInstruction(instruction);
-  return `${IMAGE_ANALYZE_PROMPT}\\nกฎความถูกต้อง: ห้ามเดาประเทศ เมือง สถานที่ หรือสาขาจากโลโก้ แบรนด์ สถาปัตยกรรม หรือบรรยากาศเพียงอย่างเดียว ต้องแยกสิ่งที่เห็นจริงออกจากข้อสันนิษฐาน หากไม่มีหลักฐานเพียงพอให้บอกว่ายังระบุไม่ได้อย่างแน่ชัด\\nสไตล์คำตอบ: ${style}${extra ? `\\nคำถามจากผู้ใช้: ${extra}\\nตอบคำถามนี้จากภาพโดยตรง` : ""}`;
+  return `${IMAGE_ANALYZE_PROMPT}\nกฎความถูกต้อง: ห้ามเดาประเทศ เมือง สถานที่ หรือสาขาจากโลโก้ แบรนด์ สถาปัตยกรรม หรือบรรยากาศเพียงอย่างเดียว ต้องแยกสิ่งที่เห็นจริงออกจากข้อสันนิษฐาน หากไม่มีหลักฐานเพียงพอให้บอกว่ายังระบุไม่ได้อย่างแน่ชัด\nสไตล์คำตอบ: ${style}${extra ? `\nคำถามจากผู้ใช้: ${extra}\nตอบคำถามนี้จากภาพโดยตรง` : ""}\nถ้าข้อความของผู้ใช้ดูเหมือนขอให้แก้ไขหรือแต่งภาพ ห้ามบอกว่าแก้รูปไม่ได้หรือบอกว่าตัวเองเป็นแค่ AI วิเคราะห์ภาพ ให้ตอบสั้น ๆ ว่าถ้าต้องการแก้รูป ให้ส่งรูปแล้วพิมพ์สิ่งที่อยากเปลี่ยนได้เลย เช่น "เพิ่มบ้านเข้าไปสามหลัง" หรือ "เปลี่ยนพื้นหลังเป็นทะเล" หรือให้ตอบกลับ (reply) รูปนั้นแล้วพิมพ์คำสั่ง จากนั้นค่อยตอบคำถามถ้ามี`;
 }
 
 async function describeFor(
@@ -560,10 +683,124 @@ async function remindFromImage(
   ];
 }
 
+
+async function lineImageOrLink(
+  input: { userId: string; deps: BotDeps; buildLineImage?: LineImageReplyBuilder },
+  stored: StoredGeneratedImage,
+  card: { altText: string; title: string; body: string },
+): Promise<LineMessage[]> {
+  const build = input.buildLineImage ?? buildLineImageUrls;
+  let urls: { originalContentUrl: string; previewImageUrl: string } | null = null;
+  try {
+    urls = await build(input.deps.files, input.userId, stored);
+  } catch (error) {
+    console.error("LINE image message preparation failed", error instanceof Error ? error.message : "unknown");
+  }
+  if (urls) return [imageMessage(urls)];
+  return [linkCard({ altText: card.altText, title: card.title, body: card.body.slice(0, 240), label: "เปิดรูป", url: stored.url })];
+}
+
+async function isSavedLibraryBlob(deps: BotDeps, userId: string, messageId: string, pathname: string): Promise<boolean> {
+  try {
+    const asset = await deps.repo.findImageAssetByMessage(userId, messageId);
+    return Boolean(asset && asset.blobPathname === pathname);
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Remembers a generated or edited image as this user's newest pending image, so the next edit
+ * instruction (within IMAGE_FOLLOWUP_MS) applies to it. Best effort: failures never block the reply.
+ */
+export async function stageGeneratedImage(userId: string, stored: StoredGeneratedImage, deps: BotDeps): Promise<void> {
+  if (!stored.pathname) return;
+  try {
+    const latest = await deps.repo.getPendingImage(userId);
+    const now = deps.now();
+    const createdAt = latest && latest.createdAt.getTime() >= now.getTime()
+      ? new Date(latest.createdAt.getTime() + 1)
+      : now;
+    const id = "gen-" + now.getTime().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
+    await deps.repo.upsertPendingImage({
+      lineUserId: userId,
+      lineMessageId: id,
+      contentType: stored.mimeType,
+      blobUrl: stored.url,
+      blobPathname: stored.pathname,
+      createdAt,
+    });
+  } catch (error) {
+    console.error("staging generated image failed", error instanceof Error ? error.message : "unknown");
+  }
+}
+
+async function fetchSignedBytes(url: string | null): Promise<Uint8Array | null> {
+  if (!url) return null;
+  try {
+    const response = await fetch(url);
+    if (!response.ok) return null;
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    return bytes.byteLength > 0 ? bytes : null;
+  } catch (error) {
+    console.error("quoted image fetch failed", error instanceof Error ? error.message : "unknown");
+    return null;
+  }
+}
+
+/**
+ * Edit requested by replying to (quoting) an earlier message. The quoted id is looked up only among
+ * this user's staged photos and this user's saved library images, so another user's image is never used.
+ * Returns null when the text is not an edit request, so quoted replies keep their normal behaviour.
+ */
+export async function consumeQuotedImageEdit(
+  userId: string,
+  text: string,
+  quotedMessageId: string,
+  deps: BotDeps,
+): Promise<LineMessage[] | null> {
+  if (!isImageWorkerConfigured(deps.config)) return null;
+  const quoted = safeMessageId(quotedMessageId);
+  if (!quoted) return null;
+  const explicitEdit = classifyImageFollowUp(text, { allowEdit: true }) === "edit";
+  const naturalEdit =
+    !explicitEdit &&
+    detectIntent(text, deps.now()).type === "chat" &&
+    isNaturalImageEditInstruction(text);
+  if (!explicitEdit && !naturalEdit) return null;
+  const staged = await deps.repo.getPendingImageByMessage(userId, quoted);
+  if (staged) {
+    return runImageAction({ userId, deps, action: "img_edit", messageId: quoted, instruction: text });
+  }
+  const asset = await deps.repo.findImageAssetByMessage(userId, quoted);
+  if (asset && asset.lineUserId === userId && asset.kind === "image") {
+    const user = await loadUser(deps, userId);
+    const bytes = await fetchSignedBytes(asset.blobUrl);
+    if (!bytes) return [textMessage(expiredText(user.tone))];
+    return runImageAction({
+      userId,
+      deps,
+      action: "img_edit",
+      messageId: quoted,
+      instruction: text,
+      keepSource: true,
+      source: { bytes, contentType: asset.mimeType || "image/jpeg" },
+    });
+  }
+  if (naturalEdit) return null;
+  const user = await loadUser(deps, userId);
+  return [textMessage(voiced(
+    user.tone,
+    "แก้รูปที่ตอบกลับนี้ไม่ได้ครับ ตอบกลับได้เฉพาะรูปที่คุณส่งมาเอง หรือส่งรูปใหม่แล้วพิมพ์บอกว่าอยากแก้แบบไหนได้เลยครับ",
+    "แก้รูปที่ตอบกลับนี้ไม่ได้นะ ตอบกลับได้เฉพาะรูปที่ส่งมาเอง หรือส่งรูปใหม่แล้วบอกได้เลยว่าจะให้แก้แบบไหน",
+    "แก้รูปที่ตอบกลับนี้ไม่ได้เว้ย ตอบกลับได้เฉพาะรูปที่มึงส่งมาเอง หรือส่งรูปใหม่แล้วบอกมาว่าจะให้แก้แบบไหน",
+  ))];
+}
+
 /** Natural reply while a recent image is waiting. Null lets the normal command/chat path run. */
 export async function consumePendingImageText(userId: string, text: string, deps: BotDeps): Promise<LineMessage[] | null> {
   const now = deps.now();
-  const follow = classifyImageFollowUp(text);
+  const follow = classifyImageFollowUp(text, { allowEdit: isImageWorkerConfigured(deps.config) });
   const staged = await deps.repo.listPendingImages(userId, 20);
   const active: PendingImageRecord[] = [];
   for (const image of staged) {
@@ -585,9 +822,23 @@ export async function consumePendingImageText(userId: string, text: string, deps
     ))];
   }
 
+  // "analyze" here can come only from the broad rule that any mention of the photo ("ในรูป", "รูปนี้"...)
+  // is a question about it, or from a place/brand lookup. An edit request wins over both.
+  const naturalEdit =
+    (!follow || follow === "analyze") &&
+    active.length > 0 &&
+    isImageWorkerConfigured(deps.config) &&
+    detectIntent(text, now).type === "chat" &&
+    isNaturalImageEditInstruction(text);
+  if (naturalEdit) {
+    const pending = active[0]!;
+    const note = active.length > 1 ? "มีรูปที่ส่งมา " + active.length + " รูป ผมแก้รูปล่าสุดให้นะครับ" : undefined;
+    return runImageAction({ userId, deps, action: "img_edit", messageId: pending.lineMessageId, instruction: text, note });
+  }
+
   if (follow) {
     const action: ImageAction =
-      follow === "save" ? "img_save" : follow === "analyze" ? "img_analyze" : follow === "remind" ? "img_remind" : "img_dismiss";
+      follow === "save" ? "img_save" : follow === "analyze" ? "img_analyze" : follow === "remind" ? "img_remind" : follow === "edit" ? "img_edit" : "img_dismiss";
     if (follow === "save" && active.length > 0) {
       const requestedCount = requestedImageCount(text, active.length);
       const selected = active.slice(0, requestedCount);
@@ -621,8 +872,22 @@ export async function consumePendingImageText(userId: string, text: string, deps
       return [textMessage(`บันทึกสำเร็จ ${savedCount}/${selected.length} รูปครับ\n${failures.join("\n")}`)];
     }
     const pending = active[0];
-    if (!pending) return null;
-    return runImageAction({ userId, deps, action, messageId: pending.lineMessageId, instruction: text });
+    if (!pending) {
+      if (follow === "edit") {
+        const user = await loadUser(deps, userId);
+        return [textMessage(voiced(
+          user.tone,
+          "ยังไม่มีรูปให้แก้ครับ ส่งรูปมาก่อน แล้วพิมพ์บอกว่าอยากแก้แบบไหน เช่น “แก้รูปนี้ ใส่หมวกแดงให้หน่อย” ภายใน 10 นาที หรือจะตอบกลับ (reply) รูปที่เคยส่งมาก็ได้ครับ",
+          "ยังไม่มีรูปให้แก้นะ ส่งรูปมาก่อน แล้วบอกได้เลยว่าอยากแก้แบบไหน ภายใน 10 นาที",
+          "ยังไม่มีรูปให้แก้เว้ย ส่งรูปมาก่อน แล้วบอกมาว่าจะให้แก้แบบไหน ภายใน 10 นาที",
+        ))];
+      }
+      return null;
+    }
+    const note = follow === "edit" && active.length > 1
+      ? "มีรูปที่ส่งมา " + active.length + " รูป ผมแก้รูปล่าสุดให้นะครับ"
+      : undefined;
+    return runImageAction({ userId, deps, action, messageId: pending.lineMessageId, instruction: text, note });
   }
   return null;
 }
