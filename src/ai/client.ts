@@ -112,13 +112,43 @@ function audioExtensionFromMimeType(mimeType: string): string {
 class ProviderHttpError extends Error {
   readonly status: number;
   readonly body: string;
+  /** Suggested wait from Retry-After or retryDelay, parsed before the body is truncated. */
+  readonly retryAfterMs?: number;
+  /** True when the error names a per-day quota (read before the body is truncated). */
+  readonly dailyQuota?: boolean;
 
-  constructor(status: number, body: string) {
+  constructor(status: number, body: string, retryAfterMs?: number, dailyQuota?: boolean) {
     super(`upstream ${status}`);
     this.name = "ProviderHttpError";
     this.status = status;
     this.body = body.slice(0, 400);
+    if (retryAfterMs !== undefined) this.retryAfterMs = retryAfterMs;
+    if (dailyQuota) this.dailyQuota = true;
   }
+}
+
+function parseRetryAfterHeader(value: string | null): number | undefined {
+  if (!value) return undefined;
+  const seconds = Number(value.trim());
+  if (Number.isFinite(seconds) && seconds > 0) return Math.round(seconds * 1000);
+  const date = Date.parse(value);
+  if (Number.isFinite(date) && date > Date.now()) return date - Date.now();
+  return undefined;
+}
+
+/** Reads Retry-After, Google's retryDelay ("27s"), or "Please retry in 27.3s". */
+export function geminiRetryDelayMs(retryAfterHeader: string | null, body: string): number | undefined {
+  const header = parseRetryAfterHeader(retryAfterHeader);
+  if (header !== undefined) return header;
+  const detail = /"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/i.exec(body);
+  if (detail) return Math.round(Number(detail[1]) * 1000);
+  const message = /retry in\s+(\d+(?:\.\d+)?)\s*(ms|s|m)\b/i.exec(body);
+  if (message) {
+    const amount = Number(message[1]);
+    const unit = message[2]!.toLowerCase();
+    return Math.round(unit === "ms" ? amount : unit === "m" ? amount * 60_000 : amount * 1000);
+  }
+  return undefined;
 }
 
 function disabled(): AiClient {
@@ -335,7 +365,8 @@ async function geminiOnce(input: {
       if (!text) throw new Error("Gemini returned an empty response");
       return { text, raw, search: variant.search };
     }
-    const body = redactSecret(await readError(response), input.apiKey);
+    const rawBody = await readError(response);
+    const body = redactSecret(rawBody, input.apiKey);
     logGeminiUpstream({
       model: input.model,
       status: response.status,
@@ -343,7 +374,12 @@ async function geminiOnce(input: {
       keyIndex: input.keyIndex,
       body,
     });
-    const error = new ProviderHttpError(response.status, body);
+    const error = new ProviderHttpError(
+      response.status,
+      body,
+      geminiRetryDelayMs(response.headers.get("retry-after"), rawBody),
+      /per\s*day|perday|daily/i.test(rawBody),
+    );
     if (isRetryableFailure(response.status, body)) throw error;
     // Keep google_search on this failure so a later model can still ground.
     // The chain drops search only after every model has rejected it.
@@ -505,6 +541,7 @@ let geminiKeyClock = (): number => Date.now();
 /** Test hook. Clears in-memory key cooldowns and restores the real clock. */
 export function resetGeminiKeyCooldowns(): void {
   keyCooldownUntil.clear();
+  deepModelCooldownUntil.clear();
   geminiKeyClock = () => Date.now();
 }
 
@@ -526,6 +563,56 @@ function isKeyCooling(index: number): boolean {
 function rememberQuotaHit(index: number, error: unknown): void {
   if (!(error instanceof ProviderHttpError) || !isQuotaExhausted(error.status, error.body)) return;
   keyCooldownUntil.set(index, geminiKeyClock() + GEMINI_KEY_COOLDOWN_MS);
+}
+
+/**
+ * Deep-mode models take turns: Hydrogen answers deep questions first, and Helium
+ * takes over while Hydrogen is cooling down after a quota/rate-limit error.
+ * In-memory per instance, keyed by model role only (never key material).
+ */
+export const DEEP_MODEL_MINUTE_COOLDOWN_MS = 3 * 60_000;
+const DEEP_MODEL_MAX_COOLDOWN_MS = 24 * 60 * 60_000;
+type DeepModelRole = "hydrogen" | "helium";
+const deepModelCooldownUntil = new Map<DeepModelRole, number>();
+
+/** Test hook. Clears the deep-model cooldowns. */
+export function resetDeepModelCooldowns(): void {
+  deepModelCooldownUntil.clear();
+}
+
+function isDeepModelCooling(role: DeepModelRole): boolean {
+  const until = deepModelCooldownUntil.get(role);
+  if (until === undefined) return false;
+  if (until <= geminiKeyClock()) {
+    deepModelCooldownUntil.delete(role);
+    return false;
+  }
+  return true;
+}
+
+/** Milliseconds until the next midnight in US Pacific time, when Gemini daily quotas reset. */
+export function msUntilGeminiDailyReset(nowMs: number): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Los_Angeles",
+    hourCycle: "h23",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }).formatToParts(new Date(nowMs));
+  const value = (type: string) => Number(parts.find((part) => part.type === type)?.value ?? "0");
+  const elapsed = ((value("hour") % 24) * 3600 + value("minute") * 60 + value("second")) * 1000 + (nowMs % 1000);
+  return Math.max(60_000, 24 * 3600_000 - elapsed);
+}
+
+function rememberDeepModelQuota(role: DeepModelRole, error: unknown): void {
+  if (!(error instanceof ProviderHttpError) || !isQuotaExhausted(error.status, error.body)) return;
+  let cooldown = error.retryAfterMs;
+  if (cooldown === undefined) {
+    const daily = error.dailyQuota === true || /per\s*day|perday|daily/i.test(error.body);
+    cooldown = daily ? msUntilGeminiDailyReset(geminiKeyClock()) : DEEP_MODEL_MINUTE_COOLDOWN_MS;
+  }
+  cooldown = Math.min(Math.max(cooldown, 1_000), DEEP_MODEL_MAX_COOLDOWN_MS);
+  deepModelCooldownUntil.set(role, geminiKeyClock() + cooldown);
 }
 
 async function geminiWithFallback(input: {
@@ -1175,70 +1262,58 @@ export function createAiClient(config: AppConfig, fetchImpl: typeof fetch = fetc
     if (provider === "gemini" && parallelDeep && config.aiHeliumModel) {
       const keys = resolveGeminiApiKeys(config);
       if (keys.length >= 2) {
-      const [hydrogen, helium] = await Promise.allSettled([
-        geminiOnce({
-          apiKey: keys[0]!,
-          keyIndex: 1,
-          model: "gemini-4-hydrogen",
-          smartModel: "gemini-4-hydrogen",
-          system: input.system,
-          parts,
-          maxOutputTokens: config.aiMaxOutputTokens,
-          temperature: 0.7,
-          search: false,
-          deep: true,
-          chat: true,
-          thinkingLevel: "XHIGH",
-          fetchImpl,
-        }),
-        geminiOnce({
-          apiKey: keys[1]!,
-          keyIndex: 2,
-          model: config.aiHeliumModel,
-          smartModel: config.aiHeliumModel,
-          system: input.system,
-          parts,
-          maxOutputTokens: config.aiMaxOutputTokens,
-          temperature: 0.7,
-          search: false,
-          deep: true,
-          chat: true,
-          thinkingLevel: "XHIGH",
-          fetchImpl,
-        }),
-      ]);
-      const hydrogenText = hydrogen.status === "fulfilled"
-        ? hydrogen.value.text
-        : "Hydrogen ตอบไม่ได้ในครั้งนี้";
-      const heliumText = helium.status === "fulfilled"
-        ? helium.value.text
-        : "Helium ตอบไม่ได้ในครั้งนี้";
-      if (hydrogen.status === "fulfilled") {
-        logAi({ provider: "gemini", model: "gemini-4-hydrogen", fallback: false, search: false, searchSource: "none", keyIndex: 1 });
-      }
-      if (helium.status === "fulfilled") {
-        logAi({ provider: "gemini", model: config.aiHeliumModel, fallback: false, search: false, searchSource: "none", keyIndex: 2 });
-      }
-      if (hydrogen.status === "rejected" && helium.status === "rejected") {
-        // Both deep models failed: continue to the normal single-model Gemini path
-        // below, which keeps the existing Gemini key/model chain and Groq/Typhoon fallback.
-        console.warn(
-          "Parallel Gemini deep answers failed; continuing with the normal chat path",
-          hydrogen.reason instanceof Error ? hydrogen.reason.message : "unknown error",
-        );
-      } else if (hydrogen.status === "fulfilled" && helium.status === "rejected") {
-        return hydrogen.value.text;
-      } else if (helium.status === "fulfilled" && hydrogen.status === "rejected") {
-        return helium.value.text;
-      } else {
-      return [
-        "【Gemini Hydrogen】",
-        hydrogenText,
-        "",
-        "【Gemini Helium】",
-        heliumText,
-      ].join("\n");
-      }
+        // One model answers each deep question. Hydrogen goes first; if it fails,
+        // Helium answers the same request. A model that hit its quota is skipped
+        // for a cooldown so the next deep question goes straight to the other one.
+        const attempts: Array<{ role: DeepModelRole; keyIndex: number; apiKey: string; model: string }> = [
+          { role: "hydrogen", keyIndex: 1, apiKey: keys[0]!, model: "gemini-4-hydrogen" },
+          { role: "helium", keyIndex: 2, apiKey: keys[1]!, model: config.aiHeliumModel },
+        ];
+        for (const attempt of attempts) {
+          if (isDeepModelCooling(attempt.role)) continue;
+          try {
+            const result = await geminiOnce({
+              apiKey: attempt.apiKey,
+              keyIndex: attempt.keyIndex,
+              model: attempt.model,
+              smartModel: attempt.model,
+              system: input.system,
+              parts,
+              maxOutputTokens: config.aiMaxOutputTokens,
+              temperature: 0.7,
+              search: false,
+              deep: true,
+              chat: true,
+              thinkingLevel: "XHIGH",
+              fetchImpl,
+            });
+            logAi({
+              provider: "gemini",
+              model: attempt.model,
+              fallback: attempt.role === "helium",
+              search: false,
+              searchSource: "none",
+              keyIndex: attempt.keyIndex,
+            });
+            return decorate({
+              text: result.text,
+              raw: result.raw,
+              model: attempt.model,
+              search: false,
+              explicitPro: decision.explicit === "pro",
+              smartModel: config.aiSmartModel,
+            });
+          } catch (error) {
+            rememberDeepModelQuota(attempt.role, error);
+            console.warn(
+              `Deep ${attempt.role} request failed; trying the next deep option`,
+              error instanceof Error ? error.message : "unknown error",
+            );
+          }
+        }
+        // Both deep models failed or are cooling down: continue to the normal
+        // single-model Gemini path below, which keeps the existing Gemini
+        // key/model chain and the existing Groq/Typhoon fallback.
       }
     }
 

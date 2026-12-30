@@ -32,7 +32,7 @@ describe("Groq and Typhoon provider failover", () => {
     expect(calls.some((url) => url.includes("api.opentyphoon.ai/v1/chat/completions"))).toBe(true);
   });
 
-  it("runs Hydrogen and configured Helium independently for deep Gemini chat", async () => {
+  it("uses Hydrogen first for deep Gemini chat and calls Helium only when Hydrogen fails", async () => {
     const calls: Array<{ url: string; body: Record<string, unknown>; key: string }> = [];
     const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
@@ -53,12 +53,11 @@ describe("Groq and Typhoon provider failover", () => {
       user: "ช่วยวิเคราะห์สถาปัตยกรรมระบบนี้อย่างละเอียด",
       aiMode: "deep",
     });
-    expect(answer).toContain("【Gemini Hydrogen】");
     expect(answer).toContain("Hydrogen answer");
-    expect(answer).toContain("【Gemini Helium】");
-    expect(answer).toContain("Helium answer");
-    expect(calls).toHaveLength(2);
-    expect(calls.map((call) => call.key).sort()).toEqual(["helium-test-key", "hydrogen-test-key"]);
+    expect(answer).not.toContain("【Gemini");
+    expect(answer).not.toContain("Helium answer");
+    expect(calls).toHaveLength(1);
+    expect(calls.map((call) => call.key)).toEqual(["hydrogen-test-key"]);
     for (const call of calls) {
       const generationConfig = call.body.generationConfig as Record<string, unknown>;
       expect(generationConfig.thinkingConfig).toEqual({ thinkingLevel: "XHIGH" });
